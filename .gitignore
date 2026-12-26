@@ -1,0 +1,16 @@
+# Build outputs
+build/
+cmake-build-*/
+out/
+
+# Local IDE / editor files
+.vscode/
+.idea/
+*.user
+*.autosave
+
+# Ephemeral PLM cache (if any sample workspace is placed here)
+.plm-cache/
+
+fsae_validation_project/
+validation_project/
