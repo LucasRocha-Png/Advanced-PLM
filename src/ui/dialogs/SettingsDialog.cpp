@@ -53,6 +53,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     addCategory(IconProvider::tests(),        tr("Tests"));
     addCategory(IconProvider::fmea(),         tr("FMEA"));
     addCategory(IconProvider::link(),         tr("Traceability"));
+    addCategory(IconProvider::themed({"tag", "mail-mark-important", "bookmark-new"}, "flag_yellow"),
+                tr("Tags && Auto-Tags"));
 
     bodyLay->addWidget(m_categoryList);
 
@@ -134,6 +136,7 @@ void SettingsDialog::buildPages() {
     m_pageStack->addWidget(wrapScrollPage(buildTestsPage()));
     m_pageStack->addWidget(wrapScrollPage(buildFmeaPage()));
     m_pageStack->addWidget(wrapScrollPage(buildTraceabilityPage()));
+    m_pageStack->addWidget(wrapScrollPage(buildTagsPage()));
 }
 
 QWidget* SettingsDialog::buildGeneralPage() {
@@ -168,10 +171,16 @@ QWidget* SettingsDialog::buildGeneralPage() {
     m_hideWelcomePanelsCheck = new QCheckBox(tr("Hide side docks and navigation toolbar on Welcome screen"), panelsBox);
     m_rememberPanelsCheck = new QCheckBox(tr("Remember side dock visibility across sessions"), panelsBox);
     m_editorReadOnlyCheck = new QCheckBox(tr("Open artifact editors in Read-Only mode by default"), panelsBox);
+    m_editorTabHideIdCheck = new QCheckBox(tr("Hide artifact IDs in open editor tabs"), panelsBox);
+    m_editorTabShowIconCheck = new QCheckBox(tr("Show artifact icon in open editor tabs"), panelsBox);
+    m_editorTabShowTypeCheck = new QCheckBox(tr("Show artifact / work item type in open editor tabs"), panelsBox);
     m_floatingFiltersCheck = new QCheckBox(tr("Open filter builder as a floating window (DOORS style)"), panelsBox);
     panelsLay->addWidget(m_hideWelcomePanelsCheck);
     panelsLay->addWidget(m_rememberPanelsCheck);
     panelsLay->addWidget(m_editorReadOnlyCheck);
+    panelsLay->addWidget(m_editorTabHideIdCheck);
+    panelsLay->addWidget(m_editorTabShowIconCheck);
+    panelsLay->addWidget(m_editorTabShowTypeCheck);
     panelsLay->addWidget(m_floatingFiltersCheck);
     lay->addWidget(panelsBox);
 
@@ -189,10 +198,18 @@ QWidget* SettingsDialog::buildGeneralPage() {
     m_rowHeightCombo->addItem(tr("Relaxed (30 px)"), 30);
 
     m_altRowsCheck = new QCheckBox(tr("Use alternating row background shading in tables and trees"), treeBox);
+    m_tableRowGridCheck = new QCheckBox(tr("Show horizontal row separators in tables"), treeBox);
+    m_tableColGridCheck = new QCheckBox(tr("Show vertical column separators in tables"), treeBox);
+    m_tableExtendGridCheck = new QCheckBox(tr("Extend table gridlines to fill empty area"), treeBox);
+    m_tableExtendAltRowsCheck = new QCheckBox(tr("Extend alternating row shading to empty area"), treeBox);
 
     treeForm->addRow(tr("Tree branch connectors:"), m_branchStyleCombo);
     treeForm->addRow(tr("Table row density:"), m_rowHeightCombo);
     treeForm->addRow(QString(), m_altRowsCheck);
+    treeForm->addRow(QString(), m_tableRowGridCheck);
+    treeForm->addRow(QString(), m_tableColGridCheck);
+    treeForm->addRow(QString(), m_tableExtendGridCheck);
+    treeForm->addRow(QString(), m_tableExtendAltRowsCheck);
     lay->addWidget(treeBox);
 
     lay->addStretch();
@@ -385,6 +402,76 @@ QWidget* SettingsDialog::buildTraceabilityPage() {
     return page;
 }
 
+QWidget* SettingsDialog::buildTagsPage() {
+    auto* page = new QWidget();
+    auto* lay = new QVBoxLayout(page);
+    lay->setContentsMargins(2, 4, 8, 4);
+    lay->setSpacing(10);
+
+    m_tagsAutoEnabledCheck = new QCheckBox(tr("Enable automatic tags"), page);
+    QFont bf = m_tagsAutoEnabledCheck->font();
+    bf.setBold(true);
+    m_tagsAutoEnabledCheck->setFont(bf);
+    lay->addWidget(m_tagsAutoEnabledCheck);
+
+    auto* hint = new QLabel(
+        tr("Automatic tags are computed dynamically from artifact state, due dates, risk, and traceability links without modifying YAML files."),
+        page);
+    hint->setWordWrap(true);
+    QFont hf = hint->font();
+    if (hf.pointSize() > 8) hf.setPointSize(hf.pointSize() - 1);
+    hf.setItalic(true);
+    hint->setFont(hf);
+    lay->addWidget(hint);
+
+    m_tagsRulesGroup = new QGroupBox(tr("Automatic Tag Rules"), page);
+    auto* rulesLay = new QVBoxLayout(m_tagsRulesGroup);
+    rulesLay->setSpacing(6);
+
+    m_tagsOverdueCheck = new QCheckBox(tr("Overdue — open tasks, FMEA actions, or milestones past their due/target date"), m_tagsRulesGroup);
+    rulesLay->addWidget(m_tagsOverdueCheck);
+
+    auto* dueSoonRow = new QHBoxLayout();
+    m_tagsDueSoonCheck = new QCheckBox(tr("Due Soon — due/target date within the next:"), m_tagsRulesGroup);
+    m_tagsDueSoonDaysSpin = new QSpinBox(m_tagsRulesGroup);
+    m_tagsDueSoonDaysSpin->setRange(1, 60);
+    m_tagsDueSoonDaysSpin->setSuffix(tr(" day(s)"));
+    dueSoonRow->addWidget(m_tagsDueSoonCheck);
+    dueSoonRow->addWidget(m_tagsDueSoonDaysSpin);
+    dueSoonRow->addStretch();
+    rulesLay->addLayout(dueSoonRow);
+
+    m_tagsBlockedCheck = new QCheckBox(tr("Blocked — work items whose status is Blocked"), m_tagsRulesGroup);
+    m_tagsHighRiskCheck = new QCheckBox(tr("High Risk — critical priority/severity, high safety level (ASIL-C/D, DAL-A/B, SIL-3/4), High AP / RPN >= 100, or At Risk milestone"), m_tagsRulesGroup);
+    m_tagsSuspectLinkCheck = new QCheckBox(tr("Suspect Link — artifacts with unreviewed suspect traceability links"), m_tagsRulesGroup);
+    m_tagsUntracedCheck = new QCheckBox(tr("Untraced — active requirements or test cases with no traceability links"), m_tagsRulesGroup);
+    m_tagsUnassignedCheck = new QCheckBox(tr("Unassigned — open work items, FMEA actions, or milestones without an owner"), m_tagsRulesGroup);
+
+    rulesLay->addWidget(m_tagsBlockedCheck);
+    rulesLay->addWidget(m_tagsHighRiskCheck);
+    rulesLay->addWidget(m_tagsSuspectLinkCheck);
+    rulesLay->addWidget(m_tagsUntracedCheck);
+    rulesLay->addWidget(m_tagsUnassignedCheck);
+
+    auto* staleRow = new QHBoxLayout();
+    m_tagsStaleCheck = new QCheckBox(tr("Stale — open/draft items with no updates for at least:"), m_tagsRulesGroup);
+    m_tagsStaleDaysSpin = new QSpinBox(m_tagsRulesGroup);
+    m_tagsStaleDaysSpin->setRange(1, 365);
+    m_tagsStaleDaysSpin->setSuffix(tr(" day(s)"));
+    staleRow->addWidget(m_tagsStaleCheck);
+    staleRow->addWidget(m_tagsStaleDaysSpin);
+    staleRow->addStretch();
+    rulesLay->addLayout(staleRow);
+
+    connect(m_tagsAutoEnabledCheck, &QCheckBox::toggled, m_tagsRulesGroup, &QGroupBox::setEnabled);
+    connect(m_tagsDueSoonCheck, &QCheckBox::toggled, m_tagsDueSoonDaysSpin, &QSpinBox::setEnabled);
+    connect(m_tagsStaleCheck, &QCheckBox::toggled, m_tagsStaleDaysSpin, &QSpinBox::setEnabled);
+
+    lay->addWidget(m_tagsRulesGroup);
+    lay->addStretch();
+    return page;
+}
+
 void SettingsDialog::loadFromSettings() {
     auto selectComboData = [](QComboBox* cb, const QVariant& val) {
         const int idx = cb->findData(val);
@@ -397,11 +484,18 @@ void SettingsDialog::loadFromSettings() {
     m_hideWelcomePanelsCheck->setChecked(AppSettings::hidePanelsOnWelcome());
     m_rememberPanelsCheck->setChecked(AppSettings::rememberPanelVisibility());
     m_editorReadOnlyCheck->setChecked(AppSettings::editorReadOnlyDefault());
+    m_editorTabHideIdCheck->setChecked(AppSettings::editorTabHideId());
+    m_editorTabShowIconCheck->setChecked(AppSettings::editorTabShowIcon());
+    m_editorTabShowTypeCheck->setChecked(AppSettings::editorTabShowType());
     m_floatingFiltersCheck->setChecked(AppSettings::floatingFilters());
     selectComboData(m_branchStyleCombo, AppSettings::branchLineStyle());
     selectComboData(m_rowHeightCombo, AppSettings::tableRowHeight());
     if (m_rowHeightCombo->currentIndex() < 0) m_rowHeightCombo->setCurrentIndex(0);
     m_altRowsCheck->setChecked(AppSettings::alternatingRowColors());
+    m_tableRowGridCheck->setChecked(AppSettings::showTableRowGridlines());
+    m_tableColGridCheck->setChecked(AppSettings::showTableColumnGridlines());
+    m_tableExtendGridCheck->setChecked(AppSettings::extendTableGridToViewport());
+    m_tableExtendAltRowsCheck->setChecked(AppSettings::extendTableAltRowsToViewport());
 
     // Requirements
     selectComboData(m_reqHierColCombo, AppSettings::reqHierarchyColumn());
@@ -451,6 +545,23 @@ void SettingsDialog::loadFromSettings() {
     m_traceShowBannerCheck->setChecked(AppSettings::traceShowDiagnosticBanner());
     m_traceColorHealthCheck->setChecked(AppSettings::traceColorizeHealth());
     m_traceWarnJumpTabCheck->setChecked(AppSettings::traceWarningJumpsToTab());
+
+    // Tags & Auto-Tags
+    const bool tagsEnabled = AppSettings::autoTagsEnabled();
+    m_tagsAutoEnabledCheck->setChecked(tagsEnabled);
+    m_tagsRulesGroup->setEnabled(tagsEnabled);
+    m_tagsOverdueCheck->setChecked(AppSettings::autoTagOverdue());
+    m_tagsDueSoonCheck->setChecked(AppSettings::autoTagDueSoon());
+    m_tagsDueSoonDaysSpin->setValue(AppSettings::autoTagDueSoonDays());
+    m_tagsDueSoonDaysSpin->setEnabled(AppSettings::autoTagDueSoon());
+    m_tagsBlockedCheck->setChecked(AppSettings::autoTagBlocked());
+    m_tagsHighRiskCheck->setChecked(AppSettings::autoTagHighRisk());
+    m_tagsSuspectLinkCheck->setChecked(AppSettings::autoTagSuspectLink());
+    m_tagsUntracedCheck->setChecked(AppSettings::autoTagUntraced());
+    m_tagsUnassignedCheck->setChecked(AppSettings::autoTagUnassigned());
+    m_tagsStaleCheck->setChecked(AppSettings::autoTagStale());
+    m_tagsStaleDaysSpin->setValue(AppSettings::autoTagStaleDays());
+    m_tagsStaleDaysSpin->setEnabled(AppSettings::autoTagStale());
 }
 
 void SettingsDialog::applyDefaultsToUi() {
@@ -465,10 +576,17 @@ void SettingsDialog::applyDefaultsToUi() {
     m_hideWelcomePanelsCheck->setChecked(true);
     m_rememberPanelsCheck->setChecked(true);
     m_editorReadOnlyCheck->setChecked(true);
+    m_editorTabHideIdCheck->setChecked(true);
+    m_editorTabShowIconCheck->setChecked(true);
+    m_editorTabShowTypeCheck->setChecked(false);
     m_floatingFiltersCheck->setChecked(true);
     selectComboData(m_branchStyleCombo, QStringLiteral("dotted"));
     selectComboData(m_rowHeightCombo, 22);
     m_altRowsCheck->setChecked(true);
+    m_tableRowGridCheck->setChecked(true);
+    m_tableColGridCheck->setChecked(true);
+    m_tableExtendGridCheck->setChecked(true);
+    m_tableExtendAltRowsCheck->setChecked(true);
 
     // Requirements
     selectComboData(m_reqHierColCombo, QStringLiteral("id"));
@@ -518,6 +636,22 @@ void SettingsDialog::applyDefaultsToUi() {
     m_traceShowBannerCheck->setChecked(true);
     m_traceColorHealthCheck->setChecked(true);
     m_traceWarnJumpTabCheck->setChecked(true);
+
+    // Tags & Auto-Tags
+    m_tagsAutoEnabledCheck->setChecked(true);
+    m_tagsRulesGroup->setEnabled(true);
+    m_tagsOverdueCheck->setChecked(true);
+    m_tagsDueSoonCheck->setChecked(true);
+    m_tagsDueSoonDaysSpin->setValue(3);
+    m_tagsDueSoonDaysSpin->setEnabled(true);
+    m_tagsBlockedCheck->setChecked(true);
+    m_tagsHighRiskCheck->setChecked(true);
+    m_tagsSuspectLinkCheck->setChecked(true);
+    m_tagsUntracedCheck->setChecked(true);
+    m_tagsUnassignedCheck->setChecked(true);
+    m_tagsStaleCheck->setChecked(true);
+    m_tagsStaleDaysSpin->setValue(14);
+    m_tagsStaleDaysSpin->setEnabled(true);
 }
 
 void SettingsDialog::saveAndApply(bool closeOnDone) {
@@ -529,10 +663,17 @@ void SettingsDialog::saveAndApply(bool closeOnDone) {
     AppSettings::setHidePanelsOnWelcome(m_hideWelcomePanelsCheck->isChecked());
     AppSettings::setRememberPanelVisibility(m_rememberPanelsCheck->isChecked());
     AppSettings::setEditorReadOnlyDefault(m_editorReadOnlyCheck->isChecked());
+    AppSettings::setEditorTabHideId(m_editorTabHideIdCheck->isChecked());
+    AppSettings::setEditorTabShowIcon(m_editorTabShowIconCheck->isChecked());
+    AppSettings::setEditorTabShowType(m_editorTabShowTypeCheck->isChecked());
     AppSettings::setFloatingFilters(m_floatingFiltersCheck->isChecked());
     AppSettings::setBranchLineStyle(m_branchStyleCombo->currentData().toString());
     AppSettings::setTableRowHeight(m_rowHeightCombo->currentData().toInt());
     AppSettings::setAlternatingRowColors(m_altRowsCheck->isChecked());
+    AppSettings::setShowTableRowGridlines(m_tableRowGridCheck->isChecked());
+    AppSettings::setShowTableColumnGridlines(m_tableColGridCheck->isChecked());
+    AppSettings::setExtendTableGridToViewport(m_tableExtendGridCheck->isChecked());
+    AppSettings::setExtendTableAltRowsToViewport(m_tableExtendAltRowsCheck->isChecked());
 
     AppSettings::setReqHierarchyColumn(m_reqHierColCombo->currentData().toString());
     AppSettings::setReqDisplayMode(m_reqDisplayCombo->currentData().toString());
@@ -575,6 +716,18 @@ void SettingsDialog::saveAndApply(bool closeOnDone) {
     AppSettings::setTraceShowDiagnosticBanner(m_traceShowBannerCheck->isChecked());
     AppSettings::setTraceColorizeHealth(m_traceColorHealthCheck->isChecked());
     AppSettings::setTraceWarningJumpsToTab(m_traceWarnJumpTabCheck->isChecked());
+
+    AppSettings::setAutoTagsEnabled(m_tagsAutoEnabledCheck->isChecked());
+    AppSettings::setAutoTagOverdue(m_tagsOverdueCheck->isChecked());
+    AppSettings::setAutoTagDueSoon(m_tagsDueSoonCheck->isChecked());
+    AppSettings::setAutoTagDueSoonDays(m_tagsDueSoonDaysSpin->value());
+    AppSettings::setAutoTagBlocked(m_tagsBlockedCheck->isChecked());
+    AppSettings::setAutoTagHighRisk(m_tagsHighRiskCheck->isChecked());
+    AppSettings::setAutoTagSuspectLink(m_tagsSuspectLinkCheck->isChecked());
+    AppSettings::setAutoTagUntraced(m_tagsUntracedCheck->isChecked());
+    AppSettings::setAutoTagUnassigned(m_tagsUnassignedCheck->isChecked());
+    AppSettings::setAutoTagStale(m_tagsStaleCheck->isChecked());
+    AppSettings::setAutoTagStaleDays(m_tagsStaleDaysSpin->value());
 
     m_appliedLanguage = newLang;
     emit settingsApplied();

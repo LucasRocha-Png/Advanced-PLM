@@ -19,6 +19,8 @@ class QTreeWidget;
 
 namespace plm {
 
+struct AutoTagConfig;
+struct LinkTagSummary;
 class ConfigurableColumnsHelper;
 class CustomFilterBar;
 class WorkspaceService;
@@ -78,7 +80,11 @@ private:
     QString activePlanFilterId() const;
     QSet<QString> allowedCaseIdsForPlan(const QString& planId) const;
     QString latestResultForCase(const QString& tcId, const QString& planId = {}, const QString& buildId = {}) const;
-    bool matchesCustomFilter(const TestCase& tc, const QString& resultStatus, const QSet<QString>& suspectIds) const;
+    bool matchesCustomFilter(const TestCase& tc,
+                             const QString& resultStatus,
+                             const QSet<QString>& suspectIds,
+                             const AutoTagConfig& tagCfg,
+                             const LinkTagSummary& linkSummary) const;
 
     WorkspaceService* m_ws = nullptr;
     QString m_projectPath;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/common/AppSettings.h"
+#include "ui/common/TableStyleHelper.h"
 
 #include <QHeaderView>
 #include <QPainter>
@@ -44,6 +45,13 @@ public:
     }
 
 protected:
+    void paintEvent(QPaintEvent* event) override {
+        QTreeWidget::paintEvent(event);
+        if (columnCount() > 1) {
+            paintTreeViewGridlines(this, viewport());
+        }
+    }
+
     void drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const override {
         if (!index.isValid() || !model()) return;
 

@@ -1,8 +1,11 @@
 #include "ui/docks/ArtifactInspectorDock.h"
+#include "core/model/ArtifactSchema.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/IconProvider.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QComboBox>
 #include <QDesktopServices>
@@ -183,6 +186,7 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     m_outgoingTable->setHorizontalHeaderLabels({tr("Relation"), tr("Target"), tr("Title"), tr("Status")});
     styleCompactTable(m_outgoingTable);
     configureInteractiveHeader(m_outgoingTable->horizontalHeader(), 36);
+    m_outgoingTable->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_outgoingTable));
     m_outgoingTable->setColumnWidth(0, 95);
     m_outgoingTable->setColumnWidth(1, 95);
     m_outgoingTable->setColumnWidth(2, 150);
@@ -198,6 +202,7 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     m_incomingTable->setHorizontalHeaderLabels({tr("Source"), tr("Relation"), tr("Title"), tr("Status")});
     styleCompactTable(m_incomingTable);
     configureInteractiveHeader(m_incomingTable->horizontalHeader(), 36);
+    m_incomingTable->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_incomingTable));
     m_incomingTable->setColumnWidth(0, 95);
     m_incomingTable->setColumnWidth(1, 95);
     m_incomingTable->setColumnWidth(2, 150);
@@ -310,40 +315,171 @@ void ArtifactInspectorDock::populateStructuredSummary() {
     m_valPriority->setText(QStringLiteral("—"));
     m_valOwner->setText(QStringLiteral("—"));
 
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+    const bool hasAnyLink = linkSummary.linkedIds.contains(m_artifactId);
+    const bool hasSuspectLink = linkSummary.suspectIds.contains(m_artifactId);
+
+    auto addTagsRow = [&](const QList<TagBadge>& badges) {
+        if (badges.isEmpty()) return;
+        QWidget* host = m_detailsForm->parentWidget();
+        const QPalette pal = host ? host->palette() : palette();
+        QStringList pills;
+        QStringList tips;
+        pills.reserve(badges.size());
+        tips.reserve(badges.size());
+        for (const TagBadge& b : badges) {
+            const auto colors = TagPillDelegate::badgeColors(b, pal);
+            const auto bevel = TagPillDelegate::badgeBevelColors(b, pal);
+            pills.append(QStringLiteral(
+                "<span style=\"background-color:%1; color:%2; border:1px solid %3; padding:1px 5px;\">%4</span>")
+                .arg(colors.first.name(),
+                     colors.second.name(),
+                     bevel.second.name(),
+                     b.label.toHtmlEscaped()));
+            tips.append(b.tooltip.isEmpty() ? b.label : QStringLiteral("%1: %2").arg(b.label, b.tooltip));
+        }
+        auto* lbl = new QLabel(pills.join(QStringLiteral(" ")), host);
+        lbl->setTextFormat(Qt::RichText);
+        lbl->setWordWrap(true);
+        lbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        lbl->setToolTip(tips.join(QLatin1Char('\n')));
+        m_detailsForm->addRow(tr("Tags:"), lbl);
+    };
+
     if (summary->type == ArtifactType::WorkItem) {
         if (const auto w = m_ws->findWorkItemById(m_artifactId)) {
+            const QString t = normalizeWorkItemType(w->workItemType);
             m_valType->setText(workItemTypeDisplayName(w->workItemType));
-            m_valPriority->setText(QStringLiteral("%1 | %2").arg(w->priority, w->severity));
             m_valOwner->setText(w->owner.isEmpty() ? QStringLiteral("—") : w->owner);
-            addDetailRow(tr("Sprint:"), w->sprint);
-            addDetailRow(tr("Milestone:"), w->milestoneId);
-            addDetailRow(tr("Due Date:"), w->dueDate);
-            addDetailRow(tr("Effort:"), QStringLiteral("%1h est / %2h spent (%3%)")
-                                            .arg(w->estimatedHours, 0, 'f', 1)
-                                            .arg(w->spentHours, 0, 'f', 1)
-                                            .arg(w->percentComplete));
-            addDetailRow(tr("Discipline:"), w->discipline);
-            m_bodyLabel->setText(tr("Description:"));
-            m_bodyPreview->setPlainText(w->description.isEmpty() ? tr("(No description)") : w->description);
+
+            if (t == QLatin1String("Epic")) {
+                m_valPriority->setText(QStringLiteral("%1 | WSJF %2").arg(w->priority, QString::number(w->wsjf.value(), 'f', 1)));
+                if (!w->sponsor.isEmpty()) addDetailRow(tr("Sponsor:"), w->sponsor);
+                addDetailRow(tr("Cycle (PI):"), w->pi);
+                addDetailRow(tr("Target Release:"), w->targetRelease);
+                if (!w->budgetEstimate.isEmpty()) addDetailRow(tr("Budget:"), w->budgetEstimate);
+                addDetailRow(tr("Progress:"), QStringLiteral("%1%").arg(w->percentComplete));
+                m_bodyLabel->setText(tr("Business Case && Scope:"));
+                QString preview = w->businessCase;
+                if (!w->description.isEmpty()) {
+                    if (!preview.isEmpty()) preview += QStringLiteral("\n\n");
+                    preview += w->description;
+                }
+                m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No business case or scope)") : preview);
+            } else if (t == QLatin1String("Feature")) {
+                m_valPriority->setText(QStringLiteral("%1 | WSJF %2").arg(w->priority, QString::number(w->wsjf.value(), 'f', 1)));
+                if (!w->parentId.isEmpty()) addDetailRow(tr("Parent Epic:"), w->parentId);
+                addDetailRow(tr("Cycle (PI):"), w->pi);
+                addDetailRow(tr("Target Release:"), w->targetRelease);
+                if (!w->targetStakeholders.isEmpty()) addDetailRow(tr("Stakeholders:"), w->targetStakeholders);
+                addDetailRow(tr("Progress:"), QStringLiteral("%1%").arg(w->percentComplete));
+                m_bodyLabel->setText(tr("Benefit Hypothesis && Capability:"));
+                QString preview = w->benefitHypothesis;
+                if (!w->description.isEmpty()) {
+                    if (!preview.isEmpty()) preview += QStringLiteral("\n\n");
+                    preview += w->description;
+                }
+                m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No description)") : preview);
+            } else if (t == QLatin1String("Story")) {
+                m_valPriority->setText(w->storyPoints > 0
+                                           ? QStringLiteral("%1 | %2 pts").arg(w->priority).arg(w->storyPoints)
+                                           : w->priority);
+                if (!w->parentId.isEmpty()) addDetailRow(tr("Parent Feature:"), w->parentId);
+                addDetailRow(tr("Sprint:"), w->sprint);
+                if (!w->userRole.isEmpty()) addDetailRow(tr("Persona (As a):"), w->userRole);
+                addDetailRow(tr("Due Date:"), w->dueDate);
+                addDetailRow(tr("Discipline:"), w->discipline);
+                m_bodyLabel->setText(tr("User Story && Context:"));
+                QString preview;
+                if (!w->userRole.isEmpty() || !w->userBenefit.isEmpty()) {
+                    preview = tr("As a %1 — So that %2").arg(w->userRole, w->userBenefit);
+                }
+                if (!w->description.isEmpty()) {
+                    if (!preview.isEmpty()) preview += QStringLiteral("\n\n");
+                    preview += w->description;
+                }
+                m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No description)") : preview);
+            } else if (t == QLatin1String("Defect")) {
+                m_valPriority->setText(QStringLiteral("%1 | %2").arg(w->priority, w->severity));
+                addDetailRow(tr("Resolution:"), w->resolution);
+                addDetailRow(tr("Observed In:"), w->foundIn);
+                if (!w->detectionPhase.isEmpty()) addDetailRow(tr("Detection Phase:"), w->detectionPhase);
+                if (!w->reproducibility.isEmpty()) addDetailRow(tr("Reproducibility:"), w->reproducibility);
+                addDetailRow(tr("Sprint:"), w->sprint);
+                m_bodyLabel->setText(tr("Observed Behavior && Root Cause:"));
+                QString preview = w->description;
+                if (!w->rootCause.isEmpty()) {
+                    if (!preview.isEmpty()) preview += QStringLiteral("\n\n");
+                    preview += tr("Root Cause: %1").arg(w->rootCause);
+                }
+                m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No defect details)") : preview);
+            } else if (t == QLatin1String("ChangeRequest")) {
+                m_valPriority->setText(w->changeUrgency.isEmpty() ? w->priority : QStringLiteral("%1 | %2").arg(w->priority, w->changeUrgency));
+                if (!w->changeClass.isEmpty()) addDetailRow(tr("Change Class:"), w->changeClass);
+                addDetailRow(tr("CCB Disposition:"), w->ccbDecision.isEmpty() ? tr("Pending Review") : w->ccbDecision);
+                if (!w->affectedBaseline.isEmpty()) addDetailRow(tr("Affected Baseline:"), w->affectedBaseline);
+                if (!w->costImpact.isEmpty()) addDetailRow(tr("Cost Impact:"), w->costImpact);
+                if (!w->scheduleImpact.isEmpty()) addDetailRow(tr("Schedule Impact:"), w->scheduleImpact);
+                m_bodyLabel->setText(tr("Reason && Proposed Solution:"));
+                QString preview = w->description;
+                if (!w->proposedSolution.isEmpty()) {
+                    if (!preview.isEmpty()) preview += QStringLiteral("\n\n");
+                    preview += tr("Proposed Solution: %1").arg(w->proposedSolution);
+                }
+                m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No change justification)") : preview);
+            } else {
+                // Task
+                m_valPriority->setText(w->priority);
+                if (!w->activityType.isEmpty()) addDetailRow(tr("Activity Type:"), w->activityType);
+                if (!w->deliverable.isEmpty()) addDetailRow(tr("Deliverable:"), w->deliverable);
+                addDetailRow(tr("Sprint:"), w->sprint);
+                addDetailRow(tr("Due Date:"), w->dueDate);
+                addDetailRow(tr("Effort:"), QStringLiteral("%1h est / %2h spent (%3%)")
+                                                .arg(w->estimatedHours, 0, 'f', 1)
+                                                .arg(w->spentHours, 0, 'f', 1)
+                                                .arg(w->percentComplete));
+                addDetailRow(tr("Discipline:"), w->discipline);
+                m_bodyLabel->setText(tr("Execution Scope:"));
+                m_bodyPreview->setPlainText(w->description.isEmpty() ? tr("(No description)") : w->description);
+            }
+            addTagsRow(AutoTagEngine::mergeTags(
+                w->tags,
+                AutoTagEngine::evaluateWorkItem(*w, tagCfg, hasAnyLink, hasSuspectLink)));
         }
     } else if (summary->type == ArtifactType::Requirement) {
         if (const auto r = m_ws->findRequirementById(m_artifactId)) {
-            m_valType->setText(r->itemKind == QLatin1String("Heading")
+            const bool isHeading = (r->itemKind == QLatin1String("Heading"));
+            m_valType->setText(isHeading
                                    ? tr("Section Heading")
                                    : QStringLiteral("%1 Requirement").arg(r->reqType));
-            m_valPriority->setText(requirementPriorityDisplayName(r->priority));
+            m_valPriority->setText(isHeading ? QStringLiteral("—") : requirementPriorityDisplayName(r->priority));
             m_valOwner->setText(r->owner.isEmpty() ? QStringLiteral("—") : r->owner);
-            addDetailRow(tr("Safety Level:"), safetyLevelDisplayName(r->safetyLevel));
-            addDetailRow(tr("Verification:"), r->verificationMethods.join(QStringLiteral(", ")));
-            if (!r->acceptanceThreshold.target.isEmpty()) {
-                addDetailRow(tr("Threshold:"), QStringLiteral("%1 %2 %3")
-                                                   .arg(r->acceptanceThreshold.target,
-                                                        r->acceptanceThreshold.tolerance,
-                                                        r->acceptanceThreshold.unit).trimmed());
+            if (!isHeading) {
+                addDetailRow(tr("Safety Level:"), safetyLevelDisplayName(r->safetyLevel));
+                addDetailRow(tr("Verification:"), r->verificationMethods.join(QStringLiteral(", ")));
+                if (!r->acceptanceThreshold.target.isEmpty()) {
+                    addDetailRow(tr("Threshold:"), QStringLiteral("%1 %2 %3")
+                                                       .arg(r->acceptanceThreshold.target,
+                                                            r->acceptanceThreshold.tolerance,
+                                                            r->acceptanceThreshold.unit).trimmed());
+                }
+                if (!r->sourceReference.isEmpty()) addDetailRow(tr("Standard Ref:"), r->sourceReference);
+                for (auto it = r->typeFields.cbegin(); it != r->typeFields.cend(); ++it) {
+                    if (!it.value().isEmpty()) {
+                        addDetailRow(requirementTypeFieldLabel(r->reqType, it.key()) + QLatin1Char(':'), it.value());
+                    }
+                }
+                m_bodyLabel->setText(tr("Requirement Statement:"));
+                m_bodyPreview->setPlainText(r->statement.isEmpty() ? tr("(No statement)") : r->statement);
+            } else {
+                addDetailRow(tr("Specification:"), r->specId);
+                m_bodyLabel->setText(tr("Section Overview:"));
+                m_bodyPreview->setPlainText(r->rationale.isEmpty() ? tr("(Structural section heading)") : r->rationale);
             }
-            if (!r->sourceReference.isEmpty()) addDetailRow(tr("Standard Ref:"), r->sourceReference);
-            m_bodyLabel->setText(tr("Requirement Statement:"));
-            m_bodyPreview->setPlainText(r->statement.isEmpty() ? tr("(No statement)") : r->statement);
+            addTagsRow(AutoTagEngine::mergeTags(
+                r->tags,
+                AutoTagEngine::evaluateRequirement(*r, tagCfg, hasAnyLink, hasSuspectLink)));
         }
     } else if (summary->type == ArtifactType::TestCase) {
         if (const auto tc = m_ws->findTestCaseById(m_artifactId)) {
@@ -353,6 +489,11 @@ void ArtifactInspectorDock::populateStructuredSummary() {
             addDetailRow(tr("Execution Method:"), testExecutionTypeDisplayName(tc->executionType));
             addDetailRow(tr("Test Steps:"), QString::number(tc->steps.size()));
             if (!tc->testEquipment.isEmpty()) addDetailRow(tr("Equipment:"), tc->testEquipment.join(QStringLiteral(", ")));
+            for (auto it = tc->typeFields.cbegin(); it != tc->typeFields.cend(); ++it) {
+                if (!it.value().isEmpty()) {
+                    addDetailRow(testCaseTypeFieldLabel(tc->executionType, it.key()) + QLatin1Char(':'), it.value());
+                }
+            }
             m_bodyLabel->setText(tr("Preconditions & First Step:"));
             QString preview = tc->preconditions;
             if (!tc->steps.isEmpty()) {
@@ -360,20 +501,65 @@ void ArtifactInspectorDock::populateStructuredSummary() {
                 preview += tr("Step 1: %1 -> Expected: %2").arg(tc->steps[0].action, tc->steps[0].expectedResult);
             }
             m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No preconditions or steps)") : preview);
+            addTagsRow(AutoTagEngine::mergeTags(
+                tc->tags,
+                AutoTagEngine::evaluateTestCase(*tc, tagCfg, hasAnyLink, hasSuspectLink)));
         }
     } else if (summary->type == ArtifactType::FmeaItem) {
         if (const auto f = m_ws->findFmeaItemById(m_artifactId)) {
+            QString fmeaType = QStringLiteral("DFMEA");
+            for (const auto& a : m_ws->collectFmeaAnalyses(QString(), true)) {
+                if (a.id == f->analysisId) {
+                    fmeaType = a.fmeaType;
+                    break;
+                }
+            }
+            m_valType->setText(QStringLiteral("%1 (%2)").arg(artifactTypeDisplayName(summary->type), fmeaType));
             m_valPriority->setText(QStringLiteral("RPN %1 (%2) — S:%3 O:%4 D:%5")
                                        .arg(f->rpn()).arg(f->actionPriority())
                                        .arg(f->severity).arg(f->occurrence).arg(f->detection));
             m_valOwner->setText(f->actionOwner.isEmpty() ? QStringLiteral("—") : f->actionOwner);
-            addDetailRow(tr("Component:"), f->itemComponent);
+            const FmeaTypeProfile fProf = fmeaTypeProfile(fmeaType);
+            QString compLbl = fProf.componentLabel;
+            compLbl.remove(QStringLiteral(" *"));
+            addDetailRow(compLbl, f->itemComponent);
             addDetailRow(tr("Function:"), f->functionDesc);
             addDetailRow(tr("Mitigation Status:"), f->actionStatus);
+            for (auto it = f->typeFields.cbegin(); it != f->typeFields.cend(); ++it) {
+                if (!it.value().isEmpty()) {
+                    addDetailRow(fmeaTypeFieldLabel(it.key()) + QLatin1Char(':'), it.value());
+                }
+            }
             m_bodyLabel->setText(tr("Failure Mode & Cause:"));
             m_bodyPreview->setPlainText(
                 tr("Failure Mode: %1\nRoot Cause: %2\nLocal Effect: %3")
                     .arg(f->failureMode, f->failureCause, f->effectLocal));
+            addTagsRow(AutoTagEngine::mergeTags(
+                f->tags,
+                AutoTagEngine::evaluateFmeaItem(*f, tagCfg, hasAnyLink, hasSuspectLink)));
+        }
+    } else if (summary->type == ArtifactType::Milestone) {
+        const auto milestones = m_ws->collectMilestones(summary->projectPath, false);
+        const Milestone* foundMs = nullptr;
+        for (const auto& ms : milestones) {
+            if (ms.id == m_artifactId) {
+                foundMs = &ms;
+                break;
+            }
+        }
+        if (foundMs) {
+            m_valOwner->setText(foundMs->owner.isEmpty() ? QStringLiteral("—") : foundMs->owner);
+            addDetailRow(tr("Phase:"), foundMs->phaseId);
+            addDetailRow(tr("Gate Code:"), foundMs->gateCode);
+            addDetailRow(tr("Target Date:"), foundMs->targetDate);
+            m_bodyLabel->setText(tr("Description:"));
+            m_bodyPreview->setPlainText(foundMs->description.isEmpty() ? tr("(No description)") : foundMs->description);
+            addTagsRow(AutoTagEngine::mergeTags(
+                foundMs->tags,
+                AutoTagEngine::evaluateMilestone(*foundMs, tagCfg)));
+        } else {
+            m_bodyLabel->setText(tr("Summary:"));
+            m_bodyPreview->setPlainText(summary->title);
         }
     } else {
         m_bodyLabel->setText(tr("Summary:"));
@@ -478,7 +664,6 @@ void ArtifactInspectorDock::refresh() {
     QStringList issueBullets;
     int suspectCount = 0;
     int brokenCount = 0;
-    const bool colorHealth = AppSettings::traceColorizeHealth();
 
     const auto outgoing = m_ws->index().outgoingLinks(m_artifactId);
     m_outgoingTable->setRowCount(outgoing.size());
@@ -498,25 +683,15 @@ void ArtifactInspectorDock::refresh() {
         stItem->setToolTip(tip);
         if (r.broken) {
             ++brokenCount;
-            if (colorHealth) {
-                stItem->setBackground(QColor(220, 60, 60, 48));
-            }
             issueBullets << tr("• <b>Broken</b>: Outgoing <code>%1 → %2</code> — target not found (deleted/renamed).")
                                 .arg(r.relation.toHtmlEscaped(), tgtDisp.toHtmlEscaped());
         } else if (r.suspect) {
             ++suspectCount;
-            if (colorHealth) {
-                stItem->setBackground(QColor(217, 119, 6, 48));
-            }
             const QString vChange = (r.recordedVersion != r.currentTargetVersion && !r.currentTargetVersion.isEmpty())
                 ? tr("v%1 → v%2").arg(r.recordedVersion, r.currentTargetVersion)
                 : tr("content modified");
             issueBullets << tr("• <b>Suspect</b>: Outgoing <code>%1 → %2</code> — target changed (%3).")
                                 .arg(r.relation.toHtmlEscaped(), tgtDisp.toHtmlEscaped(), vChange.toHtmlEscaped());
-        } else {
-            if (colorHealth) {
-                stItem->setBackground(QColor(40, 160, 70, 38));
-            }
         }
         m_outgoingTable->setItem(i, 3, stItem);
     }
@@ -539,23 +714,13 @@ void ArtifactInspectorDock::refresh() {
         stItem->setToolTip(tip);
         if (r.broken) {
             ++brokenCount;
-            if (colorHealth) {
-                stItem->setBackground(QColor(220, 60, 60, 48));
-            }
         } else if (r.suspect) {
             ++suspectCount;
-            if (colorHealth) {
-                stItem->setBackground(QColor(217, 119, 6, 48));
-            }
             const QString vChange = (r.recordedVersion != r.currentTargetVersion && !r.currentTargetVersion.isEmpty())
                 ? tr("v%1 → v%2").arg(r.recordedVersion, r.currentTargetVersion)
                 : tr("content modified");
             issueBullets << tr("• <b>Suspect</b>: Incoming <code>%1 (%2)</code> — this item changed (%3); review %1.")
                                 .arg(srcDisp.toHtmlEscaped(), r.relation.toHtmlEscaped(), vChange.toHtmlEscaped());
-        } else {
-            if (colorHealth) {
-                stItem->setBackground(QColor(40, 160, 70, 38));
-            }
         }
         m_incomingTable->setItem(i, 3, stItem);
     }

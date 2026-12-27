@@ -1,8 +1,10 @@
 #include "ui/views/RequirementsView.h"
+#include "core/model/ArtifactSchema.h"
 #include "core/service/WorkspaceService.h"
 #include "core/storage/RepositoryManager.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
 #include "ui/common/ConnectedTreeWidget.h"
 #include "ui/common/CustomFilterBar.h"
@@ -10,6 +12,7 @@
 #include "ui/common/IconProvider.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -375,7 +378,7 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
     auto* doorsTree = new ConnectedTreeWidget(mainSplit);
     m_doorsGrid = doorsTree;
     m_doorsGrid->setObjectName(QStringLiteral("RequirementsDoorsGrid"));
-    m_doorsGrid->setColumnCount(10);
+    m_doorsGrid->setColumnCount(12);
     m_doorsGrid->setHeaderLabels({
         tr("ID"),
         tr("Title / Statement"),
@@ -386,7 +389,9 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
         tr("Version"),
         tr("Importance"),
         tr("Verification"),
-        tr("Safety")
+        tr("Safety"),
+        tr("Type"),
+        tr("Tags")
     });
     doorsTree->setHierarchySettingsKey(QStringLiteral("req/hierarchy_column"));
     doorsTree->applySavedHierarchyColumn();
@@ -399,6 +404,9 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
     m_doorsGrid->header()->setSortIndicatorShown(true);
     m_doorsGrid->header()->setSortIndicator(-1, Qt::AscendingOrder);
     m_doorsGrid->setItemDelegateForColumn(1, new DoorsMainColumnDelegate(m_doorsGrid));
+    m_doorsGrid->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::Status, m_doorsGrid));
+    m_doorsGrid->setItemDelegateForColumn(7, new BeveledBadgeDelegate(BadgeMode::Priority, m_doorsGrid));
+    m_doorsGrid->setItemDelegateForColumn(11, new TagPillDelegate(m_doorsGrid));
     configureInteractiveHeader(m_doorsGrid->header(), 56);
     m_doorsGrid->setContextMenuPolicy(Qt::CustomContextMenu);
     mainSplit->addWidget(m_doorsGrid);
@@ -679,6 +687,24 @@ void RequirementsView::refresh() {
     m_navTree->setCurrentItem(activeNavItem);
     m_navTree->blockSignals(false);
 
+    if (m_filterBar) {
+        QMap<QString, QStringList> suggestions;
+        for (const auto& r : m_reqs) {
+            suggestions[QStringLiteral("id")].append(r.id);
+            suggestions[QStringLiteral("title")].append(r.title);
+            suggestions[QStringLiteral("statement")].append(r.statement);
+            suggestions[QStringLiteral("discipline")].append(r.discipline);
+            suggestions[QStringLiteral("subsystem")].append(r.subsystem);
+            suggestions[QStringLiteral("owner")].append(r.owner);
+            suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(r.projectPath));
+            suggestions[QStringLiteral("version")].append(r.version);
+        }
+        suggestions[QStringLiteral("tags")] =
+            TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
+                                                    m_ws->collectAllManualTags());
+        m_filterBar->setAllFieldSuggestions(suggestions);
+    }
+
     rebuildModuleGrid();
     if (!m_currentReqId.isEmpty()) {
         syncNavTreeSelection(m_currentReqId);
@@ -740,8 +766,15 @@ void RequirementsView::rebuildModuleGrid() {
     const int colIdx = m_filterFieldCombo ? m_filterFieldCombo->currentData().toInt() : -1;
     const QString displayMode = AppSettings::reqDisplayMode();
     const QString numberingMode = AppSettings::reqNumberingMode();
-    const bool colorStatus = AppSettings::reqColorizeStatus();
     const bool flatList = AppSettings::reqFlatList();
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+
+    auto badgesForReq = [&](const Requirement& r) -> QList<TagBadge> {
+        const auto autoTags = AutoTagEngine::evaluateRequirement(
+            r, tagCfg, linkSummary.linkedIds.contains(r.id), linkSummary.suspectIds.contains(r.id));
+        return AutoTagEngine::mergeTags(r.tags, autoTags);
+    };
 
     m_doorsGrid->setRootIsDecorated(!flatList);
 
@@ -777,6 +810,10 @@ void RequirementsView::rebuildModuleGrid() {
         case 7: return isHeading ? QStringLiteral("—") : requirementPriorityDisplayName(r.priority);
         case 8: return isHeading ? QStringLiteral("—") : r.verificationMethods.join(QStringLiteral(", "));
         case 9: return isHeading ? QStringLiteral("—") : r.safetyLevel;
+        case 10: return r.itemKind == QLatin1String("Heading")
+            ? tr("Heading")
+            : (r.reqType.trimmed().isEmpty() ? tr("Requirement") : r.reqType);
+        case 11: return AutoTagEngine::toPlainText(badgesForReq(r));
         default: return {};
         }
     };
@@ -831,7 +868,7 @@ void RequirementsView::rebuildModuleGrid() {
                 if (key == QLatin1String("owner"))          return r.owner;
                 if (key == QLatin1String("project"))        return m_ws->projectDisplayLabel(r.projectPath);
                 if (key == QLatin1String("version"))        return r.version;
-                if (key == QLatin1String("tags"))           return r.tags.join(QStringLiteral(", "));
+                if (key == QLatin1String("tags"))           return AutoTagEngine::toFilterText(badgesForReq(r));
                 if (key == QLatin1String("hasSuspect"))     return suspectIds.contains(r.id) ? QStringLiteral("true") : QStringLiteral("false");
                 if (key == QLatin1String("hasAttachments")) return !r.attachments.isEmpty() ? QStringLiteral("true") : QStringLiteral("false");
                 return {};
@@ -942,23 +979,8 @@ void RequirementsView::rebuildModuleGrid() {
                 }
             }
 
-            // Status cell with matching FMEA/Tasks pastel color coding
+            // Status cell rendered by BeveledBadgeDelegate (Heading rows use "—" so delegate falls back cleanly)
             row->setText(2, isHeading ? QStringLiteral("—") : r.status);
-            if (!isHeading && colorStatus) {
-                QColor stBg;
-                if (r.status == QLatin1String("Approved") || r.status == QLatin1String("Verified") ||
-                    r.status == QLatin1String("Implemented")) {
-                    stBg = QColor(200, 230, 201); // Pastel green
-                } else if (r.status == QLatin1String("Draft") || r.status == QLatin1String("InReview")) {
-                    stBg = QColor(255, 224, 130); // Pastel amber
-                } else if (r.status == QLatin1String("Rejected") || r.status == QLatin1String("Obsolete")) {
-                    stBg = QColor(255, 179, 179); // Pastel red
-                }
-                if (stBg.isValid()) {
-                    row->setBackground(2, stBg);
-                    row->setForeground(2, Qt::black);
-                }
-            }
 
             // Links column with Silk icon
             const auto inLinks = m_ws->index().incomingLinks(r.id);
@@ -1015,6 +1037,11 @@ void RequirementsView::rebuildModuleGrid() {
             row->setText(7, isHeading ? QStringLiteral("—") : requirementPriorityDisplayName(r.priority));
             row->setText(8, isHeading ? QStringLiteral("—") : r.verificationMethods.join(QStringLiteral(", ")));
             row->setText(9, isHeading ? QStringLiteral("—") : r.safetyLevel);
+            row->setText(10, isHeading
+                ? tr("Heading")
+                : (r.reqType.trimmed().isEmpty() ? tr("Requirement") : r.reqType));
+            row->setIcon(10, isHeading ? IconProvider::reqHeading() : IconProvider::reqItem());
+            TagPillDelegate::setBadges(row, 11, badgesForReq(r));
 
             // Rich Hover tooltip on the row
             const QString hoverHtml = ArtifactHoverHelper::buildRichHoverHtml(m_ws, r.id);
@@ -1050,6 +1077,8 @@ void RequirementsView::rebuildModuleGrid() {
             fitCol(7, 90, 130);  // Importance
             fitCol(8, 90, 140);  // Verification
             fitCol(9, 64, 96);   // Safety
+            fitCol(10, 84, 130); // Type
+            fitCol(11, 100, 220); // Tags
             const int vpW = m_doorsGrid->viewport() ? m_doorsGrid->viewport()->width() : 0;
             m_doorsGrid->setColumnWidth(1, vpW > 0 ? std::max(260, vpW - usedW - 8) : 380);
         };
@@ -1210,7 +1239,7 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
 
     QDialog dlg(this);
     dlg.setWindowTitle(isHeading ? tr("New Section Heading") : tr("New Requirement"));
-    dlg.resize(480, isHeading ? 200 : 280);
+    dlg.resize(540, isHeading ? 240 : 410);
     auto* form = new QFormLayout(&dlg);
 
     auto* projCombo = new QComboBox(&dlg);
@@ -1227,17 +1256,76 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
     if (sIdx >= 0) specCombo->setCurrentIndex(sIdx);
 
     auto* titleEdit = new QLineEdit(&dlg);
-    titleEdit->setPlaceholderText(isHeading ? tr("e.g., Meter Interface Unit") : tr("Short requirement title"));
+    titleEdit->setPlaceholderText(isHeading ? tr("e.g., 2. High-Voltage Battery Protection") : tr("Short requirement title"));
 
+    QComboBox* catCombo = nullptr;
+    QLabel* catHint = nullptr;
+    QComboBox* safetyCombo = nullptr;
+    QLineEdit* sourceRefEdit = nullptr;
+    QLineEdit* primaryDynEdit = nullptr;
+    QString primaryDynKey;
     QTextEdit* stmtEdit = nullptr;
+    QTextEdit* overviewEdit = nullptr;
+
     form->addRow(tr("Project *:"), projCombo);
     form->addRow(tr("Module:"), specCombo);
     form->addRow(isHeading ? tr("Heading Title *:") : tr("Title *:"), titleEdit);
-    if (!isHeading) {
+
+    if (isHeading) {
+        overviewEdit = new QTextEdit(&dlg);
+        overviewEdit->setMaximumHeight(75);
+        overviewEdit->setPlaceholderText(tr("Optional introductory scope or summary for this specification section..."));
+        form->addRow(tr("Section Overview:"), overviewEdit);
+    } else {
+        catCombo = new QComboBox(&dlg);
+        catCombo->addItems(requirementTypes());
+        catHint = new QLabel(&dlg);
+        catHint->setWordWrap(true);
+        catHint->setForegroundRole(QPalette::PlaceholderText);
+
+        safetyCombo = new QComboBox(&dlg);
+        for (const QString& code : safetyIntegrityLevels()) {
+            safetyCombo->addItem(safetyLevelDisplayName(code), code);
+        }
+        sourceRefEdit = new QLineEdit(&dlg);
+        sourceRefEdit->setPlaceholderText(tr("e.g., FSAE Rules 2026 §EV.7.1 / ISO 26262-6"));
+
+        primaryDynEdit = new QLineEdit(&dlg);
+
         stmtEdit = new QTextEdit(&dlg);
         stmtEdit->setMaximumHeight(85);
         stmtEdit->setPlaceholderText(tr("The system SHALL ..."));
+
+        form->addRow(tr("Category *:"), catCombo);
+        form->addRow(QString(), catHint);
+        form->addRow(tr("Safety Criticality:"), safetyCombo);
+        form->addRow(tr("Standard / Rule Reference:"), sourceRefEdit);
+        form->addRow(tr("Key Attribute:"), primaryDynEdit);
         form->addRow(tr("Statement *:"), stmtEdit);
+
+        auto adaptCategory = [&]() {
+            const QString cat = catCombo->currentText();
+            catHint->setText(requirementCategoryGuidance(cat));
+            form->setRowVisible(safetyCombo, cat == QLatin1String("Safety"));
+            form->setRowVisible(sourceRefEdit, cat == QLatin1String("Regulatory") || cat == QLatin1String("Safety"));
+            const auto defs = requirementCategoryFields(cat);
+            if (!defs.isEmpty()) {
+                primaryDynKey = defs.first().key;
+                if (auto* lbl = qobject_cast<QLabel*>(form->labelForField(primaryDynEdit))) {
+                    lbl->setText(defs.first().label);
+                }
+                primaryDynEdit->setPlaceholderText(
+                    defs.first().placeholder.isEmpty() && !defs.first().options.isEmpty()
+                        ? defs.first().options.join(QStringLiteral(" / "))
+                        : defs.first().placeholder);
+                form->setRowVisible(primaryDynEdit, true);
+            } else {
+                primaryDynKey.clear();
+                form->setRowVisible(primaryDynEdit, false);
+            }
+        };
+        connect(catCombo, &QComboBox::currentIndexChanged, &dlg, adaptCategory);
+        adaptCategory();
     }
 
     auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
@@ -1266,7 +1354,17 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
     r.parentReqId = parentReqId;
     r.itemKind = itemKind;
     r.title = titleEdit->text().trimmed();
-    r.statement = stmtEdit ? stmtEdit->toPlainText().trimmed() : QString();
+    if (isHeading) {
+        r.rationale = overviewEdit ? overviewEdit->toPlainText().trimmed() : QString();
+    } else {
+        r.reqType = catCombo->currentText();
+        r.safetyLevel = safetyCombo->currentData().toString();
+        r.sourceReference = sourceRefEdit->text().trimmed();
+        r.statement = stmtEdit->toPlainText().trimmed();
+        if (!primaryDynKey.isEmpty() && !primaryDynEdit->text().trimmed().isEmpty()) {
+            r.typeFields.insert(primaryDynKey, primaryDynEdit->text().trimmed());
+        }
+    }
     m_ws->saveRequirement(targetProj, r);
     refresh();
     selectArtifact(r.id);

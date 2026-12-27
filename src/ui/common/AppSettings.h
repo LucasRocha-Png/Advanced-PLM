@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/service/AutoTagEngine.h"
+
 #include <QFont>
 #include <QSettings>
 #include <QString>
@@ -56,6 +58,27 @@ inline void setEditorReadOnlyDefault(bool v) {
     store().setValue(QStringLiteral("editor/read_only_default"), v);
 }
 
+inline bool editorTabHideId() {
+    return store().value(QStringLiteral("editor/tab_hide_id"), true).toBool();
+}
+inline void setEditorTabHideId(bool v) {
+    store().setValue(QStringLiteral("editor/tab_hide_id"), v);
+}
+
+inline bool editorTabShowIcon() {
+    return store().value(QStringLiteral("editor/tab_show_icon"), true).toBool();
+}
+inline void setEditorTabShowIcon(bool v) {
+    store().setValue(QStringLiteral("editor/tab_show_icon"), v);
+}
+
+inline bool editorTabShowType() {
+    return store().value(QStringLiteral("editor/tab_show_type"), false).toBool();
+}
+inline void setEditorTabShowType(bool v) {
+    store().setValue(QStringLiteral("editor/tab_show_type"), v);
+}
+
 inline bool floatingFilters() {
     return store().value(QStringLiteral("ui/floating_filters"), true).toBool();
 }
@@ -87,6 +110,34 @@ inline bool alternatingRowColors() {
 }
 inline void setAlternatingRowColors(bool v) {
     store().setValue(QStringLiteral("ui/alternating_rows"), v);
+}
+
+inline bool showTableRowGridlines() {
+    return store().value(QStringLiteral("ui/table_row_gridlines"), true).toBool();
+}
+inline void setShowTableRowGridlines(bool v) {
+    store().setValue(QStringLiteral("ui/table_row_gridlines"), v);
+}
+
+inline bool showTableColumnGridlines() {
+    return store().value(QStringLiteral("ui/table_column_gridlines"), true).toBool();
+}
+inline void setShowTableColumnGridlines(bool v) {
+    store().setValue(QStringLiteral("ui/table_column_gridlines"), v);
+}
+
+inline bool extendTableGridToViewport() {
+    return store().value(QStringLiteral("ui/table_extend_grid_to_viewport"), true).toBool();
+}
+inline void setExtendTableGridToViewport(bool v) {
+    store().setValue(QStringLiteral("ui/table_extend_grid_to_viewport"), v);
+}
+
+inline bool extendTableAltRowsToViewport() {
+    return store().value(QStringLiteral("ui/table_extend_alt_rows"), true).toBool();
+}
+inline void setExtendTableAltRowsToViewport(bool v) {
+    store().setValue(QStringLiteral("ui/table_extend_alt_rows"), v);
 }
 
 // ---------------------------------------------------------------------------
@@ -404,6 +455,102 @@ inline void setTraceWarningJumpsToTab(bool v) {
 }
 
 // ---------------------------------------------------------------------------
+// Tags & Auto-Tags
+// ---------------------------------------------------------------------------
+inline bool autoTagsEnabled() {
+    return store().value(QStringLiteral("tags/auto_enabled"), true).toBool();
+}
+inline void setAutoTagsEnabled(bool v) {
+    store().setValue(QStringLiteral("tags/auto_enabled"), v);
+}
+
+inline bool autoTagOverdue() {
+    return store().value(QStringLiteral("tags/auto_overdue"), true).toBool();
+}
+inline void setAutoTagOverdue(bool v) {
+    store().setValue(QStringLiteral("tags/auto_overdue"), v);
+}
+
+inline bool autoTagDueSoon() {
+    return store().value(QStringLiteral("tags/auto_due_soon"), true).toBool();
+}
+inline void setAutoTagDueSoon(bool v) {
+    store().setValue(QStringLiteral("tags/auto_due_soon"), v);
+}
+
+inline int autoTagDueSoonDays() {
+    return std::clamp(store().value(QStringLiteral("tags/auto_due_soon_days"), 3).toInt(), 1, 60);
+}
+inline void setAutoTagDueSoonDays(int d) {
+    store().setValue(QStringLiteral("tags/auto_due_soon_days"), std::clamp(d, 1, 60));
+}
+
+inline bool autoTagBlocked() {
+    return store().value(QStringLiteral("tags/auto_blocked"), true).toBool();
+}
+inline void setAutoTagBlocked(bool v) {
+    store().setValue(QStringLiteral("tags/auto_blocked"), v);
+}
+
+inline bool autoTagHighRisk() {
+    return store().value(QStringLiteral("tags/auto_high_risk"), true).toBool();
+}
+inline void setAutoTagHighRisk(bool v) {
+    store().setValue(QStringLiteral("tags/auto_high_risk"), v);
+}
+
+inline bool autoTagSuspectLink() {
+    return store().value(QStringLiteral("tags/auto_suspect_link"), true).toBool();
+}
+inline void setAutoTagSuspectLink(bool v) {
+    store().setValue(QStringLiteral("tags/auto_suspect_link"), v);
+}
+
+inline bool autoTagUntraced() {
+    return store().value(QStringLiteral("tags/auto_untraced"), true).toBool();
+}
+inline void setAutoTagUntraced(bool v) {
+    store().setValue(QStringLiteral("tags/auto_untraced"), v);
+}
+
+inline bool autoTagUnassigned() {
+    return store().value(QStringLiteral("tags/auto_unassigned"), true).toBool();
+}
+inline void setAutoTagUnassigned(bool v) {
+    store().setValue(QStringLiteral("tags/auto_unassigned"), v);
+}
+
+inline bool autoTagStale() {
+    return store().value(QStringLiteral("tags/auto_stale"), true).toBool();
+}
+inline void setAutoTagStale(bool v) {
+    store().setValue(QStringLiteral("tags/auto_stale"), v);
+}
+
+inline int autoTagStaleDays() {
+    return std::clamp(store().value(QStringLiteral("tags/auto_stale_days"), 14).toInt(), 1, 365);
+}
+inline void setAutoTagStaleDays(int d) {
+    store().setValue(QStringLiteral("tags/auto_stale_days"), std::clamp(d, 1, 365));
+}
+
+inline AutoTagConfig autoTagConfig() {
+    AutoTagConfig cfg;
+    cfg.enabled = autoTagsEnabled();
+    cfg.overdue = autoTagOverdue();
+    cfg.dueSoon = autoTagDueSoon();
+    cfg.dueSoonDays = autoTagDueSoonDays();
+    cfg.blocked = autoTagBlocked();
+    cfg.highRisk = autoTagHighRisk();
+    cfg.suspectLink = autoTagSuspectLink();
+    cfg.untraced = autoTagUntraced();
+    cfg.unassigned = autoTagUnassigned();
+    cfg.stale = autoTagStale();
+    cfg.staleDays = autoTagStaleDays();
+    return cfg;
+}
+
+// ---------------------------------------------------------------------------
 // Reset all configured preferences to defaults (preserving window/column state)
 // ---------------------------------------------------------------------------
 inline void resetToDefaults() {
@@ -414,10 +561,17 @@ inline void resetToDefaults() {
         "ui/hide_panels_on_welcome",
         "ui/remember_panel_visibility",
         "editor/read_only_default",
+        "editor/tab_hide_id",
+        "editor/tab_show_icon",
+        "editor/tab_show_type",
         "ui/floating_filters",
         "ui/branch_line_style",
         "ui/table_row_height",
         "ui/alternating_rows",
+        "ui/table_row_gridlines",
+        "ui/table_column_gridlines",
+        "ui/table_extend_grid_to_viewport",
+        "ui/table_extend_alt_rows",
         "req/display_mode",
         "req/numbering_mode",
         "req/show_thumbnails",
@@ -452,7 +606,18 @@ inline void resetToDefaults() {
         "fmea/flat_list",
         "trace/show_banner",
         "trace/colorize_health",
-        "trace/warning_jumps_to_tab"
+        "trace/warning_jumps_to_tab",
+        "tags/auto_enabled",
+        "tags/auto_overdue",
+        "tags/auto_due_soon",
+        "tags/auto_due_soon_days",
+        "tags/auto_blocked",
+        "tags/auto_high_risk",
+        "tags/auto_suspect_link",
+        "tags/auto_untraced",
+        "tags/auto_unassigned",
+        "tags/auto_stale",
+        "tags/auto_stale_days"
     };
     for (const char* k : keys) {
         s.remove(QLatin1String(k));

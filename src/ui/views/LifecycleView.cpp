@@ -1,8 +1,18 @@
 #include "ui/views/LifecycleView.h"
 #include "core/service/LifecycleService.h"
 #include "core/service/WorkspaceService.h"
+#include "ui/common/AppSettings.h"
+#include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
+#include "ui/common/ConfigurableColumnsHelper.h"
+#include "ui/common/ConnectedTreeWidget.h"
+#include "ui/common/CustomFilterBar.h"
 #include "ui/common/IconProvider.h"
+#include "ui/common/ModuleToolbarHelper.h"
+#include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagEditorWidget.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -17,16 +27,46 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMap>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextEdit>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace plm {
+
+namespace {
+constexpr int kRoleMsKind      = Qt::UserRole;     // "milestone", "work_item", "test_plan", "baseline"
+constexpr int kRoleMsId        = Qt::UserRole + 1; // artifact / milestone ID
+constexpr int kRoleMsParentId  = Qt::UserRole + 2; // owning milestone ID for child rows
+
+QString milestoneColumnText(const Milestone& ms,
+                            int col,
+                            const QString& projectLabel,
+                            const QString& progressText,
+                            const QString& tagsText = {}) {
+    switch (col) {
+    case 0: return ms.id;
+    case 1: return ms.title;
+    case 2: return projectLabel;
+    case 3: return ms.phaseId;
+    case 4: return ms.gateCode;
+    case 5: return ms.targetDate;
+    case 6: return ms.status;
+    case 7: return ms.owner;
+    case 8: return progressText;
+    case 9: return QObject::tr("Milestone");
+    case 10: return tagsText;
+    default: return {};
+    }
+}
+} // namespace
 
 LifecycleView::LifecycleView(WorkspaceService* workspace, QWidget* parent)
     : QWidget(parent),
@@ -108,6 +148,7 @@ void LifecycleView::setupPhasesTab(QWidget* tab) {
     m_readinessTable->setHorizontalHeaderLabels({tr("Criterion"), tr("Current Status"), tr("State")});
     styleCompactTable(m_readinessTable);
     configureInteractiveHeader(m_readinessTable->horizontalHeader(), 40);
+    m_readinessTable->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::Status, m_readinessTable));
     m_readinessTable->setColumnWidth(0, 320);
     m_readinessTable->setColumnWidth(1, 120);
     m_readinessTable->setColumnWidth(2, 120);
@@ -201,76 +242,202 @@ void LifecycleView::setupPhasesTab(QWidget* tab) {
 
 void LifecycleView::setupMilestonesTab(QWidget* tab) {
     auto* lay = new QVBoxLayout(tab);
-    auto* btnRow = new QHBoxLayout();
-    auto* btnNew = new QPushButton(IconProvider::add(), tr("+ New Milestone..."), tab);
-    auto* btnEdit = new QPushButton(IconProvider::editPage(), tr("Edit Selected..."), tab);
-    auto* btnDel = new QPushButton(IconProvider::del(), tr("Delete"), tab);
-    btnRow->addWidget(btnNew);
-    btnRow->addWidget(btnEdit);
-    btnRow->addWidget(btnDel);
-    btnRow->addStretch();
-    lay->addLayout(btnRow);
+    lay->setContentsMargins(6, 6, 6, 6);
+    lay->setSpacing(6);
 
-    m_msTable = new QTableWidget(0, 8, tab);
-    m_msTable->setHorizontalHeaderLabels({
-        tr("ID"), tr("Title"), tr("Phase"), tr("Gate"),
-        tr("Target Date"), tr("Status"), tr("Owner"), tr("Progress")
+    auto* btnCreate = new QPushButton(tr("Create"), tab);
+    auto* createMenu = new QMenu(btnCreate);
+    createMenu->addAction(IconProvider::lifecycle(), tr("New Milestone..."), this, [this]() {
+        promptMilestoneDialog(nullptr);
     });
-    styleCompactTable(m_msTable);
-    configureInteractiveHeader(m_msTable->horizontalHeader(), 40);
-    m_msTable->setColumnWidth(0, 100);
-    m_msTable->setColumnWidth(1, 240);
-    m_msTable->setColumnWidth(2, 110);
-    m_msTable->setColumnWidth(3, 100);
-    m_msTable->setColumnWidth(4, 100);
-    m_msTable->setColumnWidth(5, 90);
-    m_msTable->setColumnWidth(6, 90);
-    m_msTable->setColumnWidth(7, 120);
-    m_msTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_msTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_msTable->setContextMenuPolicy(Qt::CustomContextMenu);
-    lay->addWidget(m_msTable, 1);
+    btnCreate->setMenu(createMenu);
 
-    auto findMilestoneForRow = [this](int row) -> const Milestone* {
-        if (row < 0 || !m_msTable->item(row, 0)) return nullptr;
-        const QString id = m_msTable->item(row, 0)->text();
-        for (const auto& ms : m_milestones) {
-            if (ms.id == id) return &ms;
+    m_msFilterBar = new CustomFilterBar(
+        QStringLiteral("milestones"),
+        {
+            {QStringLiteral("id"),         tr("ID"),          FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("title"),      tr("Title"),       FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("project"),    tr("Project"),     FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("phase"),      tr("Phase"),       FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("gate"),       tr("Gate"),        FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("targetDate"), tr("Target Date"), FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("status"),     tr("Status"),      FilterFieldDef::Kind::Enum,
+                {QStringLiteral("Planned"), QStringLiteral("Active"), QStringLiteral("AtRisk"),
+                 QStringLiteral("Completed"), QStringLiteral("Missed")}},
+            {QStringLiteral("owner"),      tr("Owner"),       FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("progress"),   tr("Progress %"),  FilterFieldDef::Kind::Number, {}},
+            {QStringLiteral("items"),      tr("Associated Items"), FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("tags"),       tr("Tags"),        FilterFieldDef::Kind::Text, {}}
+        },
+        {
+            {tr("At Risk / Missed"), true, true,
+                {{QStringLiteral("status"), QStringLiteral("in"), QStringLiteral("AtRisk, Missed")}}},
+            {tr("Active & Planned"), true, true,
+                {{QStringLiteral("status"), QStringLiteral("in"), QStringLiteral("Active, Planned")}}},
+            {tr("Completed"), true, true,
+                {{QStringLiteral("status"), QStringLiteral("eq"), QStringLiteral("Completed")}}}
+        },
+        tab);
+
+    m_msFilterEdit = new QLineEdit(tab);
+    m_msFilterEdit->setPlaceholderText(tr("Search..."));
+
+    m_msFilterFieldCombo = new QComboBox(tab);
+
+    m_msIncludeSubsCheck = new QCheckBox(tr("Include Subprojects"), tab);
+    m_msIncludeSubsCheck->setChecked(true);
+
+    m_msFlatListCheck = new QCheckBox(tr("Flat List"), tab);
+    m_msFlatListCheck->setToolTip(tr("Flatten milestone hierarchy (hide child items for global column sorting)"));
+    m_msFlatListCheck->setChecked(false);
+
+    auto* btnCols = new QPushButton(tr("Columns ▾"), tab);
+
+    lay->addWidget(buildStandardModuleToolbar(tab, {
+        btnCreate,
+        m_msFilterBar->viewCombo(),
+        m_msFilterBar->toggleButton(),
+        nullptr,
+        m_msFilterEdit,
+        m_msFilterFieldCombo,
+        m_msIncludeSubsCheck,
+        m_msFlatListCheck,
+        btnCols
+    }));
+    lay->addWidget(m_msFilterBar);
+
+    auto* connTree = new ConnectedTreeWidget(tab);
+    m_msTree = connTree;
+    m_msTree->setObjectName(QStringLiteral("LifecycleMilestonesTree"));
+    m_msTree->setIndentation(18);
+    m_msTree->setUniformRowHeights(true);
+    m_msTree->setColumnCount(11);
+    m_msTree->setHeaderLabels({
+        tr("ID"),
+        tr("Title"),
+        tr("Project"),
+        tr("Phase"),
+        tr("Gate"),
+        tr("Target Date"),
+        tr("Status"),
+        tr("Owner"),
+        tr("Progress"),
+        tr("Type"),
+        tr("Tags")
+    });
+    m_msTree->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_msTree));
+    m_msTree->setItemDelegateForColumn(10, new TagPillDelegate(m_msTree));
+    connTree->setHierarchySettingsKey(QStringLiteral("tasks/hierarchy_column"));
+    connTree->applySavedHierarchyColumn();
+    m_msTree->setSortingEnabled(true);
+    m_msTree->header()->setSortIndicatorShown(true);
+    m_msTree->header()->setSortIndicator(-1, Qt::AscendingOrder);
+    configureInteractiveHeader(m_msTree->header(), 40);
+    m_msTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    lay->addWidget(m_msTree, 1);
+
+    m_msColHelper = new ConfigurableColumnsHelper(m_msTree->header(), QStringLiteral("milestones_tree"), {2}, tab);
+    syncMsFilterFieldCombo();
+
+    connect(m_msColHelper, &ConfigurableColumnsHelper::columnsChanged, this, [this]() {
+        syncMsFilterFieldCombo();
+        rebuildMilestonesTree();
+    });
+    connect(btnCols, &QPushButton::clicked, this, [this, btnCols]() {
+        if (m_msColHelper) m_msColHelper->showColumnsMenuUnder(btnCols);
+    });
+    connect(m_msIncludeSubsCheck, &QCheckBox::toggled, this, &LifecycleView::refreshMilestones);
+    connect(m_msFlatListCheck, &QCheckBox::toggled, this, &LifecycleView::rebuildMilestonesTree);
+    connect(m_msFilterEdit, &QLineEdit::textChanged, this, &LifecycleView::rebuildMilestonesTree);
+    connect(m_msFilterFieldCombo, &QComboBox::currentIndexChanged, this, &LifecycleView::rebuildMilestonesTree);
+    connect(m_msFilterBar, &CustomFilterBar::filtersChanged, this, &LifecycleView::rebuildMilestonesTree);
+    connect(m_msTree, &QTreeWidget::customContextMenuRequested, this, &LifecycleView::showMilestoneContextMenu);
+
+    connect(m_msTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* cur, QTreeWidgetItem*) {
+        if (!cur) return;
+        const QString kind = cur->data(0, kRoleMsKind).toString();
+        const QString id = cur->data(0, kRoleMsId).toString();
+        if ((kind == QLatin1String("work_item") || kind == QLatin1String("test_plan")) && !id.isEmpty()) {
+            emit artifactSelected(id);
+        }
+    });
+    connect(m_msTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        if (!item) return;
+        const QString kind = item->data(0, kRoleMsKind).toString();
+        const QString id = item->data(0, kRoleMsId).toString();
+        if (kind == QLatin1String("milestone")) {
+            for (const auto& ms : m_milestones) {
+                if (ms.id == id) {
+                    promptMilestoneDialog(&ms);
+                    break;
+                }
+            }
+        } else if (kind == QLatin1String("work_item") && !id.isEmpty()) {
+            emit requestOpenArtifactEditor(id);
+        } else if (kind == QLatin1String("test_plan") && !id.isEmpty()) {
+            emit navigateToArtifact(id);
+        }
+    });
+}
+
+void LifecycleView::syncMsFilterFieldCombo() {
+    if (!m_msFilterFieldCombo || !m_msTree) return;
+    QHeaderView* header = m_msTree->header();
+    if (!header || !header->model()) return;
+
+    const int prevCol = (m_msFilterFieldCombo->count() > 0) ? m_msFilterFieldCombo->currentData().toInt() : -1;
+    QSignalBlocker blocker(m_msFilterFieldCombo);
+    m_msFilterFieldCombo->clear();
+    m_msFilterFieldCombo->addItem(tr("All Visible Columns"), -1);
+    for (int vis = 0; vis < header->count(); ++vis) {
+        const int logicalIdx = header->logicalIndex(vis);
+        if (logicalIdx < 0 || header->isSectionHidden(logicalIdx)) continue;
+        const QString label = header->model()->headerData(logicalIdx, Qt::Horizontal).toString();
+        m_msFilterFieldCombo->addItem(label.isEmpty() ? tr("Column %1").arg(logicalIdx + 1) : label, logicalIdx);
+    }
+    const int restoreIdx = m_msFilterFieldCombo->findData(prevCol);
+    m_msFilterFieldCombo->setCurrentIndex(restoreIdx >= 0 ? restoreIdx : 0);
+}
+
+void LifecycleView::showMilestoneContextMenu(const QPoint& pos) {
+    auto* item = m_msTree ? m_msTree->itemAt(pos) : nullptr;
+    const QString kind = item ? item->data(0, kRoleMsKind).toString() : QString();
+    const QString id = item ? item->data(0, kRoleMsId).toString() : QString();
+    const QString parentMsId = item ? item->data(0, kRoleMsParentId).toString() : QString();
+
+    auto findMs = [this](const QString& msId) -> const Milestone* {
+        for (const auto& m : m_milestones) {
+            if (m.id == msId) return &m;
         }
         return nullptr;
     };
 
-    connect(btnNew, &QPushButton::clicked, this, [this]() { promptMilestoneDialog(nullptr); });
-    connect(btnEdit, &QPushButton::clicked, this, [this, findMilestoneForRow]() {
-        if (const auto* ms = findMilestoneForRow(m_msTable->currentRow())) {
-            promptMilestoneDialog(ms);
+    QMenu menu(this);
+    if (kind == QLatin1String("work_item") && !id.isEmpty()) {
+        menu.addAction(IconProvider::editPage(), tr("Open Work Item Editor"), this, [this, id]() {
+            emit requestOpenArtifactEditor(id);
+        });
+        if (!parentMsId.isEmpty()) {
+            menu.addAction(IconProvider::lifecycle(), tr("Edit Parent Milestone..."), this, [this, parentMsId, findMs]() {
+                if (const auto* ms = findMs(parentMsId)) promptMilestoneDialog(ms);
+            });
         }
-    });
-    connect(m_msTable, &QTableWidget::cellDoubleClicked, this, [this, findMilestoneForRow](int row, int) {
-        if (const auto* ms = findMilestoneForRow(row)) {
-            promptMilestoneDialog(ms);
+        menu.addSeparator();
+    } else if (kind == QLatin1String("test_plan") && !id.isEmpty()) {
+        menu.addAction(IconProvider::testPlan(), tr("Open Test Plan in Tests"), this, [this, id]() {
+            emit navigateToArtifact(id);
+        });
+        if (!parentMsId.isEmpty()) {
+            menu.addAction(IconProvider::lifecycle(), tr("Edit Parent Milestone..."), this, [this, parentMsId, findMs]() {
+                if (const auto* ms = findMs(parentMsId)) promptMilestoneDialog(ms);
+            });
         }
-    });
-    connect(btnDel, &QPushButton::clicked, this, [this, findMilestoneForRow]() {
-        const auto* ms = findMilestoneForRow(m_msTable->currentRow());
-        if (!ms) return;
-        const QString id = ms->id;
-        const QString projPath = ms->projectPath;
-        if (QMessageBox::question(this, tr("Delete Milestone"),
-                                  tr("Delete Milestone %1?").arg(id)) != QMessageBox::Yes) return;
-        m_ws->deleteMilestone(projPath, id);
-        refreshMilestones();
-    });
-    connect(m_msTable, &QTableWidget::customContextMenuRequested, this, [this, findMilestoneForRow](const QPoint& pos) {
-        const int row = m_msTable->rowAt(pos.y());
-        QMenu menu(this);
-        if (const auto* ms = findMilestoneForRow(row)) {
-            const QString id = ms->id;
+        menu.addSeparator();
+    } else if (kind == QLatin1String("milestone") && !id.isEmpty()) {
+        if (const auto* ms = findMs(id)) {
             const QString projPath = ms->projectPath;
-            menu.addAction(IconProvider::editPage(), tr("Edit Milestone..."), this, [this, id]() {
-                for (const auto& m : m_milestones) {
-                    if (m.id == id) { promptMilestoneDialog(&m); break; }
-                }
+            menu.addAction(IconProvider::editPage(), tr("Edit Milestone..."), this, [this, id, findMs]() {
+                if (const auto* m = findMs(id)) promptMilestoneDialog(m);
             });
             menu.addAction(IconProvider::del(), tr("Delete Milestone"), this, [this, id, projPath]() {
                 if (QMessageBox::question(this, tr("Delete Milestone"),
@@ -280,9 +447,14 @@ void LifecycleView::setupMilestonesTab(QWidget* tab) {
             });
             menu.addSeparator();
         }
-        menu.addAction(IconProvider::add(), tr("New Milestone..."), this, [this]() { promptMilestoneDialog(nullptr); });
-        menu.exec(m_msTable->viewport()->mapToGlobal(pos));
+    }
+
+    menu.addAction(IconProvider::add(), tr("New Milestone..."), this, [this]() { promptMilestoneDialog(nullptr); });
+    menu.addSeparator();
+    menu.addAction(tr("Configure Columns..."), this, [this, pos]() {
+        if (m_msColHelper) m_msColHelper->showColumnsMenu(m_msTree->viewport()->mapToGlobal(pos));
     });
+    menu.exec(m_msTree->viewport()->mapToGlobal(pos));
 }
 
 void LifecycleView::promptMilestoneDialog(const Milestone* existing) {
@@ -308,6 +480,12 @@ void LifecycleView::promptMilestoneDialog(const Milestone* existing) {
     statusCombo->addItems({QStringLiteral("Planned"), QStringLiteral("Active"), QStringLiteral("AtRisk"), QStringLiteral("Completed"), QStringLiteral("Missed")});
     if (existing) statusCombo->setCurrentText(existing->status);
     auto* ownerEd = new QLineEdit(existing ? existing->owner : QString(), &dlg);
+    auto* tagEd = new TagEditorWidget(&dlg);
+    if (existing) {
+        tagEd->setManualTags(existing->tags);
+        tagEd->setAutoTags(AutoTagEngine::evaluateMilestone(*existing, AppSettings::autoTagConfig()));
+    }
+    tagEd->setSuggestions(m_ws->collectAllManualTags());
     auto* descEd = new QTextEdit(&dlg);
     if (existing) descEd->setPlainText(existing->description);
 
@@ -317,6 +495,7 @@ void LifecycleView::promptMilestoneDialog(const Milestone* existing) {
     form->addRow(tr("Target Date *:"), dateEd);
     form->addRow(tr("Status:"), statusCombo);
     form->addRow(tr("Owner:"), ownerEd);
+    form->addRow(tr("Tags:"), tagEd);
     form->addRow(tr("Description:"), descEd);
 
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
@@ -345,6 +524,8 @@ void LifecycleView::promptMilestoneDialog(const Milestone* existing) {
     ms.targetDate = dateEd->text().trimmed();
     ms.status = statusCombo->currentText();
     ms.owner = ownerEd->text().trimmed();
+    tagEd->commitPendingInput();
+    ms.tags = tagEd->manualTags();
     ms.description = descEd->toPlainText();
 
     m_ws->saveMilestone(ownerProj, ms);
@@ -370,8 +551,8 @@ void LifecycleView::setupBaselinesTab(QWidget* tab) {
     lay->addLayout(topBtns);
 
     auto* splitter = new QSplitter(Qt::Vertical, tab);
-    m_blTable = new QTableWidget(0, 5, splitter);
-    m_blTable->setHorizontalHeaderLabels({tr("ID"), tr("Name"), tr("Phase"), tr("Date"), tr("Artifacts")});
+    m_blTable = new QTableWidget(0, 6, splitter);
+    m_blTable->setHorizontalHeaderLabels({tr("ID"), tr("Name"), tr("Phase"), tr("Date"), tr("Artifacts"), tr("Type")});
     styleCompactTable(m_blTable);
     configureInteractiveHeader(m_blTable->horizontalHeader(), 40);
     m_blTable->setColumnWidth(0, 110);
@@ -379,6 +560,7 @@ void LifecycleView::setupBaselinesTab(QWidget* tab) {
     m_blTable->setColumnWidth(2, 120);
     m_blTable->setColumnWidth(3, 110);
     m_blTable->setColumnWidth(4, 140);
+    m_blTable->setColumnWidth(5, 100);
     m_blTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_blTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     splitter->addWidget(m_blTable);
@@ -390,6 +572,7 @@ void LifecycleView::setupBaselinesTab(QWidget* tab) {
     m_diffTable->setHorizontalHeaderLabels({tr("Change"), tr("ID"), tr("Type"), tr("Title"), tr("Version"), tr("Status")});
     styleCompactTable(m_diffTable);
     configureInteractiveHeader(m_diffTable->horizontalHeader(), 40);
+    m_diffTable->setItemDelegateForColumn(0, new BeveledBadgeDelegate(BadgeMode::Status, m_diffTable));
     m_diffTable->setColumnWidth(0, 110);
     m_diffTable->setColumnWidth(1, 110);
     m_diffTable->setColumnWidth(2, 110);
@@ -429,8 +612,8 @@ void LifecycleView::setProject(const QString& projectRelPath) {
 void LifecycleView::refresh() {
     if (!m_ws || !m_ws->isOpen()) return;
     refreshPhases();
-    refreshMilestones();
     refreshBaselines();
+    refreshMilestones();
 }
 
 void LifecycleView::refreshPhases() {
@@ -493,8 +676,6 @@ void LifecycleView::displayPhase(int index) {
         m_readinessTable->setItem(i, 0, new QTableWidgetItem(r.label));
         m_readinessTable->setItem(i, 1, new QTableWidgetItem(r.detail));
         auto* st = new QTableWidgetItem(r.met ? tr("MET") : tr("PENDING (Advisory)"));
-        st->setBackground(r.met ? QColor(200, 230, 201) : QColor(255, 224, 130));
-        st->setForeground(Qt::black);
         m_readinessTable->setItem(i, 2, st);
     }
 
@@ -529,23 +710,267 @@ void LifecycleView::saveCurrentPhase() {
 }
 
 void LifecycleView::refreshMilestones() {
-    m_msTable->setSortingEnabled(false);
-    m_milestones = m_ws->collectMilestones(m_projectPath, true);
-    m_msTable->setRowCount(m_milestones.size());
-    for (int i = 0; i < m_milestones.size(); ++i) {
-        const auto& ms = m_milestones[i];
-        const auto prog = m_ws->index().milestoneProgress(ms.id);
-        m_msTable->setItem(i, 0, new QTableWidgetItem(IconProvider::lifecycle(), ms.id));
-        m_msTable->setItem(i, 1, new QTableWidgetItem(ms.title));
-        m_msTable->setItem(i, 2, new QTableWidgetItem(ms.phaseId));
-        m_msTable->setItem(i, 3, new QTableWidgetItem(ms.gateCode));
-        m_msTable->setItem(i, 4, new QTableWidgetItem(ms.targetDate));
-        m_msTable->setItem(i, 5, new QTableWidgetItem(ms.status));
-        m_msTable->setItem(i, 6, new QTableWidgetItem(ms.owner));
-        m_msTable->setItem(i, 7, new QTableWidgetItem(
-            QStringLiteral("%1% (%2/%3)").arg(prog.percent()).arg(prog.completedItems).arg(prog.totalItems)));
+    if (!m_ws || !m_ws->isOpen()) return;
+    const bool incSubs = m_msIncludeSubsCheck ? m_msIncludeSubsCheck->isChecked() : true;
+    m_milestones = m_ws->collectMilestones(m_projectPath, incSubs);
+    m_msWorkItems = m_ws->collectWorkItems(m_projectPath, incSubs);
+    m_msTestPlans = m_ws->collectTestPlans(m_projectPath, incSubs);
+    if (m_msFilterBar) {
+        QMap<QString, QStringList> suggestions;
+        auto& itemSugg = suggestions[QStringLiteral("items")];
+        for (const auto& ms : m_milestones) {
+            const auto prog = m_ws->index().milestoneProgress(ms.id);
+            suggestions[QStringLiteral("id")].append(ms.id);
+            suggestions[QStringLiteral("title")].append(ms.title);
+            suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(ms.projectPath));
+            suggestions[QStringLiteral("phase")].append(ms.phaseId);
+            suggestions[QStringLiteral("gate")].append(ms.gateCode);
+            suggestions[QStringLiteral("targetDate")].append(ms.targetDate);
+            suggestions[QStringLiteral("owner")].append(ms.owner);
+            suggestions[QStringLiteral("progress")].append(QString::number(prog.percent()));
+        }
+        for (const auto& w : m_msWorkItems) {
+            if (!w.milestoneId.isEmpty()) {
+                itemSugg.append(w.id);
+                itemSugg.append(w.summary);
+            }
+        }
+        for (const auto& tp : m_msTestPlans) {
+            if (!tp.milestoneId.isEmpty()) {
+                itemSugg.append(tp.id);
+                itemSugg.append(tp.title);
+            }
+        }
+        for (const auto& bl : m_baselines) {
+            if (!bl.milestoneId.isEmpty()) {
+                itemSugg.append(bl.id);
+                itemSugg.append(bl.name);
+            }
+        }
+        suggestions[QStringLiteral("tags")] =
+            TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
+                                                    m_ws->collectAllManualTags());
+        m_msFilterBar->setAllFieldSuggestions(suggestions);
     }
-    m_msTable->setSortingEnabled(true);
+    rebuildMilestonesTree();
+}
+
+void LifecycleView::rebuildMilestonesTree() {
+    if (!m_msTree) return;
+    const bool wasSorting = m_msTree->isSortingEnabled();
+    m_msTree->setSortingEnabled(false);
+    m_msTree->clear();
+
+    if (!m_ws || !m_ws->isOpen()) {
+        m_msTree->setSortingEnabled(wasSorting);
+        return;
+    }
+
+    const QString q = m_msFilterEdit ? m_msFilterEdit->text().trimmed().toLower() : QString();
+    const int colIdx = m_msFilterFieldCombo ? m_msFilterFieldCombo->currentData().toInt() : -1;
+    const bool flatList = m_msFlatListCheck && m_msFlatListCheck->isChecked();
+    const bool useCustomFilter = m_msFilterBar && m_msFilterBar->hasActiveFilters();
+    const QFont boldFont = AppSettings::makeBoldFont(m_msTree->font());
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+
+    // Group associated WorkItems, TestPlans, and Baselines by milestoneId
+    QHash<QString, QList<const WorkItem*>> wiByMs;
+    for (const auto& w : m_msWorkItems) {
+        if (!w.milestoneId.isEmpty()) wiByMs[w.milestoneId].append(&w);
+    }
+    QHash<QString, QList<const TestPlan*>> tpByMs;
+    for (const auto& tp : m_msTestPlans) {
+        if (!tp.milestoneId.isEmpty()) tpByMs[tp.milestoneId].append(&tp);
+    }
+    QHash<QString, QList<const Baseline*>> blByMs;
+    for (const auto& bl : m_baselines) {
+        if (!bl.milestoneId.isEmpty()) blByMs[bl.milestoneId].append(&bl);
+    }
+
+    m_msTree->setRootIsDecorated(!flatList);
+
+    for (const auto& ms : m_milestones) {
+        const auto prog = m_ws->index().milestoneProgress(ms.id);
+        const QString projLabel = m_ws->projectDisplayLabel(ms.projectPath);
+        const auto& linkedWis = wiByMs.value(ms.id);
+        const auto& linkedTps = tpByMs.value(ms.id);
+        const auto& linkedBls = blByMs.value(ms.id);
+
+        QString progressText = QStringLiteral("%1% (%2/%3)")
+            .arg(prog.percent())
+            .arg(prog.completedItems)
+            .arg(prog.totalItems);
+        const int extraCount = linkedTps.size() + linkedBls.size();
+        if (extraCount > 0) {
+            progressText += QStringLiteral("  +%1").arg(extraCount);
+        }
+
+        // Build searchable summary of associated items
+        QStringList itemTokens;
+        for (const auto* w : linkedWis) itemTokens << w->id << w->summary << w->workItemType << w->status << w->owner;
+        for (const auto* tp : linkedTps) itemTokens << tp->id << tp->title << tp->owner;
+        for (const auto* bl : linkedBls) itemTokens << bl->id << bl->name << bl->phaseId;
+        const QString itemsJoined = itemTokens.join(QLatin1Char(' '));
+
+        const QList<TagBadge> msAutoTags = AutoTagEngine::evaluateMilestone(ms, tagCfg);
+        const QList<TagBadge> msBadges = AutoTagEngine::mergeTags(ms.tags, msAutoTags);
+        const QString msTagsPlain = AutoTagEngine::toPlainText(msBadges);
+
+        if (!q.isEmpty()) {
+            bool match = false;
+            if (colIdx >= 0) {
+                match = milestoneColumnText(ms, colIdx, projLabel, progressText, msTagsPlain).toLower().contains(q);
+            } else {
+                for (int c = 0; c < m_msTree->columnCount(); ++c) {
+                    if (m_msTree->isColumnHidden(c)) continue;
+                    if (milestoneColumnText(ms, c, projLabel, progressText, msTagsPlain).toLower().contains(q)) {
+                        match = true;
+                        break;
+                    }
+                }
+                if (!match && !flatList && itemsJoined.toLower().contains(q)) {
+                    match = true;
+                }
+            }
+            if (!match) continue;
+        }
+
+        if (useCustomFilter) {
+            const bool ok = m_msFilterBar->matches([&](const QString& key) -> QString {
+                if (key == QLatin1String("id"))         return ms.id;
+                if (key == QLatin1String("title"))      return ms.title;
+                if (key == QLatin1String("project"))    return projLabel;
+                if (key == QLatin1String("phase"))      return ms.phaseId;
+                if (key == QLatin1String("gate"))       return ms.gateCode;
+                if (key == QLatin1String("targetDate")) return ms.targetDate;
+                if (key == QLatin1String("status"))     return ms.status;
+                if (key == QLatin1String("owner"))      return ms.owner;
+                if (key == QLatin1String("progress"))   return QString::number(prog.percent());
+                if (key == QLatin1String("items"))      return itemsJoined;
+                if (key == QLatin1String("tags"))       return AutoTagEngine::toFilterText(msBadges);
+                return {};
+            });
+            if (!ok) continue;
+        }
+
+        auto* msNode = new SortableTreeWidgetItem(m_msTree);
+        msNode->setData(0, kRoleMsKind, QStringLiteral("milestone"));
+        msNode->setData(0, kRoleMsId, ms.id);
+        msNode->setText(0, ms.id);
+        msNode->setIcon(0, IconProvider::lifecycle());
+        msNode->setText(1, ms.title);
+        msNode->setText(2, projLabel);
+        msNode->setText(3, ms.phaseId);
+        msNode->setText(4, ms.gateCode);
+        msNode->setText(5, ms.targetDate);
+        msNode->setText(6, ms.status);
+        msNode->setText(7, ms.owner);
+        msNode->setText(8, progressText);
+        msNode->setData(8, kSortKeyRole, prog.percent());
+        msNode->setText(9, tr("Milestone"));
+        msNode->setIcon(9, IconProvider::lifecycle());
+        TagPillDelegate::setBadges(msNode, 10, msBadges);
+
+        if (!flatList) {
+            msNode->setFont(0, boldFont);
+            msNode->setFont(1, boldFont);
+        }
+        if (!ms.description.trimmed().isEmpty()) {
+            msNode->setToolTip(1, ms.description.trimmed());
+        }
+        if (prog.totalItems > 0 && prog.percent() == 100) {
+            msNode->setBackground(8, QColor(200, 230, 201));
+            msNode->setForeground(8, Qt::black);
+        }
+
+        if (!flatList) {
+            // Child rows: Work Items assigned to this Milestone
+            for (const auto* w : linkedWis) {
+                auto* ch = new SortableTreeWidgetItem(msNode);
+                ch->setData(0, kRoleMsKind, QStringLiteral("work_item"));
+                ch->setData(0, kRoleMsId, w->id);
+                ch->setData(0, kRoleMsParentId, ms.id);
+                ch->setText(0, w->id);
+                ch->setIcon(0, IconProvider::workItemType(w->workItemType));
+                ch->setText(1, w->summary);
+                ch->setText(2, m_ws->projectDisplayLabel(w->projectPath));
+                ch->setText(3, QString());
+                ch->setText(4, w->priority);
+                ch->setText(5, w->dueDate);
+                ch->setText(6, w->status);
+                ch->setText(7, w->owner);
+                const bool done = (w->status == QLatin1String("Resolved") ||
+                                   w->status == QLatin1String("Verified") ||
+                                   w->status == QLatin1String("Closed"));
+                ch->setText(8, done ? tr("Done") : tr("Open"));
+                ch->setData(8, kSortKeyRole, done ? 100 : 0);
+                ch->setText(9, workItemTypeDisplayName(w->workItemType));
+                ch->setIcon(9, IconProvider::workItemType(w->workItemType));
+                const auto wAutoTags = AutoTagEngine::evaluateWorkItem(
+                    *w, tagCfg, linkSummary.linkedIds.contains(w->id), linkSummary.suspectIds.contains(w->id));
+                TagPillDelegate::setBadges(ch, 10, AutoTagEngine::mergeTags(w->tags, wAutoTags));
+                const QString hover = ArtifactHoverHelper::buildRichHoverHtml(m_ws, w->id);
+                ch->setToolTip(0, hover);
+                ch->setToolTip(1, hover);
+            }
+
+            // Child rows: Test Plans assigned to this Milestone
+            for (const auto* tp : linkedTps) {
+                auto* ch = new SortableTreeWidgetItem(msNode);
+                ch->setData(0, kRoleMsKind, QStringLiteral("test_plan"));
+                ch->setData(0, kRoleMsId, tp->id);
+                ch->setData(0, kRoleMsParentId, ms.id);
+                ch->setText(0, tp->id);
+                ch->setIcon(0, IconProvider::testPlan());
+                ch->setText(1, tp->title);
+                ch->setText(2, m_ws->projectDisplayLabel(tp->projectPath));
+                ch->setText(3, QString());
+                ch->setText(4, tr("%1 build(s)").arg(tp->builds.size()));
+                ch->setText(5, tp->updatedAt.left(10));
+                ch->setText(6, QStringLiteral("v%1").arg(tp->version));
+                ch->setText(7, tp->owner);
+                ch->setText(8, tr("%1 case(s)").arg(tp->testCaseIds.size()));
+                ch->setData(8, kSortKeyRole, static_cast<int>(tp->testCaseIds.size()));
+                ch->setText(9, tr("Test Plan"));
+                ch->setIcon(9, IconProvider::testPlan());
+            }
+
+            // Child rows: Baselines captured for this Milestone
+            for (const auto* bl : linkedBls) {
+                auto* ch = new SortableTreeWidgetItem(msNode);
+                ch->setData(0, kRoleMsKind, QStringLiteral("baseline"));
+                ch->setData(0, kRoleMsId, bl->id);
+                ch->setData(0, kRoleMsParentId, ms.id);
+                ch->setText(0, bl->id);
+                ch->setIcon(0, IconProvider::artifactType(ArtifactType::Baseline));
+                ch->setText(1, bl->name);
+                ch->setText(2, projLabel);
+                ch->setText(3, bl->phaseId);
+                ch->setText(4, QString());
+                ch->setText(5, bl->createdAt.left(10));
+                ch->setText(6, tr("Frozen"));
+                ch->setText(7, bl->createdBy);
+                ch->setText(8, tr("%1 item(s)").arg(bl->entries.size()));
+                ch->setData(8, kSortKeyRole, static_cast<int>(bl->entries.size()));
+                ch->setText(9, tr("Baseline"));
+                ch->setIcon(9, IconProvider::artifactType(ArtifactType::Baseline));
+            }
+        }
+    }
+
+    if (!flatList) m_msTree->expandAll();
+    m_msTree->setSortingEnabled(wasSorting);
+
+    if (m_msColHelper && m_msColHelper->hasSavedWidths()) {
+        m_msColHelper->applySavedWidths();
+    } else {
+        auto doFit = [&]() {
+            fitInteractiveTreeColumns(m_msTree, 1, 240);
+        };
+        if (m_msColHelper) m_msColHelper->runWithoutSaving(doFit);
+        else doFit();
+    }
 }
 
 void LifecycleView::refreshBaselines() {
@@ -563,6 +988,7 @@ void LifecycleView::refreshBaselines() {
         m_blTable->setItem(i, 2, new QTableWidgetItem(bl.phaseId));
         m_blTable->setItem(i, 3, new QTableWidgetItem(bl.createdAt.left(10)));
         m_blTable->setItem(i, 4, new QTableWidgetItem(QString::number(bl.entries.size())));
+        m_blTable->setItem(i, 5, new QTableWidgetItem(IconProvider::artifactType(ArtifactType::Baseline), tr("Baseline")));
 
         const QString label = QStringLiteral("%1 — %2").arg(bl.id, bl.name);
         m_blBaseCombo->addItem(label, bl.id);
@@ -598,14 +1024,11 @@ void LifecycleView::runBaselineDiff() {
     for (int i = 0; i < diff.items.size(); ++i) {
         const auto& it = diff.items[i];
         auto* chg = new QTableWidgetItem(it.changeType);
-        if (it.changeType == QLatin1String("Added")) chg->setBackground(QColor(200, 230, 201));
-        else if (it.changeType == QLatin1String("Modified")) chg->setBackground(QColor(255, 224, 130));
-        else chg->setBackground(QColor(255, 179, 179));
-        chg->setForeground(Qt::black);
 
         m_diffTable->setItem(i, 0, chg);
         m_diffTable->setItem(i, 1, new QTableWidgetItem(it.artifactId));
-        m_diffTable->setItem(i, 2, new QTableWidgetItem(it.artifactType));
+        const ArtifactType at = artifactTypeFromString(it.artifactType);
+        m_diffTable->setItem(i, 2, new QTableWidgetItem(IconProvider::artifactType(at), artifactTypeDisplayName(at)));
         m_diffTable->setItem(i, 3, new QTableWidgetItem(it.title));
         m_diffTable->setItem(i, 4, new QTableWidgetItem(QStringLiteral("%1 -> %2").arg(it.oldVersion, it.newVersion)));
         m_diffTable->setItem(i, 5, new QTableWidgetItem(QStringLiteral("%1 -> %2").arg(it.oldStatus, it.newStatus)));

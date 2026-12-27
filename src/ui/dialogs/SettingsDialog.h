@@ -6,6 +6,7 @@
 class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
+class QGroupBox;
 class QLabel;
 class QListWidget;
 class QSpinBox;
@@ -34,6 +35,7 @@ private:
     QWidget* buildTestsPage();
     QWidget* buildFmeaPage();
     QWidget* buildTraceabilityPage();
+    QWidget* buildTagsPage();
 
     void loadFromSettings();
     void applyDefaultsToUi();
@@ -51,10 +53,17 @@ private:
     QCheckBox* m_hideWelcomePanelsCheck = nullptr;
     QCheckBox* m_rememberPanelsCheck = nullptr;
     QCheckBox* m_editorReadOnlyCheck = nullptr;
+    QCheckBox* m_editorTabHideIdCheck = nullptr;
+    QCheckBox* m_editorTabShowIconCheck = nullptr;
+    QCheckBox* m_editorTabShowTypeCheck = nullptr;
     QCheckBox* m_floatingFiltersCheck = nullptr;
     QComboBox* m_branchStyleCombo = nullptr;
     QComboBox* m_rowHeightCombo = nullptr;
     QCheckBox* m_altRowsCheck = nullptr;
+    QCheckBox* m_tableRowGridCheck = nullptr;
+    QCheckBox* m_tableColGridCheck = nullptr;
+    QCheckBox* m_tableExtendGridCheck = nullptr;
+    QCheckBox* m_tableExtendAltRowsCheck = nullptr;
 
     // Requirements
     QComboBox* m_reqHierColCombo = nullptr;
@@ -103,6 +112,20 @@ private:
     QCheckBox* m_traceShowBannerCheck = nullptr;
     QCheckBox* m_traceColorHealthCheck = nullptr;
     QCheckBox* m_traceWarnJumpTabCheck = nullptr;
+
+    // Tags & Auto-Tags
+    QCheckBox* m_tagsAutoEnabledCheck = nullptr;
+    QGroupBox* m_tagsRulesGroup = nullptr;
+    QCheckBox* m_tagsOverdueCheck = nullptr;
+    QCheckBox* m_tagsDueSoonCheck = nullptr;
+    QSpinBox* m_tagsDueSoonDaysSpin = nullptr;
+    QCheckBox* m_tagsBlockedCheck = nullptr;
+    QCheckBox* m_tagsHighRiskCheck = nullptr;
+    QCheckBox* m_tagsSuspectLinkCheck = nullptr;
+    QCheckBox* m_tagsUntracedCheck = nullptr;
+    QCheckBox* m_tagsUnassignedCheck = nullptr;
+    QCheckBox* m_tagsStaleCheck = nullptr;
+    QSpinBox* m_tagsStaleDaysSpin = nullptr;
 };
 
 } // namespace plm

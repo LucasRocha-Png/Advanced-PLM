@@ -2,9 +2,11 @@
 #include "core/service/WorkspaceService.h"
 #include "core/storage/YamlSerializer.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/HistoryDiffWidget.h"
 #include "ui/common/IconProvider.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagEditorWidget.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -29,6 +31,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
@@ -47,17 +50,6 @@
 namespace plm {
 
 namespace {
-// Established soft semantic cell tints matching DashboardView
-const QColor kCellRed(255, 179, 179);
-const QColor kCellAmber(255, 224, 130);
-const QColor kCellGreen(200, 230, 201);
-
-void applyCellTint(QTableWidgetItem* item, const QColor& bg) {
-    if (!item || !bg.isValid()) return;
-    item->setBackground(bg);
-    item->setForeground(Qt::black);
-}
-
 QLabel* makeHelperCaption(const QString& text, QWidget* parent) {
     auto* lbl = new QLabel(text, parent);
     lbl->setWordWrap(true);
@@ -319,6 +311,12 @@ ArtifactEditorWidget::ArtifactEditorWidget(WorkspaceService* workspace,
         break;
     }
 
+    if (m_tagsEditor) {
+        connect(m_tagsEditor, &TagEditorWidget::tagsChanged, this, [this](const QStringList&) {
+            clearValidationBanner();
+        });
+    }
+
     appendTraceabilityAndAttachmentsTabs();
     applySettings();
     loadData();
@@ -354,8 +352,10 @@ ArtifactEditorWidget* ArtifactEditorWidget::openDetachedWindow(WorkspaceService*
     auto* editor = new ArtifactEditorWidget(workspace, artifactId, false, dlg);
     lay->addWidget(editor);
     dlg->setWindowTitle(editor->tabTitle());
+    if (AppSettings::editorTabShowIcon()) dlg->setWindowIcon(editor->tabIcon());
     connect(editor, &ArtifactEditorWidget::artifactSaved, dlg, [dlg, editor]() {
         dlg->setWindowTitle(editor->tabTitle());
+        dlg->setWindowIcon(AppSettings::editorTabShowIcon() ? editor->tabIcon() : QIcon());
     });
     connect(editor, &ArtifactEditorWidget::artifactDeleted, dlg, &QDialog::close);
     dlg->show();
@@ -365,12 +365,44 @@ ArtifactEditorWidget* ArtifactEditorWidget::openDetachedWindow(WorkspaceService*
 QString ArtifactEditorWidget::tabTitle() const {
     if (m_ws && m_ws->isOpen()) {
         if (const auto sum = m_ws->index().findArtifact(m_artifactId)) {
-            QString t = sum->title;
-            if (t.size() > 30) t = t.left(28) + QStringLiteral("...");
-            return QStringLiteral("%1: %2").arg(sum->id, t);
+            QString prefix;
+            if (AppSettings::editorTabShowType()) {
+                const QString typeLabel = (sum->type == ArtifactType::WorkItem && !sum->subType.trimmed().isEmpty())
+                    ? workItemTypeDisplayName(sum->subType)
+                    : artifactTypeDisplayName(sum->type);
+                if (!typeLabel.isEmpty()) {
+                    prefix = QStringLiteral("%1 - ").arg(typeLabel);
+                }
+            }
+            QString t = sum->title.trimmed();
+            if (t.isEmpty()) return prefix + sum->id;
+            if (AppSettings::editorTabHideId()) {
+                return prefix + t;
+            }
+            return prefix + QStringLiteral("%1: %2").arg(sum->id, t);
         }
     }
     return m_artifactId;
+}
+
+QString ArtifactEditorWidget::tabToolTip() const {
+    if (m_ws && m_ws->isOpen()) {
+        if (const auto sum = m_ws->index().findArtifact(m_artifactId)) {
+            return sum->title.trimmed().isEmpty()
+                ? sum->id
+                : QStringLiteral("%1: %2").arg(sum->id, sum->title.trimmed());
+        }
+    }
+    return m_artifactId;
+}
+
+QIcon ArtifactEditorWidget::tabIcon() const {
+    if (m_ws && m_ws->isOpen()) {
+        if (const auto sum = m_ws->index().findArtifact(m_artifactId)) {
+            return IconProvider::artifactType(sum->type, sum->subType);
+        }
+    }
+    return {};
 }
 
 void ArtifactEditorWidget::reload() {
@@ -381,6 +413,36 @@ void ArtifactEditorWidget::applySettings() {
     for (auto* tw : findChildren<QTableWidget*>()) {
         styleCompactTable(tw);
     }
+    refreshEditorAutoTags();
+}
+
+void ArtifactEditorWidget::refreshEditorAutoTags() {
+    if (!m_tagsEditor || !m_ws || !m_ws->isOpen()) return;
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+    const bool hasAnyLink = linkSummary.linkedIds.contains(m_artifactId);
+    const bool hasSuspectLink = linkSummary.suspectIds.contains(m_artifactId);
+
+    QList<TagBadge> autoTags;
+    if (m_type == ArtifactType::WorkItem) {
+        if (const auto wOpt = m_ws->repo().loadWorkItem(m_ownerProjectPath, m_artifactId)) {
+            autoTags = AutoTagEngine::evaluateWorkItem(*wOpt, tagCfg, hasAnyLink, hasSuspectLink);
+        }
+    } else if (m_type == ArtifactType::Requirement) {
+        if (const auto rOpt = m_ws->repo().loadRequirement(m_ownerProjectPath, m_artifactId)) {
+            autoTags = AutoTagEngine::evaluateRequirement(*rOpt, tagCfg, hasAnyLink, hasSuspectLink);
+        }
+    } else if (m_type == ArtifactType::TestCase) {
+        if (const auto tcOpt = m_ws->repo().loadTestCase(m_ownerProjectPath, m_artifactId)) {
+            autoTags = AutoTagEngine::evaluateTestCase(*tcOpt, tagCfg, hasAnyLink, hasSuspectLink);
+        }
+    } else if (m_type == ArtifactType::FmeaItem) {
+        if (const auto fOpt = m_ws->repo().loadFmeaItem(m_ownerProjectPath, m_artifactId)) {
+            autoTags = AutoTagEngine::evaluateFmeaItem(*fOpt, tagCfg, hasAnyLink, hasSuspectLink);
+        }
+    }
+    m_tagsEditor->setAutoTags(autoTags);
+    m_tagsEditor->setSuggestions(m_ws->collectAllManualTags());
 }
 
 void ArtifactEditorWidget::showValidationError(const QString& msg, QWidget* focusTarget, int tabIndex) {
@@ -401,53 +463,178 @@ void ArtifactEditorWidget::clearValidationBanner() {
     m_validationBanner->setVisible(false);
 }
 
+namespace {
+
+void setFormRowLabel(QFormLayout* form, QWidget* field, const QString& text) {
+    if (!form || !field) return;
+    if (auto* lbl = qobject_cast<QLabel*>(form->labelForField(field))) {
+        lbl->setText(text);
+    }
+}
+
+QScrollArea* wrapInScrollArea(QWidget* content, QWidget* parent) {
+    auto* sa = new QScrollArea(parent);
+    sa->setWidgetResizable(true);
+    sa->setFrameShape(QFrame::NoFrame);
+    sa->setWidget(content);
+    return sa;
+}
+
+} // namespace
+
+void ArtifactEditorWidget::captureDynamicFields(DynamicFieldsSection& sec) {
+    for (auto it = sec.widgets.cbegin(); it != sec.widgets.cend(); ++it) {
+        QString val;
+        if (auto* le = qobject_cast<QLineEdit*>(it.value())) {
+            val = le->text().trimmed();
+        } else if (auto* cb = qobject_cast<QComboBox*>(it.value())) {
+            val = cb->currentText().trimmed();
+        } else if (auto* te = qobject_cast<QTextEdit*>(it.value())) {
+            val = te->toPlainText().trimmed();
+        }
+        if (val.isEmpty()) {
+            sec.backingValues.remove(it.key());
+        } else {
+            sec.backingValues.insert(it.key(), val);
+        }
+    }
+}
+
+void ArtifactEditorWidget::rebuildDynamicFields(DynamicFieldsSection& sec,
+                                                const QString& title,
+                                                const QString& guidance,
+                                                const QList<ArtifactFieldDef>& defs) {
+    if (!sec.box || !sec.form) return;
+    captureDynamicFields(sec);
+    sec.widgets.clear();
+    while (sec.form->rowCount() > 0) {
+        sec.form->removeRow(0);
+    }
+    sec.box->setTitle(title);
+    if (sec.caption) {
+        sec.caption->setText(guidance);
+        sec.caption->setVisible(!guidance.isEmpty());
+    }
+
+    for (const auto& def : defs) {
+        QWidget* editor = nullptr;
+        const QString val = sec.backingValues.value(def.key);
+        if (def.kind == SchemaFieldKind::ComboBox) {
+            auto* cb = new QComboBox(sec.box);
+            cb->setEditable(true);
+            cb->addItem(QString());
+            cb->addItems(def.options);
+            cb->setCurrentText(val);
+            cb->setEnabled(m_isEditing);
+            editor = cb;
+        } else if (def.kind == SchemaFieldKind::TextEdit) {
+            auto* te = new QTextEdit(sec.box);
+            te->setMaximumHeight(68);
+            te->setPlaceholderText(def.placeholder);
+            te->setPlainText(val);
+            te->setReadOnly(!m_isEditing);
+            editor = te;
+        } else {
+            auto* le = new QLineEdit(sec.box);
+            le->setPlaceholderText(def.placeholder);
+            le->setText(val);
+            le->setReadOnly(!m_isEditing);
+            editor = le;
+        }
+        editor->setObjectName(QStringLiteral("DynField_%1").arg(def.key));
+        if (!def.tooltip.isEmpty()) editor->setToolTip(def.tooltip);
+        sec.form->addRow(def.label, editor);
+        sec.widgets.insert(def.key, editor);
+    }
+    sec.box->setVisible(!defs.isEmpty());
+}
+
+QMap<QString, QString> ArtifactEditorWidget::collectDynamicFields(DynamicFieldsSection& sec) {
+    captureDynamicFields(sec);
+    return sec.backingValues;
+}
+
 // ---------------------------------------------------------------------------
-// 1. Work Item UI
+// 1. Work Item UI (Type-Unique Templates: Epic / Feature / Story / Task / Defect / ChangeRequest)
 // ---------------------------------------------------------------------------
 void ArtifactEditorWidget::buildWorkItemUi() {
-    // Tab 1: Overview & Scope
-    auto* t1 = new QWidget(m_tabs);
-    auto* t1Lay = new QVBoxLayout(t1);
+    // Tab 0: Overview (dynamically adapts fields, labels, and narrative boxes per WorkItemType)
+    auto* t0Inner = new QWidget();
+    auto* t0Lay = new QVBoxLayout(t0Inner);
+    t0Lay->setSpacing(8);
 
-    auto* detailsBox = new QGroupBox(tr("Details"), t1);
+    auto* detailsBox = new QGroupBox(tr("Details"), t0Inner);
     auto* detailsLay = new QVBoxLayout(detailsBox);
-    detailsLay->addWidget(makeHelperCaption(
-        tr("Define what needs to be done, where it belongs in the project hierarchy, and who owns it. Fields marked with * are mandatory."),
-        detailsBox));
+    m_wiGuidanceLbl = makeHelperCaption(QString(), detailsBox);
+    detailsLay->addWidget(m_wiGuidanceLbl);
 
     auto* cols = new QHBoxLayout();
-    auto* fL = new QFormLayout();
-    auto* fR = new QFormLayout();
+    m_wiFormL = new QFormLayout();
+    m_wiFormR = new QFormLayout();
+    m_wiFormL->setSpacing(6);
+    m_wiFormR->setSpacing(6);
 
     m_wiSummary = new QLineEdit(detailsBox);
-    m_wiSummary->setPlaceholderText(tr("Clear, actionable summary (e.g., Design overcurrent protection circuit)"));
-
     m_wiType = new QComboBox(detailsBox);
     for (const QString& code : safeWorkItemTypes()) {
         m_wiType->addItem(IconProvider::workItemType(code), workItemTypeDisplayName(code), code);
     }
-    m_wiTypeHint = makeHelperCaption(tr("Select Epic/Feature for high-level goals, Story/Task for implementation work, or Defect/Bug for issues."), detailsBox);
 
     m_wiParent = new QComboBox(detailsBox);
     m_wiParent->setEditable(true);
-    m_wiParent->setToolTip(tr("Optional parent Epic, Feature, or Story under which this work item is nested."));
+    m_wiParent->setToolTip(tr("Optional parent work item in the engineering hierarchy."));
 
-    m_wiDiscipline = new QComboBox(detailsBox);
-    m_wiDiscipline->setEditable(true);
-    m_wiSubsystem = new QComboBox(detailsBox);
-    m_wiSubsystem->setEditable(true);
+    m_wiDiscipline = new QComboBox(detailsBox); m_wiDiscipline->setEditable(true);
+    m_wiSubsystem = new QComboBox(detailsBox);  m_wiSubsystem->setEditable(true);
+
+    // Type-specific left-column fields
+    m_wiSponsor = new QLineEdit(detailsBox);
+    m_wiSponsor->setPlaceholderText(tr("Executive sponsor, program lead, or customer stakeholder"));
+    m_wiStakeholders = new QLineEdit(detailsBox);
+    m_wiStakeholders->setPlaceholderText(tr("Target users, subsystems, or downstream teams"));
+    m_wiActivityType = new QComboBox(detailsBox);
+    m_wiActivityType->setEditable(true);
+    m_wiActivityType->addItem(QString());
+    m_wiActivityType->addItems(workItemActivityTypes());
+    m_wiDeliverable = new QLineEdit(detailsBox);
+    m_wiDeliverable->setPlaceholderText(tr("e.g., STEP assembly + drawing Rev B, reviewed PR, test report"));
+    m_wiDetectionPhase = new QComboBox(detailsBox);
+    m_wiDetectionPhase->setEditable(true);
+    m_wiDetectionPhase->addItem(QString());
+    m_wiDetectionPhase->addItems(workItemDetectionPhases());
+    m_wiReproducibility = new QComboBox(detailsBox);
+    m_wiReproducibility->setEditable(true);
+    m_wiReproducibility->addItem(QString());
+    m_wiReproducibility->addItems(workItemReproducibilities());
+    m_wiChangeClass = new QComboBox(detailsBox);
+    m_wiChangeClass->setEditable(true);
+    m_wiChangeClass->addItem(QString());
+    m_wiChangeClass->addItems(workItemChangeClasses());
+    m_wiChangeUrgency = new QComboBox(detailsBox);
+    m_wiChangeUrgency->setEditable(true);
+    m_wiChangeUrgency->addItem(QString());
+    m_wiChangeUrgency->addItems(workItemChangeUrgencies());
+
     m_metaProject = makeReadOnlyValueLabel(detailsBox);
     m_metaVersion = makeReadOnlyValueLabel(detailsBox);
 
-    fL->addRow(tr("Title / Summary *:"), m_wiSummary);
-    fL->addRow(tr("Work Category *:"), m_wiType);
-    fL->addRow(QString(), m_wiTypeHint);
-    fL->addRow(tr("Parent Work Item:"), m_wiParent);
-    fL->addRow(tr("Engineering Discipline:"), m_wiDiscipline);
-    fL->addRow(tr("Subsystem / Component:"), m_wiSubsystem);
-    fL->addRow(tr("Project:"), m_metaProject);
-    fL->addRow(tr("Version:"), m_metaVersion);
+    m_wiFormL->addRow(tr("Title / Summary *:"), m_wiSummary);
+    m_wiFormL->addRow(tr("Work Item Type *:"), m_wiType);
+    m_wiFormL->addRow(tr("Parent Work Item:"), m_wiParent);
+    m_wiFormL->addRow(tr("Engineering Discipline:"), m_wiDiscipline);
+    m_wiFormL->addRow(tr("Subsystem / Component:"), m_wiSubsystem);
+    m_wiFormL->addRow(tr("Executive Sponsor:"), m_wiSponsor);
+    m_wiFormL->addRow(tr("Target Stakeholders:"), m_wiStakeholders);
+    m_wiFormL->addRow(tr("Activity Type:"), m_wiActivityType);
+    m_wiFormL->addRow(tr("Expected Deliverable:"), m_wiDeliverable);
+    m_wiFormL->addRow(tr("Detection Phase:"), m_wiDetectionPhase);
+    m_wiFormL->addRow(tr("Reproducibility:"), m_wiReproducibility);
+    m_wiFormL->addRow(tr("Change Class:"), m_wiChangeClass);
+    m_wiFormL->addRow(tr("Change Urgency:"), m_wiChangeUrgency);
+    m_wiFormL->addRow(tr("Project:"), m_metaProject);
+    m_wiFormL->addRow(tr("Version:"), m_metaVersion);
 
+    // Right column fields
     m_wiStatus = new QComboBox(detailsBox);
     m_wiResolution = new QComboBox(detailsBox);
     m_wiResolution->addItems(workItemResolutions());
@@ -455,48 +642,190 @@ void ArtifactEditorWidget::buildWorkItemUi() {
     m_wiPriority->addItems(workItemPriorities());
     m_wiSeverity = new QComboBox(detailsBox);
     m_wiSeverity->addItems(workItemSeverities());
-    m_wiSeverity->setToolTip(tr("Technical impact severity (especially relevant for Defects and Risks)."));
     m_wiOwner = new QLineEdit(detailsBox);
     m_wiOwner->setPlaceholderText(tr("Assigned engineer or team member"));
+    m_wiTaskReviewers = new QLineEdit(detailsBox);
+    m_wiTaskReviewers->setPlaceholderText(tr("Comma-separated peer reviewers / verifiers"));
+    m_wiCreator = new QLineEdit(detailsBox);
+    m_wiCreator->setPlaceholderText(tr("Engineer who reported or requested this item"));
+    m_wiFoundIn = new QLineEdit(detailsBox);
+    m_wiFoundIn->setPlaceholderText(tr("Hardware revision or software/firmware build where observed"));
+    m_wiAffectedBaseline = new QLineEdit(detailsBox);
+    m_wiAffectedBaseline->setPlaceholderText(tr("e.g., BL-CDR-2026 / PCB Rev B / FW v1.4"));
+    m_wiRelease = new QLineEdit(detailsBox);
+    m_wiRelease->setPlaceholderText(tr("e.g., Release v2.0 / Proto Batch 2 / Serial #005+"));
     m_wiMilestone = new QComboBox(detailsBox);
     m_wiMilestone->setEditable(true);
-    m_wiFoundIn = new QLineEdit(detailsBox);
-    m_wiFoundIn->setPlaceholderText(tr("Hardware revision or software build where observed"));
     m_metaUpdated = makeReadOnlyValueLabel(detailsBox);
 
-    fR->addRow(tr("Workflow Status *:"), m_wiStatus);
-    fR->addRow(tr("Resolution:"), m_wiResolution);
-    fR->addRow(tr("Priority *:"), m_wiPriority);
-    fR->addRow(tr("Impact Severity:"), m_wiSeverity);
-    fR->addRow(tr("Assigned Owner:"), m_wiOwner);
-    fR->addRow(tr("Target Milestone:"), m_wiMilestone);
-    fR->addRow(tr("Observed in Build/Rev:"), m_wiFoundIn);
-    fR->addRow(tr("Last Updated:"), m_metaUpdated);
+    m_wiFormR->addRow(tr("Workflow Status *:"), m_wiStatus);
+    m_wiFormR->addRow(tr("Resolution:"), m_wiResolution);
+    m_wiFormR->addRow(tr("Priority *:"), m_wiPriority);
+    m_wiFormR->addRow(tr("Impact Severity *:"), m_wiSeverity);
+    m_wiFormR->addRow(tr("Assigned Owner:"), m_wiOwner);
+    m_wiFormR->addRow(tr("Reviewer / Verifier:"), m_wiTaskReviewers);
+    m_wiFormR->addRow(tr("Reported By:"), m_wiCreator);
+    m_wiFormR->addRow(tr("Observed in Build/Rev:"), m_wiFoundIn);
+    m_wiFormR->addRow(tr("Affected Baseline / Rev:"), m_wiAffectedBaseline);
+    m_wiFormR->addRow(tr("Target Release / Effectivity:"), m_wiRelease);
+    m_wiFormR->addRow(tr("Target Milestone:"), m_wiMilestone);
+    m_wiFormR->addRow(tr("Last Updated:"), m_metaUpdated);
 
-    cols->addLayout(fL, 1);
-    cols->addLayout(fR, 1);
+    cols->addLayout(m_wiFormL, 1);
+    cols->addLayout(m_wiFormR, 1);
     detailsLay->addLayout(cols);
-    t1Lay->addWidget(detailsBox);
+    m_tagsEditor = new TagEditorWidget(detailsBox);
+    auto* wiTagsForm = new QFormLayout();
+    wiTagsForm->addRow(tr("Tags:"), m_tagsEditor);
+    detailsLay->addLayout(wiTagsForm);
+    t0Lay->addWidget(detailsBox);
 
-    auto* descBox = new QGroupBox(tr("Description"), t1);
-    auto* descLay = new QVBoxLayout(descBox);
-    m_wiDesc = new QTextEdit(descBox);
-    m_wiDesc->setPlaceholderText(tr("Describe technical scope, constraints, design inputs, and expected deliverables..."));
+    // Story-only: Structured User Story (As a ... So that ...)
+    m_wiStoryBox = new QGroupBox(tr("User Story Statement"), t0Inner);
+    m_wiStoryBox->setObjectName(QStringLiteral("WorkItemUserStoryBox"));
+    auto* storyForm = new QFormLayout(m_wiStoryBox);
+    m_wiUserRole = new QLineEdit(m_wiStoryBox);
+    m_wiUserRole->setPlaceholderText(tr("e.g., Controls Engineer, Driver, Trackside Technician, QA Lead"));
+    m_wiUserBenefit = new QLineEdit(m_wiStoryBox);
+    m_wiUserBenefit->setPlaceholderText(tr("e.g., thermal faults are isolated before cell damage occurs"));
+    storyForm->addRow(tr("As a (Role / Persona):"), m_wiUserRole);
+    storyForm->addRow(tr("So that (Outcome / Value):"), m_wiUserBenefit);
+    t0Lay->addWidget(m_wiStoryBox);
+
+    // Shared Description box (title & placeholder adapt per type)
+    m_wiDescBox = new QGroupBox(tr("Description"), t0Inner);
+    auto* descLay = new QVBoxLayout(m_wiDescBox);
+    m_wiDesc = new QTextEdit(m_wiDescBox);
+    m_wiDesc->setMinimumHeight(90);
     descLay->addWidget(m_wiDesc);
-    t1Lay->addWidget(descBox, 1);
+    t0Lay->addWidget(m_wiDescBox, 1);
 
-    m_tabs->addTab(t1, IconProvider::tasks(), tr("Overview && Scope"));
+    // Epic-only: Lean Business Case & Scope Boundaries
+    m_wiEpicCaseBox = new QGroupBox(tr("Lean Business Case && Scope Boundaries"), t0Inner);
+    m_wiEpicCaseBox->setObjectName(QStringLiteral("WorkItemEpicBusinessCaseBox"));
+    auto* epicCols = new QHBoxLayout(m_wiEpicCaseBox);
+    auto* bcLay = new QVBoxLayout();
+    bcLay->addWidget(new QLabel(tr("Business Case / Value Hypothesis:"), m_wiEpicCaseBox));
+    m_wiBusinessCase = new QTextEdit(m_wiEpicCaseBox);
+    m_wiBusinessCase->setMaximumHeight(95);
+    m_wiBusinessCase->setPlaceholderText(tr("Expected system gain, weight/cost reduction, performance KPI, or competitive rationale..."));
+    bcLay->addWidget(m_wiBusinessCase);
+    auto* scLay = new QVBoxLayout();
+    scLay->addWidget(new QLabel(tr("In-Scope / Out-of-Scope Boundaries:"), m_wiEpicCaseBox));
+    m_wiScopeBoundaries = new QTextEdit(m_wiEpicCaseBox);
+    m_wiScopeBoundaries->setMaximumHeight(95);
+    m_wiScopeBoundaries->setPlaceholderText(tr("Explicitly list what is included and excluded from this epic..."));
+    scLay->addWidget(m_wiScopeBoundaries);
+    epicCols->addLayout(bcLay, 1);
+    epicCols->addLayout(scLay, 1);
+    t0Lay->addWidget(m_wiEpicCaseBox);
 
-    // Tab 2: Schedule, Effort & Priority Score
-    auto* t2 = new QWidget(m_tabs);
-    auto* t2Lay = new QHBoxLayout(t2);
+    // Feature-only: Benefit Hypothesis
+    m_wiFeatureBenefitBox = new QGroupBox(tr("Benefit Hypothesis"), t0Inner);
+    m_wiFeatureBenefitBox->setObjectName(QStringLiteral("WorkItemFeatureBenefitBox"));
+    auto* fbLay = new QVBoxLayout(m_wiFeatureBenefitBox);
+    m_wiBenefitHypothesis = new QTextEdit(m_wiFeatureBenefitBox);
+    m_wiBenefitHypothesis->setMaximumHeight(85);
+    m_wiBenefitHypothesis->setPlaceholderText(tr("Measurable engineering or user benefit expected when this feature is deployed..."));
+    fbLay->addWidget(m_wiBenefitHypothesis);
+    t0Lay->addWidget(m_wiFeatureBenefitBox);
 
-    auto* schedBox = new QGroupBox(tr("Iteration, Dates && Effort Tracking"), t2);
-    auto* fSched = new QFormLayout(schedBox);
+    // ChangeRequest-only: Proposed Engineering Solution
+    m_wiCrSolutionBox = new QGroupBox(tr("Proposed Engineering Solution"), t0Inner);
+    m_wiCrSolutionBox->setObjectName(QStringLiteral("WorkItemChangeSolutionBox"));
+    auto* crSolLay = new QVBoxLayout(m_wiCrSolutionBox);
+    m_wiProposedSolution = new QTextEdit(m_wiCrSolutionBox);
+    m_wiProposedSolution->setMaximumHeight(95);
+    m_wiProposedSolution->setPlaceholderText(tr("Describe the proposed design, BOM, requirement, firmware, or process modification..."));
+    crSolLay->addWidget(m_wiProposedSolution);
+    t0Lay->addWidget(m_wiCrSolutionBox);
+
+    m_wiTabOverview = wrapInScrollArea(t0Inner, m_tabs);
+    m_wiTabOverviewIdx = m_tabs->addTab(m_wiTabOverview, IconProvider::tasks(), tr("Overview && Scope"));
+
+    // Tab 1 (Defect-ONLY): Reproduction & 8D Root Cause Analysis
+    m_wiTabDefectCapa = new QWidget(m_tabs);
+    m_wiTabDefectCapa->setObjectName(QStringLiteral("WorkItemDefectCapaTab"));
+    auto* capaLay = new QHBoxLayout(m_wiTabDefectCapa);
+
+    auto* reproBox = new QGroupBox(tr("Environment, Reproduction && Containment"), m_wiTabDefectCapa);
+    auto* fRepro = new QFormLayout(reproBox);
+    m_wiEnv = new QTextEdit(reproBox); m_wiEnv->setMaximumHeight(75);
+    m_wiEnv->setPlaceholderText(tr("Hardware setup, firmware/OS version, supply voltage, ambient temp..."));
+    m_wiRepro = new QTextEdit(reproBox);
+    m_wiRepro->setPlaceholderText(tr("1. Power unit at 24V...\n2. Trigger fault condition...\n3. Observe error code..."));
+    m_wiWorkaround = new QTextEdit(reproBox); m_wiWorkaround->setMaximumHeight(80);
+    m_wiWorkaround->setPlaceholderText(tr("Immediate containment action or temporary operational workaround..."));
+    fRepro->addRow(tr("Test Environment:"), m_wiEnv);
+    fRepro->addRow(tr("Steps to Reproduce:"), m_wiRepro);
+    fRepro->addRow(tr("Containment / Workaround:"), m_wiWorkaround);
+
+    auto* rcaBox = new QGroupBox(tr("Root Cause Analysis && CAPA (8D)"), m_wiTabDefectCapa);
+    auto* fRca = new QFormLayout(rcaBox);
+    m_wiRootCause = new QTextEdit(rcaBox);
+    m_wiRootCause->setPlaceholderText(tr("Underlying physical, logical, or process root cause (5-Why / Fault Tree)..."));
+    m_wiCorrective = new QTextEdit(rcaBox);
+    m_wiCorrective->setPlaceholderText(tr("Permanent corrective and preventive action implemented to eliminate recurrence..."));
+    fRca->addRow(tr("Root Cause Analysis:"), m_wiRootCause);
+    fRca->addRow(tr("Corrective && Preventive Action:"), m_wiCorrective);
+
+    capaLay->addWidget(reproBox, 1);
+    capaLay->addWidget(rcaBox, 1);
+    m_wiTabDefectCapaIdx = m_tabs->addTab(m_wiTabDefectCapa, IconProvider::workItemType(QStringLiteral("Defect")),
+                                          tr("Reproduction && 8D Root Cause"));
+
+    // Tab 2 (ChangeRequest-ONLY): Impact Assessment & CCB Governance (Windchill / Arena ECR/ECO)
+    m_wiTabChangeControl = new QWidget(m_tabs);
+    m_wiTabChangeControl->setObjectName(QStringLiteral("WorkItemChangeControlTab"));
+    auto* crLay = new QHBoxLayout(m_wiTabChangeControl);
+
+    auto* impBox = new QGroupBox(tr("Multi-Discipline Impact Assessment"), m_wiTabChangeControl);
+    auto* fImp = new QFormLayout(impBox);
+    m_wiAffectedItems = new QTextEdit(impBox); m_wiAffectedItems->setMaximumHeight(90);
+    m_wiAffectedItems->setPlaceholderText(tr("Affected parts, drawings, BOM assemblies, firmware modules, test cases, or specs..."));
+    m_wiTechImpact = new QTextEdit(impBox);
+    m_wiTechImpact->setPlaceholderText(tr("Impact on form/fit/function, safety (ASIL/FMEA), EMC/thermal, interchangeability, and existing inventory..."));
+    m_wiCostImpact = new QLineEdit(impBox);
+    m_wiCostImpact->setPlaceholderText(tr("e.g., +$450 NRE tooling, -$8/unit BOM delta"));
+    m_wiSchedImpact = new QLineEdit(impBox);
+    m_wiSchedImpact->setPlaceholderText(tr("e.g., +4 engineering days, no milestone slip"));
+    fImp->addRow(tr("Affected Items / Docs / BOM:"), m_wiAffectedItems);
+    fImp->addRow(tr("Technical && Safety Impact:"), m_wiTechImpact);
+    fImp->addRow(tr("Cost Impact:"), m_wiCostImpact);
+    fImp->addRow(tr("Schedule Impact:"), m_wiSchedImpact);
+
+    auto* ccbBox = new QGroupBox(tr("Change Control Board (CCB) Governance"), m_wiTabChangeControl);
+    auto* fCcb = new QFormLayout(ccbBox);
+    m_wiCcbDecision = new QComboBox(ccbBox);
+    m_wiCcbDecision->setEditable(true);
+    m_wiCcbDecision->addItems(workItemCcbDecisions());
+    m_wiCrReviewers = new QLineEdit(ccbBox);
+    m_wiCrReviewers->setPlaceholderText(tr("Comma-separated CCB voting members / approvers"));
+    m_wiCcbDate = new QLineEdit(ccbBox);
+    m_wiCcbDate->setPlaceholderText(QStringLiteral("YYYY-MM-DD"));
+    m_wiCcbNotes = new QTextEdit(ccbBox);
+    m_wiCcbNotes->setPlaceholderText(tr("CCB decision rationale, approval conditions, or required follow-up actions..."));
+    fCcb->addRow(tr("CCB Disposition:"), m_wiCcbDecision);
+    fCcb->addRow(tr("CCB Approvers / Reviewers:"), m_wiCrReviewers);
+    fCcb->addRow(tr("CCB Decision Date:"), m_wiCcbDate);
+    fCcb->addRow(tr("CCB Rationale / Conditions:"), m_wiCcbNotes);
+
+    crLay->addWidget(impBox, 1);
+    crLay->addWidget(ccbBox, 1);
+    m_wiTabChangeControlIdx = m_tabs->addTab(m_wiTabChangeControl, IconProvider::workItemType(QStringLiteral("ChangeRequest")),
+                                             tr("Impact Assessment && CCB"));
+
+    // Tab 3: Planning, Schedule, Effort & WSJF (rows & WSJF box adapt dynamically per type)
+    m_wiTabPlanning = new QWidget(m_tabs);
+    auto* planLay = new QHBoxLayout(m_wiTabPlanning);
+
+    auto* schedBox = new QGroupBox(tr("Schedule, Iteration && Effort"), m_wiTabPlanning);
+    m_wiSchedForm = new QFormLayout(schedBox);
     m_wiPi = new QComboBox(schedBox); m_wiPi->setEditable(true);
     m_wiSprint = new QComboBox(schedBox); m_wiSprint->setEditable(true);
-    m_wiRelease = new QLineEdit(schedBox);
     m_wiPoints = new QSpinBox(schedBox); m_wiPoints->setRange(0, 200);
+    m_wiBudgetEstimate = new QLineEdit(schedBox);
+    m_wiBudgetEstimate->setPlaceholderText(tr("e.g., $15,000 hardware / 240 eng-hours"));
     m_wiStart = new QLineEdit(schedBox); m_wiStart->setPlaceholderText(QStringLiteral("YYYY-MM-DD"));
     m_wiDue = new QLineEdit(schedBox); m_wiDue->setPlaceholderText(QStringLiteral("YYYY-MM-DD"));
     m_wiEstH = new QDoubleSpinBox(schedBox); m_wiEstH->setRange(0, 10000); m_wiEstH->setSuffix(tr(" h"));
@@ -504,40 +833,42 @@ void ArtifactEditorWidget::buildWorkItemUi() {
     m_wiRemH = new QDoubleSpinBox(schedBox); m_wiRemH->setRange(0, 10000); m_wiRemH->setSuffix(tr(" h"));
     m_wiPct = new QSpinBox(schedBox); m_wiPct->setRange(0, 100); m_wiPct->setSuffix(QStringLiteral("%"));
 
-    fSched->addRow(tr("Development Cycle:"), m_wiPi);
-    fSched->addRow(tr("Sprint / Iteration:"), m_wiSprint);
-    fSched->addRow(tr("Target Release / Build:"), m_wiRelease);
-    fSched->addRow(tr("Complexity Points:"), m_wiPoints);
-    fSched->addRow(tr("Planned Start Date:"), m_wiStart);
-    fSched->addRow(tr("Target Due Date:"), m_wiDue);
-    fSched->addRow(tr("Estimated Effort:"), m_wiEstH);
-    fSched->addRow(tr("Logged Effort:"), m_wiSpentH);
-    fSched->addRow(tr("Remaining Effort:"), m_wiRemH);
-    fSched->addRow(tr("Completion Percentage:"), m_wiPct);
+    m_wiSchedForm->addRow(tr("Development Cycle (PI):"), m_wiPi);
+    m_wiSchedForm->addRow(tr("Sprint / Iteration:"), m_wiSprint);
+    m_wiSchedForm->addRow(tr("Story / Effort Points:"), m_wiPoints);
+    m_wiSchedForm->addRow(tr("Budget / Resource Estimate:"), m_wiBudgetEstimate);
+    m_wiSchedForm->addRow(tr("Planned Start Date:"), m_wiStart);
+    m_wiSchedForm->addRow(tr("Target Due Date:"), m_wiDue);
+    m_wiSchedForm->addRow(tr("Estimated Effort:"), m_wiEstH);
+    m_wiSchedForm->addRow(tr("Logged Effort:"), m_wiSpentH);
+    m_wiSchedForm->addRow(tr("Remaining Effort:"), m_wiRemH);
+    m_wiSchedForm->addRow(tr("Completion Percentage:"), m_wiPct);
 
-    auto* prioBox = new QGroupBox(tr("Objective Priority Calculator (Cost of Delay / Effort)"), t2);
-    auto* prioLay = new QVBoxLayout(prioBox);
+    m_wiWsjfBox = new QGroupBox(tr("Objective Priority Calculator — WSJF (Cost of Delay / Effort)"), m_wiTabPlanning);
+    m_wiWsjfBox->setObjectName(QStringLiteral("WorkItemWsjfBox"));
+    auto* prioLay = new QVBoxLayout(m_wiWsjfBox);
     prioLay->addWidget(makeHelperCaption(
-        tr("Optional decision aid: rank items objectively by dividing total value & urgency by relative effort size."), prioBox));
+        tr("Portfolio & Program prioritization aid (SAFe WSJF): rank Epics and Features objectively by dividing Cost of Delay by relative Job Size."),
+        m_wiWsjfBox));
     auto* fPrio = new QFormLayout();
-    m_wiBv = new QSpinBox(prioBox); m_wiBv->setRange(1, 20);
-    m_wiTc = new QSpinBox(prioBox); m_wiTc->setRange(1, 20);
-    m_wiRr = new QSpinBox(prioBox); m_wiRr->setRange(1, 20);
-    m_wiJs = new QSpinBox(prioBox); m_wiJs->setRange(1, 20);
-    m_wiScoreLbl = new QLabel(QStringLiteral("3.00"), prioBox);
+    m_wiBv = new QSpinBox(m_wiWsjfBox); m_wiBv->setRange(1, 20);
+    m_wiTc = new QSpinBox(m_wiWsjfBox); m_wiTc->setRange(1, 20);
+    m_wiRr = new QSpinBox(m_wiWsjfBox); m_wiRr->setRange(1, 20);
+    m_wiJs = new QSpinBox(m_wiWsjfBox); m_wiJs->setRange(1, 20);
+    m_wiScoreLbl = new QLabel(QStringLiteral("3.00"), m_wiWsjfBox);
     QFont bf = m_wiScoreLbl->font(); bf.setBold(true); m_wiScoreLbl->setFont(bf);
 
     fPrio->addRow(tr("System / User Value (1-20):"), m_wiBv);
     fPrio->addRow(tr("Schedule Urgency (1-20):"), m_wiTc);
-    fPrio->addRow(tr("Risk Reduction Value (1-20):"), m_wiRr);
-    fPrio->addRow(tr("Relative Effort Size (1-20):"), m_wiJs);
-    fPrio->addRow(tr("Calculated Priority Score:"), m_wiScoreLbl);
+    fPrio->addRow(tr("Risk Reduction / Opportunity (1-20):"), m_wiRr);
+    fPrio->addRow(tr("Relative Job Size (1-20):"), m_wiJs);
+    fPrio->addRow(tr("Calculated WSJF Score:"), m_wiScoreLbl);
     prioLay->addLayout(fPrio);
     prioLay->addStretch();
 
-    t2Lay->addWidget(schedBox, 1);
-    t2Lay->addWidget(prioBox, 1);
-    m_tabs->addTab(t2, IconProvider::calendar(), tr("Schedule && Effort"));
+    planLay->addWidget(schedBox, 1);
+    planLay->addWidget(m_wiWsjfBox, 1);
+    m_wiTabPlanningIdx = m_tabs->addTab(m_wiTabPlanning, IconProvider::calendar(), tr("Schedule && Effort"));
 
     auto updateScore = [this]() {
         WsjfScore s{m_wiBv->value(), m_wiTc->value(), m_wiRr->value(), m_wiJs->value()};
@@ -548,48 +879,34 @@ void ArtifactEditorWidget::buildWorkItemUi() {
     connect(m_wiRr, &QSpinBox::valueChanged, this, updateScore);
     connect(m_wiJs, &QSpinBox::valueChanged, this, updateScore);
 
-    // Tab 3: Acceptance Criteria & Defect Analysis
-    auto* t3 = new QWidget(m_tabs);
-    auto* t3Lay = new QHBoxLayout(t3);
+    // Tab 4: Acceptance Checklist & Engineering Notes (re-titled and contextualized per type)
+    m_wiTabAcceptance = new QWidget(m_tabs);
+    auto* accLay = new QVBoxLayout(m_wiTabAcceptance);
 
-    auto* acBox = new QGroupBox(tr("Definition of Done / Acceptance Checklist"), t3);
-    auto* acLay = new QVBoxLayout(acBox);
-    acLay->addWidget(makeHelperCaption(tr("List concrete, checkable conditions required before marking this item resolved."), acBox));
-    m_wiAcList = new QListWidget(acBox);
+    m_wiAcBox = new QGroupBox(tr("Definition of Done / Acceptance Checklist"), m_wiTabAcceptance);
+    auto* acLay = new QVBoxLayout(m_wiAcBox);
+    m_wiAcCaption = makeHelperCaption(QString(), m_wiAcBox);
+    acLay->addWidget(m_wiAcCaption);
+    m_wiAcList = new QListWidget(m_wiAcBox);
     auto* acBtns = new QHBoxLayout();
-    auto* btnAddAc = new QPushButton(tr("+ Add Criterion"), acBox);
-    auto* btnRemAc = new QPushButton(tr("Remove Selected"), acBox);
+    auto* btnAddAc = new QPushButton(tr("+ Add Criterion"), m_wiAcBox);
+    auto* btnRemAc = new QPushButton(tr("Remove Selected"), m_wiAcBox);
     acBtns->addWidget(btnAddAc);
     acBtns->addWidget(btnRemAc);
     acBtns->addStretch();
-    acLay->addWidget(m_wiAcList);
+    acLay->addWidget(m_wiAcList, 1);
     acLay->addLayout(acBtns);
-    m_wiTechNotes = new QTextEdit(acBox);
-    m_wiTechNotes->setPlaceholderText(tr("Implementation notes, trade-off decisions, calculations..."));
-    acLay->addWidget(new QLabel(tr("Engineering & Implementation Notes:"), acBox));
-    acLay->addWidget(m_wiTechNotes);
 
-    auto* bugBox = new QGroupBox(tr("Defect && Change Analysis (For Defects / Change Requests)"), t3);
-    auto* fBug = new QFormLayout(bugBox);
-    m_wiEnv = new QTextEdit(bugBox); m_wiEnv->setMaximumHeight(65);
-    m_wiEnv->setPlaceholderText(tr("Hardware setup, firmware version, supply voltage, ambient conditions..."));
-    m_wiRepro = new QTextEdit(bugBox);
-    m_wiRepro->setPlaceholderText(tr("1. Power unit at 24V...\n2. Send command..."));
-    m_wiRootCause = new QTextEdit(bugBox);
-    m_wiRootCause->setPlaceholderText(tr("Underlying physical, logical, or process root cause..."));
-    m_wiCorrective = new QTextEdit(bugBox);
-    m_wiCorrective->setPlaceholderText(tr("Permanent fix implemented to prevent recurrence..."));
-    fBug->addRow(tr("Test Environment:"), m_wiEnv);
-    fBug->addRow(tr("Steps to Reproduce:"), m_wiRepro);
-    fBug->addRow(tr("Root Cause Analysis:"), m_wiRootCause);
-    fBug->addRow(tr("Corrective Action:"), m_wiCorrective);
+    m_wiTechNotesLabel = new QLabel(tr("Engineering && Implementation Notes:"), m_wiTabAcceptance);
+    m_wiTechNotes = new QTextEdit(m_wiTabAcceptance);
+    acLay->addWidget(m_wiTechNotesLabel);
+    acLay->addWidget(m_wiTechNotes, 1);
 
-    t3Lay->addWidget(acBox, 1);
-    t3Lay->addWidget(bugBox, 1);
-    m_tabs->addTab(t3, IconProvider::tests(), tr("Acceptance && Root Cause"));
+    accLay->addWidget(m_wiAcBox, 1);
+    m_wiTabAcceptanceIdx = m_tabs->addTab(m_wiTabAcceptance, IconProvider::tests(), tr("Acceptance && Notes"));
 
     connect(btnAddAc, &QPushButton::clicked, this, [this]() {
-        const QString txt = QInputDialog::getText(this, tr("Add Acceptance Criterion"), tr("Verifiable condition:"));
+        const QString txt = QInputDialog::getText(this, tr("Add Checklist Item"), tr("Verifiable condition or step:"));
         if (txt.trimmed().isEmpty()) return;
         auto* li = new QListWidgetItem(txt.trimmed(), m_wiAcList);
         li->setFlags(li->flags() | Qt::ItemIsUserCheckable);
@@ -598,24 +915,166 @@ void ArtifactEditorWidget::buildWorkItemUi() {
     connect(btnRemAc, &QPushButton::clicked, this, [this]() {
         delete m_wiAcList->takeItem(m_wiAcList->currentRow());
     });
+
+    // Live layout morph whenever Work Item Type changes
+    connect(m_wiType, &QComboBox::currentIndexChanged, this, [this]() {
+        applyWorkItemTypeLayout(m_wiType->currentData().toString());
+    });
+}
+
+void ArtifactEditorWidget::applyWorkItemTypeLayout(const QString& typeCode) {
+    if (!m_wiFormL || !m_wiFormR || !m_wiSchedForm) return;
+
+    const QString t = normalizeWorkItemType(typeCode);
+    const WorkItemTypeProfile prof = workItemProfile(t);
+
+    const bool isEpic    = (t == QLatin1String("Epic"));
+    const bool isFeature = (t == QLatin1String("Feature"));
+    const bool isStory   = (t == QLatin1String("Story"));
+    const bool isTask    = (t == QLatin1String("Task"));
+    const bool isDefect  = (t == QLatin1String("Defect"));
+    const bool isCr      = (t == QLatin1String("ChangeRequest"));
+
+    if (m_headerIcon) {
+        m_headerIcon->setPixmap(IconProvider::workItemType(t).pixmap(28, 28));
+    }
+    if (m_wiGuidanceLbl) {
+        m_wiGuidanceLbl->setText(prof.guidance);
+    }
+
+    // Dynamic labels & placeholders
+    setFormRowLabel(m_wiFormL, m_wiSummary, prof.summaryLabel);
+    m_wiSummary->setPlaceholderText(prof.summaryPlaceholder);
+    setFormRowLabel(m_wiFormL, m_wiParent, prof.parentLabel);
+    setFormRowLabel(m_wiFormR, m_wiCreator, isCr ? tr("Requested By:") : tr("Reported By:"));
+    setFormRowLabel(m_wiFormR, m_wiRelease,
+                    isDefect ? tr("Target Fix Build / Release:")
+                             : (isCr ? tr("Target Effectivity / Cut-In:") : tr("Target Release / Build:")));
+    setFormRowLabel(m_wiSchedForm, m_wiDue, isCr ? tr("Target Cut-In Date:") : tr("Target Due Date:"));
+    setFormRowLabel(m_wiSchedForm, m_wiPoints, isStory ? tr("Story Points (Fibonacci):") : tr("Estimated Effort Points:"));
+
+    // Left-column type-specific rows
+    m_wiFormL->setRowVisible(m_wiSponsor, isEpic);
+    m_wiFormL->setRowVisible(m_wiStakeholders, isFeature);
+    m_wiFormL->setRowVisible(m_wiActivityType, isTask);
+    m_wiFormL->setRowVisible(m_wiDeliverable, isTask);
+    m_wiFormL->setRowVisible(m_wiDetectionPhase, isDefect);
+    m_wiFormL->setRowVisible(m_wiReproducibility, isDefect);
+    m_wiFormL->setRowVisible(m_wiChangeClass, isCr);
+    m_wiFormL->setRowVisible(m_wiChangeUrgency, isCr);
+
+    // Right-column type-specific rows
+    m_wiFormR->setRowVisible(m_wiResolution, isDefect);
+    m_wiFormR->setRowVisible(m_wiSeverity, isDefect);
+    m_wiFormR->setRowVisible(m_wiTaskReviewers, isTask);
+    m_wiFormR->setRowVisible(m_wiCreator, isDefect || isCr);
+    m_wiFormR->setRowVisible(m_wiFoundIn, isDefect);
+    m_wiFormR->setRowVisible(m_wiAffectedBaseline, isCr);
+    m_wiFormR->setRowVisible(m_wiRelease, isEpic || isFeature || isDefect || isCr);
+
+    // Narrative boxes on Tab 0
+    m_wiStoryBox->setVisible(isStory);
+    m_wiDescBox->setTitle(prof.descriptionTitle);
+    m_wiDesc->setPlaceholderText(prof.descriptionPlaceholder);
+    m_wiEpicCaseBox->setVisible(isEpic);
+    m_wiFeatureBenefitBox->setVisible(isFeature);
+    m_wiCrSolutionBox->setVisible(isCr);
+
+    // Planning / Schedule tab rows & WSJF
+    m_wiSchedForm->setRowVisible(m_wiPi, isEpic || isFeature || isStory);
+    m_wiSchedForm->setRowVisible(m_wiSprint, isStory || isTask || isDefect);
+    m_wiSchedForm->setRowVisible(m_wiPoints, isFeature || isStory);
+    m_wiSchedForm->setRowVisible(m_wiBudgetEstimate, isEpic);
+    m_wiSchedForm->setRowVisible(m_wiEstH, isTask || isDefect || isCr);
+    m_wiSchedForm->setRowVisible(m_wiSpentH, isTask || isDefect || isCr);
+    m_wiSchedForm->setRowVisible(m_wiRemH, isTask || isDefect || isCr);
+    m_wiWsjfBox->setVisible(isEpic || isFeature);
+
+    // Acceptance / Checklist tab labels
+    m_wiAcBox->setTitle(prof.checklistTitle);
+    m_wiAcCaption->setText(prof.checklistCaption);
+    m_wiTechNotesLabel->setText(prof.notesLabel);
+    m_wiTechNotes->setPlaceholderText(prof.notesPlaceholder);
+
+    // Tab visibility & contextual titles (using setTabVisible keeps m_traceTabIndex stable!)
+    if (m_tabs) {
+        if (m_wiTabOverviewIdx >= 0) {
+            m_tabs->setTabText(m_wiTabOverviewIdx, prof.primaryTabTitle);
+            m_tabs->setTabIcon(m_wiTabOverviewIdx, IconProvider::workItemType(t));
+        }
+        if (m_wiTabDefectCapaIdx >= 0) {
+            m_tabs->setTabVisible(m_wiTabDefectCapaIdx, isDefect);
+        }
+        if (m_wiTabChangeControlIdx >= 0) {
+            m_tabs->setTabVisible(m_wiTabChangeControlIdx, isCr);
+        }
+        if (m_wiTabPlanningIdx >= 0) {
+            QString planTitle = tr("Schedule && Effort");
+            if (isEpic)         planTitle = tr("Roadmap && WSJF Value");
+            else if (isFeature) planTitle = tr("Cycle Planning && WSJF");
+            else if (isStory)   planTitle = tr("Sprint Planning");
+            else if (isDefect)  planTitle = tr("Fix Schedule && Effort");
+            else if (isCr)      planTitle = tr("Implementation && Rollout");
+            m_tabs->setTabText(m_wiTabPlanningIdx, planTitle);
+        }
+        if (m_wiTabAcceptanceIdx >= 0) {
+            QString accTitle = tr("Execution Checklist && Notes");
+            if (isEpic)         accTitle = tr("MVP Exit Criteria && Strategy");
+            else if (isFeature) accTitle = tr("Acceptance && Constraints");
+            else if (isStory)   accTitle = tr("Acceptance Criteria");
+            else if (isDefect)  accTitle = tr("Fix Verification && Notes");
+            else if (isCr)      accTitle = tr("Cut-In Checklist && Notes");
+            m_tabs->setTabText(m_wiTabAcceptanceIdx, accTitle);
+        }
+
+        // If the currently active tab just became hidden (e.g. switched Defect -> Task while on 8D tab), jump to Tab 0
+        const int cur = m_tabs->currentIndex();
+        if (cur >= 0 && !m_tabs->isTabVisible(cur)) {
+            m_tabs->setCurrentIndex(0);
+        }
+    }
+
+    // Refresh status dropdown with type-specific workflow statuses + project statuses (preserving current selection)
+    if (m_wiStatus) {
+        const QString currentStatus = m_wiStatus->currentText();
+        const QSignalBlocker blocker(m_wiStatus);
+        QStringList statuses = prof.recommendedStatuses;
+        if (m_ws && m_ws->isOpen()) {
+            if (const auto* projNode = m_ws->findProjectNode(m_ownerProjectPath)) {
+                for (const QString& st : projNode->effectiveConfig.workItemStatuses) {
+                    if (!statuses.contains(st)) statuses.append(st);
+                }
+            }
+        }
+        if (!currentStatus.isEmpty() && !statuses.contains(currentStatus)) {
+            statuses.prepend(currentStatus);
+        }
+        m_wiStatus->clear();
+        m_wiStatus->addItems(statuses);
+        if (!currentStatus.isEmpty()) {
+            m_wiStatus->setCurrentText(currentStatus);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
-// 2. Requirement UI
+// 2. Requirement UI (Heading vs Normative Requirement + Category-Specific Fields)
 // ---------------------------------------------------------------------------
 void ArtifactEditorWidget::buildRequirementUi() {
-    auto* t1 = new QWidget(m_tabs);
-    auto* t1Lay = new QVBoxLayout(t1);
+    auto* t1Inner = new QWidget();
+    auto* t1Lay = new QVBoxLayout(t1Inner);
+    t1Lay->setSpacing(8);
 
-    auto* detailsBox = new QGroupBox(tr("Details"), t1);
+    auto* detailsBox = new QGroupBox(tr("Details"), t1Inner);
     auto* detailsLay = new QVBoxLayout(detailsBox);
-    detailsLay->addWidget(makeHelperCaption(
+    m_reqGuidanceLbl = makeHelperCaption(
         tr("Write an unambiguous, verifiable requirement. Use 'Parent Requirement' to organize hierarchical sub-requirements in the Document View."),
-        detailsBox));
+        detailsBox);
+    detailsLay->addWidget(m_reqGuidanceLbl);
 
     auto* topForm = new QHBoxLayout();
-    auto* fL = new QFormLayout();
-    auto* fR = new QFormLayout();
+    m_reqFormL = new QFormLayout();
+    m_reqFormR = new QFormLayout();
 
     m_reqTitle = new QLineEdit(detailsBox);
     m_reqTitle->setPlaceholderText(tr("Short descriptive title (e.g., Overtemperature Automatic Cutoff)"));
@@ -631,12 +1090,12 @@ void ArtifactEditorWidget::buildRequirementUi() {
     m_reqVersion->setToolTip(tr("Automatically incremented when content changes are saved."));
     m_reqStatus = new QComboBox(detailsBox); m_reqStatus->addItems(requirementStatuses());
 
-    fL->addRow(tr("Title *:"), m_reqTitle);
-    fL->addRow(tr("Item Kind:"), m_reqItemKind);
-    fL->addRow(tr("Specification Module:"), m_reqSpec);
-    fL->addRow(tr("Parent Requirement:"), m_reqParent);
-    fL->addRow(tr("Version *:"), m_reqVersion);
-    fL->addRow(tr("Lifecycle Status *:"), m_reqStatus);
+    m_reqFormL->addRow(tr("Title *:"), m_reqTitle);
+    m_reqFormL->addRow(tr("Item Kind:"), m_reqItemKind);
+    m_reqFormL->addRow(tr("Specification Module:"), m_reqSpec);
+    m_reqFormL->addRow(tr("Parent Requirement:"), m_reqParent);
+    m_reqFormL->addRow(tr("Version *:"), m_reqVersion);
+    m_reqFormL->addRow(tr("Lifecycle Status *:"), m_reqStatus);
 
     m_reqType = new QComboBox(detailsBox); m_reqType->addItems(requirementTypes());
     m_reqPriority = new QComboBox(detailsBox);
@@ -652,39 +1111,56 @@ void ArtifactEditorWidget::buildRequirementUi() {
     m_metaProject = makeReadOnlyValueLabel(detailsBox);
     m_metaUpdated = makeReadOnlyValueLabel(detailsBox);
 
-    fR->addRow(tr("Requirement Category *:"), m_reqType);
-    fR->addRow(tr("Importance *:"), m_reqPriority);
-    fR->addRow(tr("Engineering Discipline:"), m_reqDiscipline);
-    fR->addRow(tr("Subsystem:"), m_reqSubsystem);
-    fR->addRow(tr("Safety Criticality:"), m_reqSafety);
-    fR->addRow(tr("Project:"), m_metaProject);
-    fR->addRow(tr("Last Updated:"), m_metaUpdated);
+    m_reqFormR->addRow(tr("Requirement Category *:"), m_reqType);
+    m_reqFormR->addRow(tr("Importance *:"), m_reqPriority);
+    m_reqFormR->addRow(tr("Engineering Discipline:"), m_reqDiscipline);
+    m_reqFormR->addRow(tr("Subsystem:"), m_reqSubsystem);
+    m_reqFormR->addRow(tr("Safety Criticality:"), m_reqSafety);
+    m_reqFormR->addRow(tr("Project:"), m_metaProject);
+    m_reqFormR->addRow(tr("Last Updated:"), m_metaUpdated);
 
-    topForm->addLayout(fL, 1);
-    topForm->addLayout(fR, 1);
+    topForm->addLayout(m_reqFormL, 1);
+    topForm->addLayout(m_reqFormR, 1);
     detailsLay->addLayout(topForm);
+    m_tagsEditor = new TagEditorWidget(detailsBox);
+    auto* reqTagsForm = new QFormLayout();
+    reqTagsForm->addRow(tr("Tags:"), m_tagsEditor);
+    detailsLay->addLayout(reqTagsForm);
     t1Lay->addWidget(detailsBox);
 
-    auto* stmtBox = new QGroupBox(tr("Normative Requirement Statement *"), t1);
-    auto* stmtLay = new QVBoxLayout(stmtBox);
+    m_reqStmtBox = new QGroupBox(tr("Normative Requirement Statement *"), t1Inner);
+    auto* stmtLay = new QVBoxLayout(m_reqStmtBox);
     stmtLay->addWidget(makeHelperCaption(
-        tr("State clearly what the system or subsystem SHALL do under specific conditions, with measurable limits."), stmtBox));
-    m_reqStatement = new QTextEdit(stmtBox);
+        tr("State clearly what the system or subsystem SHALL do under specific conditions, with measurable limits."), m_reqStmtBox));
+    m_reqStatement = new QTextEdit(m_reqStmtBox);
+    m_reqStatement->setMinimumHeight(85);
     m_reqStatement->setPlaceholderText(tr("Example: The battery controller SHALL open the main contactors within 500 ms whenever any cell temperature exceeds 60 °C."));
     stmtLay->addWidget(m_reqStatement);
-    t1Lay->addWidget(stmtBox, 2);
+    t1Lay->addWidget(m_reqStmtBox, 2);
 
-    auto* ratBox = new QGroupBox(tr("Engineering Rationale && Assumptions"), t1);
-    auto* ratLay = new QHBoxLayout(ratBox);
-    m_reqRationale = new QTextEdit(ratBox);
+    // Category-Specific Engineering Attributes (dynamically driven by reqType)
+    m_reqDyn.box = new QGroupBox(tr("Category-Specific Engineering Attributes"), t1Inner);
+    m_reqDyn.box->setObjectName(QStringLiteral("RequirementCategoryFieldsBox"));
+    auto* reqDynLay = new QVBoxLayout(m_reqDyn.box);
+    m_reqDyn.caption = makeHelperCaption(QString(), m_reqDyn.box);
+    m_reqDyn.form = new QFormLayout();
+    reqDynLay->addWidget(m_reqDyn.caption);
+    reqDynLay->addLayout(m_reqDyn.form);
+    t1Lay->addWidget(m_reqDyn.box);
+
+    m_reqRatBox = new QGroupBox(tr("Engineering Rationale && Assumptions"), t1Inner);
+    auto* ratLay = new QHBoxLayout(m_reqRatBox);
+    m_reqRationale = new QTextEdit(m_reqRatBox);
+    m_reqRationale->setMaximumHeight(85);
     m_reqRationale->setPlaceholderText(tr("Why is this requirement necessary? What hazard, physics constraint, or stakeholder need drives it?"));
-    m_reqAssumptions = new QTextEdit(ratBox);
+    m_reqAssumptions = new QTextEdit(m_reqRatBox);
+    m_reqAssumptions->setMaximumHeight(85);
     m_reqAssumptions->setPlaceholderText(tr("Assumptions or operating boundary conditions..."));
     ratLay->addWidget(m_reqRationale, 1);
     ratLay->addWidget(m_reqAssumptions, 1);
-    t1Lay->addWidget(ratBox, 1);
+    t1Lay->addWidget(m_reqRatBox, 1);
 
-    m_tabs->addTab(t1, IconProvider::reqItem(), tr("Statement && Hierarchy"));
+    m_tabs->addTab(wrapInScrollArea(t1Inner, m_tabs), IconProvider::reqItem(), tr("Statement && Hierarchy"));
 
     // Tab 2: Verification & Governance
     auto* t2 = new QWidget(m_tabs);
@@ -722,24 +1198,80 @@ void ArtifactEditorWidget::buildRequirementUi() {
     fVer->addRow(tr("Requirement Owner:"), m_reqOwner);
     fVer->addRow(tr("Approved By:"), m_reqApprover);
 
-    m_tabs->addTab(t2, IconProvider::tests(), tr("Verification && Thresholds"));
+    m_reqVerTabIdx = m_tabs->addTab(t2, IconProvider::tests(), tr("Verification && Thresholds"));
+
+    connect(m_reqItemKind, &QComboBox::currentIndexChanged, this, [this]() { applyRequirementTypeLayout(); });
+    connect(m_reqType, &QComboBox::currentIndexChanged, this, [this]() { applyRequirementTypeLayout(); });
+}
+
+void ArtifactEditorWidget::applyRequirementTypeLayout() {
+    if (!m_reqItemKind || !m_reqFormL || !m_reqFormR) return;
+    const bool isHeading = (m_reqItemKind->currentData().toString() == QLatin1String("Heading"));
+    const QString cat = m_reqType ? m_reqType->currentText() : QStringLiteral("Functional");
+
+    if (m_headerIcon) {
+        m_headerIcon->setPixmap((isHeading ? IconProvider::reqHeading() : IconProvider::reqItem()).pixmap(28, 28));
+    }
+
+    setFormRowLabel(m_reqFormL, m_reqTitle, isHeading ? tr("Section Heading Title *:") : tr("Title *:"));
+    m_reqFormR->setRowVisible(m_reqType, !isHeading);
+    m_reqFormR->setRowVisible(m_reqPriority, !isHeading);
+    m_reqFormR->setRowVisible(m_reqSafety, !isHeading);
+
+    if (m_reqStmtBox) m_reqStmtBox->setVisible(!isHeading);
+    if (m_reqAssumptions) m_reqAssumptions->setVisible(!isHeading);
+
+    if (m_reqRatBox) {
+        m_reqRatBox->setTitle(isHeading ? tr("Section Overview / Introduction") : tr("Engineering Rationale && Assumptions"));
+    }
+    if (m_reqRationale) {
+        m_reqRationale->setPlaceholderText(
+            isHeading ? tr("Optional introductory context or scope overview for this specification section...")
+                      : tr("Why is this requirement necessary? What hazard, physics constraint, or stakeholder need drives it?"));
+    }
+    if (m_reqGuidanceLbl) {
+        m_reqGuidanceLbl->setText(
+            isHeading ? tr("Structural Section Heading (DOORS Next / Polarion LiveDoc): Organizes child requirements into numbered chapters without carrying normative verification criteria.")
+                      : tr("Write an unambiguous, verifiable requirement. Category-specific engineering attributes adapt automatically to the selected Requirement Category."));
+    }
+
+    if (m_tabs) {
+        m_tabs->setTabText(0, isHeading ? tr("Section Heading") : tr("Statement && Hierarchy"));
+        m_tabs->setTabIcon(0, isHeading ? IconProvider::reqHeading() : IconProvider::reqItem());
+        if (m_reqVerTabIdx >= 0) {
+            m_tabs->setTabVisible(m_reqVerTabIdx, !isHeading);
+            if (isHeading && m_tabs->currentIndex() == m_reqVerTabIdx) {
+                m_tabs->setCurrentIndex(0);
+            }
+        }
+    }
+
+    if (isHeading) {
+        if (m_reqDyn.box) m_reqDyn.box->setVisible(false);
+    } else {
+        rebuildDynamicFields(m_reqDyn,
+                             tr("%1 Requirement — Domain Attributes").arg(cat),
+                             requirementCategoryGuidance(cat),
+                             requirementCategoryFields(cat));
+    }
 }
 
 // ---------------------------------------------------------------------------
-// 3. Test Case UI (Standard Tabbed Editor — cohesive with Requirements & FMEA)
+// 3. Test Case UI (Execution-Method-Unique Configuration: Manual / Automated / HIL / Track)
 // ---------------------------------------------------------------------------
 void ArtifactEditorWidget::buildTestCaseUi() {
-    // Tab 0: Details & Conditions
-    auto* t1 = new QWidget(m_tabs);
-    auto* t1Lay = new QVBoxLayout(t1);
+    // Tab 0: Details, Execution Configuration & Conditions
+    auto* t1Inner = new QWidget();
+    auto* t1Lay = new QVBoxLayout(t1Inner);
     t1Lay->setSpacing(8);
 
-    auto* detailsBox = new QGroupBox(tr("Details"), t1);
-    auto* cols = new QHBoxLayout(detailsBox);
+    auto* detailsBox = new QGroupBox(tr("Details"), t1Inner);
+    auto* detailsLay = new QVBoxLayout(detailsBox);
+    auto* cols = new QHBoxLayout();
     auto* fL = new QFormLayout();
-    auto* fR = new QFormLayout();
+    m_tcFormR = new QFormLayout();
     fL->setSpacing(6);
-    fR->setSpacing(6);
+    m_tcFormR->setSpacing(6);
 
     m_tcTitle = new QLineEdit(detailsBox);
     m_tcTitle->setPlaceholderText(tr("e.g., Verify Contactor Opening Time Under Overtemperature"));
@@ -774,35 +1306,54 @@ void ArtifactEditorWidget::buildTestCaseUi() {
     m_tcEnvCond = new QLineEdit(detailsBox);
     m_tcEnvCond->setPlaceholderText(tr("Ambient temp, supply voltage, load"));
 
-    fR->addRow(tr("Level *:"), m_tcLevel);
-    fR->addRow(tr("Execution Method *:"), m_tcExecType);
-    fR->addRow(tr("Discipline:"), m_tcDiscipline);
-    fR->addRow(tr("Subsystem:"), m_tcSubsystem);
-    fR->addRow(tr("Duration:"), m_tcDuration);
-    fR->addRow(tr("Equipment:"), m_tcEquipment);
-    fR->addRow(tr("Environment:"), m_tcEnvCond);
+    m_tcFormR->addRow(tr("Level *:"), m_tcLevel);
+    m_tcFormR->addRow(tr("Execution Method *:"), m_tcExecType);
+    m_tcFormR->addRow(tr("Discipline:"), m_tcDiscipline);
+    m_tcFormR->addRow(tr("Subsystem:"), m_tcSubsystem);
+    m_tcFormR->addRow(tr("Duration:"), m_tcDuration);
+    m_tcFormR->addRow(tr("Equipment:"), m_tcEquipment);
+    m_tcFormR->addRow(tr("Environment:"), m_tcEnvCond);
 
     cols->addLayout(fL, 1);
-    cols->addLayout(fR, 1);
+    cols->addLayout(m_tcFormR, 1);
+    detailsLay->addLayout(cols);
+    m_tagsEditor = new TagEditorWidget(detailsBox);
+    auto* tcTagsForm = new QFormLayout();
+    tcTagsForm->addRow(tr("Tags:"), m_tagsEditor);
+    detailsLay->addLayout(tcTagsForm);
     t1Lay->addWidget(detailsBox);
+
+    // Execution-Method-Specific Configuration box
+    m_tcDyn.box = new QGroupBox(tr("Execution Method Configuration"), t1Inner);
+    m_tcDyn.box->setObjectName(QStringLiteral("TestCaseExecutionFieldsBox"));
+    auto* tcDynLay = new QVBoxLayout(m_tcDyn.box);
+    m_tcDyn.caption = makeHelperCaption(QString(), m_tcDyn.box);
+    m_tcDyn.form = new QFormLayout();
+    tcDynLay->addWidget(m_tcDyn.caption);
+    tcDynLay->addLayout(m_tcDyn.form);
+    t1Lay->addWidget(m_tcDyn.box);
 
     auto* condRow = new QHBoxLayout();
 
-    auto* preBox = new QGroupBox(tr("Preconditions"), t1);
+    auto* preBox = new QGroupBox(tr("Preconditions"), t1Inner);
     auto* preLay = new QVBoxLayout(preBox);
     m_tcPrecond = new QTextEdit(preBox);
+    m_tcPrecond->setMinimumHeight(75);
     preLay->addWidget(m_tcPrecond);
 
-    auto* postBox = new QGroupBox(tr("Postconditions"), t1);
+    auto* postBox = new QGroupBox(tr("Postconditions"), t1Inner);
     auto* postLay = new QVBoxLayout(postBox);
     m_tcPostcond = new QTextEdit(postBox);
+    m_tcPostcond->setMinimumHeight(75);
     postLay->addWidget(m_tcPostcond);
 
     condRow->addWidget(preBox, 1);
     condRow->addWidget(postBox, 1);
     t1Lay->addLayout(condRow, 1);
 
-    m_tabs->addTab(t1, IconProvider::testCase(), tr("Details"));
+    m_tabs->addTab(wrapInScrollArea(t1Inner, m_tabs), IconProvider::testCase(), tr("Details"));
+
+    connect(m_tcExecType, &QComboBox::currentIndexChanged, this, [this]() { applyTestCaseExecutionLayout(); });
 
     // Tab 1: Test Steps
     auto* t2 = new QWidget(m_tabs);
@@ -890,71 +1441,100 @@ void ArtifactEditorWidget::buildTestCaseUi() {
     });
 }
 
+void ArtifactEditorWidget::applyTestCaseExecutionLayout() {
+    if (!m_tcExecType || !m_tcFormR) return;
+    const QString execType = m_tcExecType->currentData().toString();
+    const bool isAuto = (execType == QLatin1String("Automated"));
+    const bool isTrack = (execType == QLatin1String("Track/Field"));
+
+    // Hide physical lab equipment for pure Automated CI tests unless already populated
+    m_tcFormR->setRowVisible(m_tcEquipment, !isAuto || !m_tcEquipment->text().trimmed().isEmpty());
+    setFormRowLabel(m_tcFormR, m_tcEnvCond,
+                    isTrack ? tr("Weather / Ambient Envelope:")
+                            : (isAuto ? tr("Runtime / CI Environment:") : tr("Environmental Conditions:")));
+
+    rebuildDynamicFields(m_tcDyn,
+                         tr("%1 — Execution Configuration").arg(testExecutionTypeDisplayName(execType)),
+                         testCaseExecutionGuidance(execType),
+                         testCaseExecutionFields(execType));
+}
+
 // ---------------------------------------------------------------------------
-// 4. FMEA Item UI
+// 4. FMEA Item UI (AIAG-VDA 2019 Methodology-Specific: DFMEA / PFMEA / SFMEA)
 // ---------------------------------------------------------------------------
 void ArtifactEditorWidget::buildFmeaItemUi() {
-    // Tab 1: Component, Function, Failure Mode & Cause
-    auto* t1 = new QWidget(m_tabs);
-    auto* t1Lay = new QVBoxLayout(t1);
+    // Tab 1: Component/Process/System, Function, Failure Mode & Cause
+    auto* t1Inner = new QWidget();
+    auto* t1Lay = new QVBoxLayout(t1Inner);
+    t1Lay->setSpacing(8);
 
-    auto* detailsBox = new QGroupBox(tr("Details"), t1);
+    auto* detailsBox = new QGroupBox(tr("Details"), t1Inner);
     auto* detailsLay = new QVBoxLayout(detailsBox);
-    detailsLay->addWidget(makeHelperCaption(
-        tr("Step 1: Identify the component and its intended function, how it could fail, the resulting effects at each level, and the underlying root cause."),
-        detailsBox));
+    m_fmGuidanceLbl = makeHelperCaption(
+        tr("Step 1: Identify the element and its intended function, how it could fail, the resulting effects at each level, and the underlying root cause."),
+        detailsBox);
+    detailsLay->addWidget(m_fmGuidanceLbl);
 
     auto* cols = new QHBoxLayout();
     auto* fL = new QFormLayout();
-    auto* fR = new QFormLayout();
+    m_fmDetailsFormR = new QFormLayout();
 
     m_fmAnalysis = new QComboBox(detailsBox);
     m_fmVersion = new QLineEdit(detailsBox);
     m_metaProject = makeReadOnlyValueLabel(detailsBox);
     m_metaUpdated = makeReadOnlyValueLabel(detailsBox);
 
-    fL->addRow(tr("Analysis:"), m_fmAnalysis);
+    fL->addRow(tr("Analysis Worksheet:"), m_fmAnalysis);
     fL->addRow(tr("Version *:"), m_fmVersion);
     fL->addRow(tr("Project:"), m_metaProject);
     fL->addRow(tr("Last Updated:"), m_metaUpdated);
 
     m_fmComponent = new QLineEdit(detailsBox);
-    m_fmComponent->setPlaceholderText(tr("e.g., High-Voltage Precharge Relay / Watchdog Timer"));
     m_fmFunction = new QLineEdit(detailsBox);
-    m_fmFunction->setPlaceholderText(tr("What must this component do reliably? (e.g., Limit inrush current during bus power-up)"));
 
-    fR->addRow(tr("Component / Subsystem *:"), m_fmComponent);
-    fR->addRow(tr("Function *:"), m_fmFunction);
+    m_fmDetailsFormR->addRow(tr("Component / Subsystem *:"), m_fmComponent);
+    m_fmDetailsFormR->addRow(tr("Function *:"), m_fmFunction);
 
     cols->addLayout(fL, 1);
-    cols->addLayout(fR, 1);
+    cols->addLayout(m_fmDetailsFormR, 1);
     detailsLay->addLayout(cols);
+    m_tagsEditor = new TagEditorWidget(detailsBox);
+    auto* fmTagsForm = new QFormLayout();
+    fmTagsForm->addRow(tr("Tags:"), m_tagsEditor);
+    detailsLay->addLayout(fmTagsForm);
     t1Lay->addWidget(detailsBox);
 
-    auto* failBox = new QGroupBox(tr("Failure Mode, Effects && Causes"), t1);
-    auto* fFail = new QFormLayout(failBox);
+    auto* failBox = new QGroupBox(tr("Failure Mode, Effects && Causes"), t1Inner);
+    m_fmFailForm = new QFormLayout(failBox);
     m_fmMode = new QLineEdit(failBox);
-    m_fmMode->setPlaceholderText(tr("How can it fail? (e.g., Contacts welded closed / Fails to open on command)"));
     m_fmEffectLocal = new QLineEdit(failBox);
-    m_fmEffectLocal->setPlaceholderText(tr("Immediate effect on the component or assembly itself"));
     m_fmEffectSys = new QLineEdit(failBox);
-    m_fmEffectSys->setPlaceholderText(tr("Effect on overall system behavior"));
     m_fmEffectUser = new QLineEdit(failBox);
-    m_fmEffectUser->setPlaceholderText(tr("Effect noticed by the operator, driver, or end user"));
     m_fmCause = new QLineEdit(failBox);
-    m_fmCause->setPlaceholderText(tr("Specific design or process cause (e.g., Insufficient contact current rating for capacitive surge)"));
     m_fmMechanism = new QLineEdit(failBox);
-    m_fmMechanism->setPlaceholderText(tr("Physical or logical mechanism (e.g., Arc welding, thermal fatigue, race condition)"));
 
-    fFail->addRow(tr("Failure Mode *:"), m_fmMode);
-    fFail->addRow(tr("Local Effect:"), m_fmEffectLocal);
-    fFail->addRow(tr("System-Level Effect:"), m_fmEffectSys);
-    fFail->addRow(tr("Operator / End-User Effect:"), m_fmEffectUser);
-    fFail->addRow(tr("Failure Root Cause *:"), m_fmCause);
-    fFail->addRow(tr("Failure Mechanism:"), m_fmMechanism);
+    m_fmFailForm->addRow(tr("Failure Mode *:"), m_fmMode);
+    m_fmFailForm->addRow(tr("Local Effect:"), m_fmEffectLocal);
+    m_fmFailForm->addRow(tr("System-Level Effect:"), m_fmEffectSys);
+    m_fmFailForm->addRow(tr("Operator / End-User Effect:"), m_fmEffectUser);
+    m_fmFailForm->addRow(tr("Failure Root Cause *:"), m_fmCause);
+    m_fmFailForm->addRow(tr("Failure Mechanism:"), m_fmMechanism);
     t1Lay->addWidget(failBox);
+
+    // Methodology-Specific Attributes (DFMEA / PFMEA / SFMEA)
+    m_fmDyn.box = new QGroupBox(tr("FMEA Methodology-Specific Attributes"), t1Inner);
+    m_fmDyn.box->setObjectName(QStringLiteral("FmeaTypeFieldsBox"));
+    auto* fmDynLay = new QVBoxLayout(m_fmDyn.box);
+    m_fmDyn.caption = makeHelperCaption(QString(), m_fmDyn.box);
+    m_fmDyn.form = new QFormLayout();
+    fmDynLay->addWidget(m_fmDyn.caption);
+    fmDynLay->addLayout(m_fmDyn.form);
+    t1Lay->addWidget(m_fmDyn.box);
+
     t1Lay->addStretch();
-    m_tabs->addTab(t1, IconProvider::fmea(), tr("Failure && Cause Analysis"));
+    m_tabs->addTab(wrapInScrollArea(t1Inner, m_tabs), IconProvider::fmea(), tr("Failure && Cause Analysis"));
+
+    connect(m_fmAnalysis, &QComboBox::currentIndexChanged, this, [this]() { applyFmeaTypeLayout(); });
 
     // Tab 2: Guided 1-10 Risk Evaluation & Mitigation
     auto* t2 = new QWidget(m_tabs);
@@ -1062,6 +1642,41 @@ void ArtifactEditorWidget::buildFmeaItemUi() {
     for (auto* sp : {m_fmSev, m_fmOcc, m_fmDet, m_fmPostSev, m_fmPostOcc, m_fmPostDet}) {
         connect(sp, &QSpinBox::valueChanged, this, updateFmeaHints);
     }
+}
+
+void ArtifactEditorWidget::applyFmeaTypeLayout() {
+    if (!m_fmAnalysis || !m_fmDetailsFormR || !m_fmFailForm) return;
+    QString fmeaType = QStringLiteral("DFMEA");
+    const QString analysisId = m_fmAnalysis->currentData().toString();
+    if (!analysisId.isEmpty() && m_ws && m_ws->isOpen()) {
+        for (const auto& a : m_ws->collectFmeaAnalyses(QString(), true)) {
+            if (a.id == analysisId) {
+                fmeaType = a.fmeaType;
+                break;
+            }
+        }
+    }
+
+    const FmeaTypeProfile prof = fmeaTypeProfile(fmeaType);
+    if (m_fmGuidanceLbl) m_fmGuidanceLbl->setText(prof.guidance);
+    setFormRowLabel(m_fmDetailsFormR, m_fmComponent, prof.componentLabel);
+    m_fmComponent->setPlaceholderText(prof.componentPlaceholder);
+    setFormRowLabel(m_fmDetailsFormR, m_fmFunction, prof.functionLabel);
+    m_fmFunction->setPlaceholderText(prof.functionPlaceholder);
+    m_fmMode->setPlaceholderText(prof.failureModePlaceholder);
+    setFormRowLabel(m_fmFailForm, m_fmEffectLocal, prof.localEffectLabel);
+    m_fmEffectLocal->setPlaceholderText(prof.localEffectPlaceholder);
+    setFormRowLabel(m_fmFailForm, m_fmEffectSys, prof.systemEffectLabel);
+    m_fmEffectSys->setPlaceholderText(prof.systemEffectPlaceholder);
+    setFormRowLabel(m_fmFailForm, m_fmEffectUser, prof.endUserEffectLabel);
+    m_fmEffectUser->setPlaceholderText(prof.endUserEffectPlaceholder);
+    m_fmCause->setPlaceholderText(prof.causePlaceholder);
+    m_fmMechanism->setPlaceholderText(prof.mechanismPlaceholder);
+
+    rebuildDynamicFields(m_fmDyn,
+                         tr("%1 — Methodology-Specific Attributes").arg(prof.fmeaType),
+                         QString(),
+                         prof.extraFields);
 }
 
 // ---------------------------------------------------------------------------
@@ -1468,6 +2083,10 @@ void ArtifactEditorWidget::setEditMode(bool editing) {
         }
     }
 
+    if (m_tagsEditor) {
+        m_tagsEditor->setReadOnly(!editing);
+    }
+
     if (m_headerId) {
         const QString modeStr = editing ? tr("Editing") : tr("Read-Only");
         m_headerId->setText(QStringLiteral("%1   •   %2").arg(m_artifactId, modeStr));
@@ -1544,6 +2163,12 @@ void ArtifactEditorWidget::loadData() {
         m_headerIcon->setPixmap(IconProvider::artifactType(sum->type, sum->subType).pixmap(28, 28));
     }
 
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+    const bool hasAnyLink = linkSummary.linkedIds.contains(m_artifactId);
+    const bool hasSuspectLink = linkSummary.suspectIds.contains(m_artifactId);
+    const QStringList tagSuggestions = m_ws->collectAllManualTags();
+
     if (m_type == ArtifactType::WorkItem) {
         const auto wOpt = m_ws->repo().loadWorkItem(m_ownerProjectPath, m_artifactId);
         if (!wOpt) return;
@@ -1568,17 +2193,24 @@ void ArtifactEditorWidget::loadData() {
         }
 
         m_wiSummary->setText(w.summary);
-        const int typeIdx = m_wiType->findData(w.workItemType);
-        if (typeIdx >= 0) m_wiType->setCurrentIndex(typeIdx);
+        {
+            const QSignalBlocker blockType(m_wiType);
+            const QString canonical = normalizeWorkItemType(w.workItemType);
+            const int typeIdx = m_wiType->findData(canonical);
+            if (typeIdx >= 0) m_wiType->setCurrentIndex(typeIdx);
+        }
         const int pIdx = m_wiParent->findData(w.parentId);
         if (pIdx >= 0) m_wiParent->setCurrentIndex(pIdx); else m_wiParent->setCurrentText(w.parentId);
         m_wiDiscipline->setCurrentText(w.discipline);
         m_wiSubsystem->setCurrentText(w.subsystem);
-        m_wiStatus->setCurrentText(w.status);
         m_wiResolution->setCurrentText(w.resolution);
         m_wiPriority->setCurrentText(w.priority);
         m_wiSeverity->setCurrentText(w.severity);
         m_wiOwner->setText(w.owner);
+        m_wiCreator->setText(w.creator);
+        const QString revText = w.reviewers.join(QStringLiteral(", "));
+        m_wiTaskReviewers->setText(revText);
+        m_wiCrReviewers->setText(revText);
         m_wiMilestone->setCurrentText(w.milestoneId);
         m_wiFoundIn->setText(w.foundIn);
 
@@ -1605,16 +2237,58 @@ void ArtifactEditorWidget::loadData() {
             li->setCheckState(ac.done ? Qt::Checked : Qt::Unchecked);
         }
         m_wiTechNotes->setPlainText(w.technicalNotes);
+
+        // Type-specific structured fields
+        m_wiSponsor->setText(w.sponsor);
+        m_wiBusinessCase->setPlainText(w.businessCase);
+        m_wiScopeBoundaries->setPlainText(w.scopeBoundaries);
+        m_wiBudgetEstimate->setText(w.budgetEstimate);
+
+        m_wiStakeholders->setText(w.targetStakeholders);
+        m_wiBenefitHypothesis->setPlainText(w.benefitHypothesis);
+
+        m_wiUserRole->setText(w.userRole);
+        m_wiUserBenefit->setText(w.userBenefit);
+
+        m_wiActivityType->setCurrentText(w.activityType);
+        m_wiDeliverable->setText(w.deliverable);
+
+        m_wiDetectionPhase->setCurrentText(w.detectionPhase);
+        m_wiReproducibility->setCurrentText(w.reproducibility);
         m_wiEnv->setPlainText(w.environment);
         m_wiRepro->setPlainText(w.stepsToReproduce);
+        m_wiWorkaround->setPlainText(w.workaround);
         m_wiRootCause->setPlainText(w.rootCause);
         m_wiCorrective->setPlainText(w.correctiveAction);
+
+        m_wiChangeClass->setCurrentText(w.changeClass);
+        m_wiChangeUrgency->setCurrentText(w.changeUrgency);
+        m_wiAffectedBaseline->setText(w.affectedBaseline);
+        m_wiProposedSolution->setPlainText(w.proposedSolution);
+        m_wiAffectedItems->setPlainText(w.affectedItems);
+        m_wiTechImpact->setPlainText(w.technicalImpact);
+        m_wiCostImpact->setText(w.costImpact);
+        m_wiSchedImpact->setText(w.scheduleImpact);
+        m_wiCcbDecision->setCurrentText(w.ccbDecision.isEmpty() ? QStringLiteral("Pending Review") : w.ccbDecision);
+        m_wiCcbDate->setText(w.ccbDecisionDate);
+        m_wiCcbNotes->setPlainText(w.ccbNotes);
+
+        applyWorkItemTypeLayout(w.workItemType);
+        if (!w.status.isEmpty()) {
+            if (m_wiStatus->findText(w.status) < 0) m_wiStatus->insertItem(0, w.status);
+            m_wiStatus->setCurrentText(w.status);
+        }
 
         if (m_commentsList) {
             m_commentsList->clear();
             for (const auto& c : w.comments) {
                 m_commentsList->addItem(QStringLiteral("[%1] %2: %3").arg(c.timestamp, c.author, c.body));
             }
+        }
+        if (m_tagsEditor) {
+            m_tagsEditor->setManualTags(w.tags);
+            m_tagsEditor->setAutoTags(AutoTagEngine::evaluateWorkItem(w, tagCfg, hasAnyLink, hasSuspectLink));
+            m_tagsEditor->setSuggestions(tagSuggestions);
         }
     } else if (m_type == ArtifactType::Requirement) {
         const auto rOpt = m_ws->repo().loadRequirement(m_ownerProjectPath, m_artifactId);
@@ -1637,8 +2311,13 @@ void ArtifactEditorWidget::loadData() {
         }
 
         m_reqTitle->setText(r.title);
-        const int ikIdx = m_reqItemKind->findData(r.itemKind);
-        m_reqItemKind->setCurrentIndex(ikIdx >= 0 ? ikIdx : 0);
+        {
+            const QSignalBlocker blockKind(m_reqItemKind);
+            const QSignalBlocker blockCat(m_reqType);
+            const int ikIdx = m_reqItemKind->findData(r.itemKind);
+            m_reqItemKind->setCurrentIndex(ikIdx >= 0 ? ikIdx : 0);
+            m_reqType->setCurrentText(r.reqType);
+        }
         const int spIdx = m_reqSpec->findData(r.specId);
         if (spIdx >= 0) m_reqSpec->setCurrentIndex(spIdx);
         const int prIdx = m_reqParent->findData(r.parentReqId);
@@ -1646,7 +2325,6 @@ void ArtifactEditorWidget::loadData() {
 
         m_reqVersion->setText(r.version);
         m_reqStatus->setCurrentText(r.status);
-        m_reqType->setCurrentText(r.reqType);
         const int prioIdx = m_reqPriority->findData(r.priority);
         if (prioIdx >= 0) m_reqPriority->setCurrentIndex(prioIdx);
         m_reqDiscipline->setCurrentText(r.discipline);
@@ -1671,11 +2349,20 @@ void ArtifactEditorWidget::loadData() {
         m_reqOwner->setText(r.owner);
         m_reqApprover->setText(r.approver);
 
+        m_reqDyn.widgets.clear();
+        m_reqDyn.backingValues = r.typeFields;
+        applyRequirementTypeLayout();
+
         if (m_commentsList) {
             m_commentsList->clear();
             for (const auto& c : r.comments) {
                 m_commentsList->addItem(QStringLiteral("[%1] %2: %3").arg(c.timestamp, c.author, c.body));
             }
+        }
+        if (m_tagsEditor) {
+            m_tagsEditor->setManualTags(r.tags);
+            m_tagsEditor->setAutoTags(AutoTagEngine::evaluateRequirement(r, tagCfg, hasAnyLink, hasSuspectLink));
+            m_tagsEditor->setSuggestions(tagSuggestions);
         }
     } else if (m_type == ArtifactType::TestCase) {
         const auto tcOpt = m_ws->repo().loadTestCase(m_ownerProjectPath, m_artifactId);
@@ -1698,8 +2385,11 @@ void ArtifactEditorWidget::loadData() {
         m_tcImportance->setCurrentText(tc.importance);
         m_tcOwner->setText(tc.owner);
         m_tcLevel->setCurrentText(tc.testLevel);
-        const int etIdx = m_tcExecType->findData(tc.executionType);
-        if (etIdx >= 0) m_tcExecType->setCurrentIndex(etIdx);
+        {
+            const QSignalBlocker blockExec(m_tcExecType);
+            const int etIdx = m_tcExecType->findData(tc.executionType);
+            if (etIdx >= 0) m_tcExecType->setCurrentIndex(etIdx);
+        }
         m_tcDiscipline->setCurrentText(tc.discipline);
         m_tcSubsystem->setCurrentText(tc.subsystem);
         m_tcDuration->setValue(tc.estimatedDurationMin);
@@ -1707,6 +2397,10 @@ void ArtifactEditorWidget::loadData() {
         m_tcPrecond->setPlainText(tc.preconditions);
         m_tcEnvCond->setText(tc.environmentalConditions);
         m_tcPostcond->setPlainText(tc.postconditions);
+
+        m_tcDyn.widgets.clear();
+        m_tcDyn.backingValues = tc.typeFields;
+        applyTestCaseExecutionLayout();
 
         m_tcStepsTable->setRowCount(tc.steps.size());
         for (int i = 0; i < tc.steps.size(); ++i) {
@@ -1731,6 +2425,11 @@ void ArtifactEditorWidget::loadData() {
                 m_tcExecTable->setItem(row, 6, new QTableWidgetItem(ex.executedAt.left(10)));
             }
         }
+        if (m_tagsEditor) {
+            m_tagsEditor->setManualTags(tc.tags);
+            m_tagsEditor->setAutoTags(AutoTagEngine::evaluateTestCase(tc, tagCfg, hasAnyLink, hasSuspectLink));
+            m_tagsEditor->setSuggestions(tagSuggestions);
+        }
     } else if (m_type == ArtifactType::FmeaItem) {
         const auto fOpt = m_ws->repo().loadFmeaItem(m_ownerProjectPath, m_artifactId);
         if (!fOpt) return;
@@ -1740,12 +2439,15 @@ void ArtifactEditorWidget::loadData() {
             : (f.itemComponent.isEmpty() ? f.failureMode : f.itemComponent);
         updateHeaderBanner(fmeaTitle, f.version, f.updatedAt);
 
-        m_fmAnalysis->clear(); m_fmAnalysis->addItem(tr("(Unassigned Worksheet)"), QString());
-        for (const auto& a : m_ws->collectFmeaAnalyses(QString(), true)) {
-            m_fmAnalysis->addItem(QStringLiteral("%1 — %2 (%3)").arg(a.id, a.title, a.fmeaType), a.id);
+        {
+            const QSignalBlocker blockAnalysis(m_fmAnalysis);
+            m_fmAnalysis->clear(); m_fmAnalysis->addItem(tr("(Unassigned Worksheet)"), QString());
+            for (const auto& a : m_ws->collectFmeaAnalyses(QString(), true)) {
+                m_fmAnalysis->addItem(QStringLiteral("%1 — %2 (%3)").arg(a.id, a.title, a.fmeaType), a.id);
+            }
+            const int aIdx = m_fmAnalysis->findData(f.analysisId);
+            if (aIdx >= 0) m_fmAnalysis->setCurrentIndex(aIdx);
         }
-        const int aIdx = m_fmAnalysis->findData(f.analysisId);
-        if (aIdx >= 0) m_fmAnalysis->setCurrentIndex(aIdx);
 
         m_fmVersion->setText(f.version);
         m_fmComponent->setText(f.itemComponent);
@@ -1774,6 +2476,10 @@ void ArtifactEditorWidget::loadData() {
         m_fmPostOcc->setValue(f.postOccurrence);
         m_fmPostDet->setValue(f.postDetection);
 
+        m_fmDyn.widgets.clear();
+        m_fmDyn.backingValues = f.typeFields;
+        applyFmeaTypeLayout();
+
         // Trigger initial scale labels
         emit m_fmSev->valueChanged(m_fmSev->value());
 
@@ -1782,6 +2488,11 @@ void ArtifactEditorWidget::loadData() {
             for (const auto& c : f.comments) {
                 m_commentsList->addItem(QStringLiteral("[%1] %2: %3").arg(c.timestamp, c.author, c.body));
             }
+        }
+        if (m_tagsEditor) {
+            m_tagsEditor->setManualTags(f.tags);
+            m_tagsEditor->setAutoTags(AutoTagEngine::evaluateFmeaItem(f, tagCfg, hasAnyLink, hasSuspectLink));
+            m_tagsEditor->setSuggestions(tagSuggestions);
         }
     }
 
@@ -1813,6 +2524,9 @@ static QList<CommentEntry> parseCommentItems(QListWidget* list) {
 bool ArtifactEditorWidget::validateAndSave() {
     if (!m_ws || !m_ws->isOpen()) return false;
     clearValidationBanner();
+    if (m_tagsEditor) {
+        m_tagsEditor->commitPendingInput();
+    }
 
     if (m_type == ArtifactType::WorkItem) {
         if (m_wiSummary->text().trimmed().isEmpty()) {
@@ -1835,6 +2549,16 @@ bool ArtifactEditorWidget::validateAndSave() {
         w.priority = m_wiPriority->currentText();
         w.severity = m_wiSeverity->currentText();
         w.owner = m_wiOwner->text().trimmed();
+        w.creator = m_wiCreator->text().trimmed();
+        const QString canonical = normalizeWorkItemType(w.workItemType);
+        if (canonical == QLatin1String("ChangeRequest") || canonical == QLatin1String("Task")) {
+            const QString revRaw = (canonical == QLatin1String("ChangeRequest"))
+                ? m_wiCrReviewers->text()
+                : m_wiTaskReviewers->text();
+            QStringList parsedRevs = revRaw.split(QLatin1Char(','), Qt::SkipEmptyParts);
+            for (QString& s : parsedRevs) s = s.trimmed();
+            w.reviewers = parsedRevs;
+        }
         w.milestoneId = m_wiMilestone->currentText().trimmed();
         w.foundIn = m_wiFoundIn->text().trimmed();
 
@@ -1857,11 +2581,44 @@ bool ArtifactEditorWidget::validateAndSave() {
             w.acceptanceCriteria.append({li->text(), li->checkState() == Qt::Checked});
         }
         w.technicalNotes = m_wiTechNotes->toPlainText();
+
+        // Type-specific structured fields
+        w.sponsor = m_wiSponsor->text().trimmed();
+        w.businessCase = m_wiBusinessCase->toPlainText().trimmed();
+        w.scopeBoundaries = m_wiScopeBoundaries->toPlainText().trimmed();
+        w.budgetEstimate = m_wiBudgetEstimate->text().trimmed();
+
+        w.targetStakeholders = m_wiStakeholders->text().trimmed();
+        w.benefitHypothesis = m_wiBenefitHypothesis->toPlainText().trimmed();
+
+        w.userRole = m_wiUserRole->text().trimmed();
+        w.userBenefit = m_wiUserBenefit->text().trimmed();
+
+        w.activityType = m_wiActivityType->currentText().trimmed();
+        w.deliverable = m_wiDeliverable->text().trimmed();
+
+        w.detectionPhase = m_wiDetectionPhase->currentText().trimmed();
+        w.reproducibility = m_wiReproducibility->currentText().trimmed();
         w.environment = m_wiEnv->toPlainText();
         w.stepsToReproduce = m_wiRepro->toPlainText();
+        w.workaround = m_wiWorkaround->toPlainText().trimmed();
         w.rootCause = m_wiRootCause->toPlainText();
         w.correctiveAction = m_wiCorrective->toPlainText();
+
+        w.changeClass = m_wiChangeClass->currentText().trimmed();
+        w.changeUrgency = m_wiChangeUrgency->currentText().trimmed();
+        w.affectedBaseline = m_wiAffectedBaseline->text().trimmed();
+        w.proposedSolution = m_wiProposedSolution->toPlainText().trimmed();
+        w.affectedItems = m_wiAffectedItems->toPlainText().trimmed();
+        w.technicalImpact = m_wiTechImpact->toPlainText().trimmed();
+        w.costImpact = m_wiCostImpact->text().trimmed();
+        w.scheduleImpact = m_wiSchedImpact->text().trimmed();
+        w.ccbDecision = (canonical == QLatin1String("ChangeRequest")) ? m_wiCcbDecision->currentText().trimmed() : w.ccbDecision;
+        w.ccbDecisionDate = m_wiCcbDate->text().trimmed();
+        w.ccbNotes = m_wiCcbNotes->toPlainText().trimmed();
+
         w.comments = parseCommentItems(m_commentsList);
+        if (m_tagsEditor) w.tags = m_tagsEditor->manualTags();
 
         m_ws->saveWorkItem(m_ownerProjectPath, w);
     } else if (m_type == ArtifactType::Requirement) {
@@ -1925,7 +2682,9 @@ bool ArtifactEditorWidget::validateAndSave() {
         r.riskLevel = m_reqRisk->currentText();
         r.owner = m_reqOwner->text().trimmed();
         r.approver = m_reqApprover->text().trimmed();
+        r.typeFields = isHeading ? QMap<QString, QString>{} : collectDynamicFields(m_reqDyn);
         r.comments = parseCommentItems(m_commentsList);
+        if (m_tagsEditor) r.tags = m_tagsEditor->manualTags();
         if (YamlSerializer::toYaml(r) != beforeYaml) {
             r.version = autoIncrementMinorVersion(beforeVer);
             m_reqVersion->setText(r.version);
@@ -1970,6 +2729,8 @@ bool ArtifactEditorWidget::validateAndSave() {
         tc.preconditions = m_tcPrecond->toPlainText();
         tc.environmentalConditions = m_tcEnvCond->text().trimmed();
         tc.postconditions = m_tcPostcond->toPlainText();
+        tc.typeFields = collectDynamicFields(m_tcDyn);
+        if (m_tagsEditor) tc.tags = m_tagsEditor->manualTags();
         tc.steps.clear();
         for (int i = 0; i < m_tcStepsTable->rowCount(); ++i) {
             TestStep st;
@@ -2033,7 +2794,9 @@ bool ArtifactEditorWidget::validateAndSave() {
         f.postSeverity = m_fmPostSev->value();
         f.postOccurrence = m_fmPostOcc->value();
         f.postDetection = m_fmPostDet->value();
+        f.typeFields = collectDynamicFields(m_fmDyn);
         f.comments = parseCommentItems(m_commentsList);
+        if (m_tagsEditor) f.tags = m_tagsEditor->manualTags();
         if (YamlSerializer::toYaml(f) != beforeYaml) {
             f.version = autoIncrementMinorVersion(beforeVer);
             m_fmVersion->setText(f.version);
@@ -2394,25 +3157,17 @@ void ArtifactEditorWidget::populateLinksTables() {
 
     auto createLinkTable = [&](QWidget* parentPage,
                                const QString& categoryKey,
-                               const QList<int>& rowIndices,
-                               bool includeRelationCol) -> QTableWidget* {
+                               const QList<int>& rowIndices) -> QTableWidget* {
         const int rowCount = rowIndices.size();
-        const int colOffset = includeRelationCol ? 1 : 0;
-        const int colCount = includeRelationCol ? 6 : 5;
+        constexpr int colCount = 7;
 
         auto* table = new QTableWidget(rowCount, colCount, parentPage);
         table->setObjectName(QStringLiteral("ArtifactLinksTable_%1").arg(categoryKey));
         table->setProperty("categoryKey", categoryKey);
 
-        if (includeRelationCol) {
-            table->setHorizontalHeaderLabels({
-                tr("Relation"), tr("Artifact"), tr("ID"), tr("Status"), tr("Project"), tr("Health")
-            });
-        } else {
-            table->setHorizontalHeaderLabels({
-                tr("Artifact"), tr("ID"), tr("Status"), tr("Project"), tr("Health")
-            });
-        }
+        table->setHorizontalHeaderLabels({
+            tr("Relation"), tr("Type"), tr("Artifact"), tr("ID"), tr("Status"), tr("Project"), tr("Health")
+        });
 
         // Exact DashboardView::configureDashboardTable styling (all columns Interactive)
         styleCompactTable(table);
@@ -2424,6 +3179,9 @@ void ArtifactEditorWidget::populateLinksTables() {
         table->setTextElideMode(Qt::ElideRight);
         table->setContextMenuPolicy(Qt::CustomContextMenu);
         table->horizontalHeader()->setHighlightSections(false);
+        if (AppSettings::traceColorizeHealth()) {
+            table->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, table));
+        }
 
         for (int r = 0; r < rowCount; ++r) {
             const int idx = rowIndices[r];
@@ -2452,21 +3210,29 @@ void ArtifactEditorWidget::populateLinksTables() {
                 healthStr = tr("OK");
             }
 
-            if (includeRelationCol) {
-                auto* cRel = new QTableWidgetItem(entry.categoryTitle);
-                cRel->setData(Qt::UserRole, idx);
-                table->setItem(r, 0, cRel);
-            }
+            // 0: Relation
+            auto* cRel = new QTableWidgetItem(entry.categoryTitle);
+            cRel->setData(Qt::UserRole, idx);
+            table->setItem(r, 0, cRel);
 
-            // Artifact (icon + Title in Title First mode, or DisplayID — Title in ID First mode)
+            // 1: Type (with corresponding artifact type icon)
+            QString peerSubType;
+            if (m_ws && m_ws->isOpen() && !entry.peerId.isEmpty()) {
+                if (const auto sum = m_ws->index().findArtifact(entry.peerId)) {
+                    peerSubType = sum->subType;
+                }
+            }
+            const QString typeText = artifactTypeDisplayName(entry.peerType);
+            auto* cType = new QTableWidgetItem(IconProvider::artifactType(entry.peerType, peerSubType), typeText);
+            cType->setToolTip(typeText);
+            table->setItem(r, 1, cType);
+
+            // 2: Artifact (Title in Title First mode, or DisplayID — Title in ID First mode)
             const QString artText = idFirst
                 ? (entry.peerTitle.isEmpty() ? entry.peerDisplayId
                                              : QStringLiteral("%1 — %2").arg(entry.peerDisplayId, entry.peerTitle))
                 : (entry.peerTitle.isEmpty() ? entry.peerDisplayId : entry.peerTitle);
-            auto* cArt = new QTableWidgetItem(IconProvider::artifactType(entry.peerType), artText);
-            if (!includeRelationCol) {
-                cArt->setData(Qt::UserRole, idx);
-            }
+            auto* cArt = new QTableWidgetItem(artText);
             QString artTip = entry.peerTitle.isEmpty()
                 ? entry.peerDisplayId
                 : QStringLiteral("%1 — %2").arg(entry.peerDisplayId, entry.peerTitle);
@@ -2474,9 +3240,9 @@ void ArtifactEditorWidget::populateLinksTables() {
                 artTip += QStringLiteral("\n%1: %2").arg(tr("Version"), verDetail);
             }
             cArt->setToolTip(artTip);
-            table->setItem(r, colOffset, cArt);
+            table->setItem(r, 2, cArt);
 
-            // ID (formatted display ID, bold; raw ID preserved in Qt::UserRole)
+            // 3: ID (formatted display ID, bold; raw ID preserved in Qt::UserRole)
             auto* cId = new QTableWidgetItem(entry.peerDisplayId);
             cId->setFont(boldFont);
             cId->setData(Qt::UserRole, entry.peerId);
@@ -2487,38 +3253,35 @@ void ArtifactEditorWidget::populateLinksTables() {
                 idTip += QStringLiteral("  •  %1").arg(verDetail);
             }
             cId->setToolTip(idTip);
-            table->setItem(r, colOffset + 1, cId);
+            table->setItem(r, 3, cId);
 
-            // Status
+            // 4: Status
             auto* cStatus = new QTableWidgetItem(entry.peerStatus.isEmpty() ? QStringLiteral("—") : entry.peerStatus);
-            table->setItem(r, colOffset + 2, cStatus);
+            table->setItem(r, 4, cStatus);
 
-            // Project (clamped interactive width, full label in tooltip)
+            // 5: Project (clamped interactive width, full label in tooltip)
             const QString projText = entry.peerProjectLabel.isEmpty() ? QStringLiteral("—") : entry.peerProjectLabel;
             auto* cProj = new QTableWidgetItem(projText);
             cProj->setToolTip(projText);
-            table->setItem(r, colOffset + 3, cProj);
+            table->setItem(r, 5, cProj);
 
-            // Health (Dashboard semantic cell tints with Qt::black foreground)
+            // 6: Health (BeveledBadgeDelegate)
             auto* cHealth = new QTableWidgetItem(healthStr);
             cHealth->setData(Qt::UserRole, entry.anySuspect);
             if (entry.anyBroken) {
                 cHealth->setToolTip(tr("Target '%1' does not exist in this workspace.").arg(entry.peerDisplayId));
-                if (AppSettings::traceColorizeHealth()) applyCellTint(cHealth, kCellRed);
             } else if (entry.anySuspect) {
                 cHealth->setToolTip(tr("Target '%1' changed (%2) since verification. Select this row to inspect exact field diffs.")
                                         .arg(entry.peerDisplayId, verDetail));
-                if (AppSettings::traceColorizeHealth()) applyCellTint(cHealth, kCellAmber);
             } else {
                 cHealth->setToolTip(tr("Link is healthy and synchronized (%1).").arg(verDetail));
-                if (AppSettings::traceColorizeHealth()) applyCellTint(cHealth, kCellGreen);
             }
-            table->setItem(r, colOffset + 4, cHealth);
+            table->setItem(r, 6, cHealth);
         }
 
-        const int colArtifact = colOffset;
+        constexpr int colArtifact = 2;
         fitInteractiveTableColumns(table, colArtifact, 260, {}, 200);
-        QTimer::singleShot(0, table, [table, colArtifact]() {
+        QTimer::singleShot(0, table, [table]() {
             fitInteractiveTableColumns(table, colArtifact, 260, {}, 200);
         });
 
@@ -2601,14 +3364,14 @@ void ArtifactEditorWidget::populateLinksTables() {
         }
     }
 
-    // Tab 0: All (<total>)
+    // Tab 0: All (<total>) — single unified table with Relation + Type columns
     {
         auto* allPage = new QWidget(m_linkCategoryTabs);
         allPage->setProperty("categoryKey", QStringLiteral("all"));
         auto* allLay = new QVBoxLayout(allPage);
         allLay->setContentsMargins(4, 4, 4, 4);
         allLay->setSpacing(0);
-        auto* allTable = createLinkTable(allPage, QStringLiteral("all"), allRowIndices, /*includeRelationCol=*/true);
+        auto* allTable = createLinkTable(allPage, QStringLiteral("all"), allRowIndices);
         allLay->addWidget(allTable, 1);
 
         const QIcon allIcon = (totalSuspect > 0 || totalBroken > 0)
@@ -2617,51 +3380,9 @@ void ArtifactEditorWidget::populateLinksTables() {
         m_linkCategoryTabs->addTab(allPage, allIcon, tr("All (%1)").arg(allRowIndices.size()));
     }
 
-    // Tabs 1..K: Dedicated tab per non-empty canonical link type
-    for (const auto& bucket : orderedBuckets) {
-        int catSuspect = 0;
-        int catBroken = 0;
-        for (int idx : bucket.rowIndices) {
-            const auto& row = m_canonicalRows[idx];
-            if (row.anyBroken) ++catBroken;
-            else if (row.anySuspect) ++catSuspect;
-        }
-
-        QString tabTitle;
-        if (catSuspect > 0) {
-            tabTitle = QStringLiteral("%1 (%2 ⚠)").arg(bucket.title).arg(bucket.rowIndices.size());
-        } else if (catBroken > 0) {
-            tabTitle = QStringLiteral("%1 (%2 ✖)").arg(bucket.title).arg(bucket.rowIndices.size());
-        } else {
-            tabTitle = QStringLiteral("%1 (%2)").arg(bucket.title).arg(bucket.rowIndices.size());
-        }
-
-        auto* catPage = new QWidget(m_linkCategoryTabs);
-        catPage->setProperty("categoryKey", bucket.key);
-        auto* catLay = new QVBoxLayout(catPage);
-        catLay->setContentsMargins(4, 4, 4, 4);
-        catLay->setSpacing(0);
-        auto* catTable = createLinkTable(catPage, bucket.key, bucket.rowIndices, /*includeRelationCol=*/false);
-        catLay->addWidget(catTable, 1);
-
-        const QIcon catIcon = (catSuspect > 0 || catBroken > 0)
-            ? IconProvider::suspectLink()
-            : IconProvider::link();
-        m_linkCategoryTabs->addTab(catPage, catIcon, tabTitle);
-    }
-
-    // Restore previously active category tab (fallback to Tab 0 "All")
-    int targetTabIdx = 0;
-    if (!prevActiveTabKey.isEmpty()) {
-        for (int i = 0; i < m_linkCategoryTabs->count(); ++i) {
-            QWidget* page = m_linkCategoryTabs->widget(i);
-            if (page && page->property("categoryKey").toString() == prevActiveTabKey) {
-                targetTabIdx = i;
-                break;
-            }
-        }
-    }
-    m_linkCategoryTabs->setCurrentIndex(targetTabIdx);
+    // Restore active tab (always Tab 0 "All")
+    Q_UNUSED(prevActiveTabKey);
+    m_linkCategoryTabs->setCurrentIndex(0);
 
     // Restore previously selected row inside the active tab's table if still present
     QTableWidget* activeTbl = activeLinkTable();

@@ -1,7 +1,9 @@
 #include "ui/views/FmeaView.h"
+#include "core/model/ArtifactSchema.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
 #include "ui/common/ConnectedTreeWidget.h"
 #include "ui/common/CustomFilterBar.h"
@@ -9,6 +11,7 @@
 #include "ui/common/IconProvider.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -44,6 +47,8 @@ constexpr int kRoleFmeaItemId    = Qt::UserRole;
 constexpr int kRoleWorksheetId   = Qt::UserRole + 1;
 constexpr int kRoleWorksheetProj = Qt::UserRole + 2;
 constexpr int kColMitigatedBy    = 11;
+constexpr int kColType           = 12;
+constexpr int kColTags           = 13;
 
 struct MitigatingArtifactEntry {
     QString id;
@@ -93,7 +98,8 @@ QString formatMitigatedByPlainText(const QList<MitigatingArtifactEntry>& entries
 QString fmeaItemColumnText(const FmeaItem& f,
                            int col,
                            const QString& projectLabel,
-                           const QString& mitigatedByText = {}) {
+                           const QString& mitigatedByText = {},
+                           const QString& tagsText = {}) {
     switch (col) {
     case 0: return f.id;
     case 1: return f.failureMode;
@@ -111,6 +117,10 @@ QString fmeaItemColumnText(const FmeaItem& f,
             : QStringLiteral("—");
     case kColMitigatedBy:
         return mitigatedByText.isEmpty() ? QStringLiteral("—") : mitigatedByText;
+    case kColType:
+        return QObject::tr("Failure Mode");
+    case kColTags:
+        return tagsText;
     default: return {};
     }
 }
@@ -150,6 +160,7 @@ FmeaView::FmeaView(WorkspaceService* workspace, QWidget* parent)
             {QStringLiteral("detection"),      tr("Detection (D)"),   FilterFieldDef::Kind::Number, {}},
             {QStringLiteral("rpn"),            tr("RPN"),             FilterFieldDef::Kind::Number, {}},
             {QStringLiteral("mitigatedBy"),    tr("Mitigated By"),    FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("tags"),           tr("Tags"),            FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("hasSuspect"),     tr("Has Suspect Links"), FilterFieldDef::Kind::Bool, {}}
         },
         {
@@ -208,7 +219,7 @@ FmeaView::FmeaView(WorkspaceService* workspace, QWidget* parent)
     auto* connTree = new ConnectedTreeWidget(tableTab);
     m_tree = connTree;
     m_tree->setIndentation(18);
-    m_tree->setColumnCount(12);
+    m_tree->setColumnCount(14);
     m_tree->setHeaderLabels({
         tr("ID"),
         tr("Title / Failure Mode"),
@@ -221,8 +232,14 @@ FmeaView::FmeaView(WorkspaceService* workspace, QWidget* parent)
         tr("Action Priority"),
         tr("Mitigation Status"),
         tr("Residual Risk"),
-        tr("Mitigated By")
+        tr("Mitigated By"),
+        tr("Type"),
+        tr("Tags")
     });
+    m_tree->setItemDelegateForColumn(8, new BeveledBadgeDelegate(BadgeMode::Risk, m_tree));
+    m_tree->setItemDelegateForColumn(9, new BeveledBadgeDelegate(BadgeMode::Status, m_tree));
+    m_tree->setItemDelegateForColumn(10, new BeveledBadgeDelegate(BadgeMode::Risk, m_tree));
+    m_tree->setItemDelegateForColumn(kColTags, new TagPillDelegate(m_tree));
     if (auto* hdrItem = m_tree->headerItem()) {
         hdrItem->setToolTip(kColMitigatedBy,
                             tr("Direct links to mitigating artifacts (outgoing mitigated_by / incoming mitigates)"));
@@ -480,6 +497,41 @@ void FmeaView::refresh() {
     if (idx >= 0) m_analysisFilter->setCurrentIndex(idx);
     m_analysisFilter->blockSignals(false);
 
+    if (m_filterBar) {
+        QMap<QString, QStringList> suggestions;
+        QSet<QString> fmeaIds;
+        fmeaIds.reserve(m_items.size());
+        for (const auto& f : m_items) {
+            fmeaIds.insert(f.id);
+            suggestions[QStringLiteral("id")].append(f.id);
+            suggestions[QStringLiteral("component")].append(f.itemComponent);
+            suggestions[QStringLiteral("failureMode")].append(f.failureMode);
+            suggestions[QStringLiteral("rootCause")].append(f.failureCause);
+            suggestions[QStringLiteral("owner")].append(f.actionOwner);
+            suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(f.projectPath));
+            suggestions[QStringLiteral("severity")].append(QString::number(f.severity));
+            suggestions[QStringLiteral("occurrence")].append(QString::number(f.occurrence));
+            suggestions[QStringLiteral("detection")].append(QString::number(f.detection));
+            suggestions[QStringLiteral("rpn")].append(QString::number(f.rpn()));
+        }
+        auto& mitigatedSugg = suggestions[QStringLiteral("mitigatedBy")];
+        for (const auto& lk : m_ws->index().allLinks()) {
+            if (lk.relation == QLatin1String("mitigated_by") && fmeaIds.contains(lk.sourceId)) {
+                mitigatedSugg.append(lk.targetTitle.isEmpty()
+                    ? lk.targetId
+                    : QStringLiteral("%1: %2").arg(lk.targetId, lk.targetTitle));
+            } else if (lk.relation == QLatin1String("mitigates") && fmeaIds.contains(lk.targetId)) {
+                mitigatedSugg.append(lk.sourceTitle.isEmpty()
+                    ? lk.sourceId
+                    : QStringLiteral("%1: %2").arg(lk.sourceId, lk.sourceTitle));
+            }
+        }
+        suggestions[QStringLiteral("tags")] =
+            TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
+                                                    m_ws->collectAllManualTags());
+        m_filterBar->setAllFieldSuggestions(suggestions);
+    }
+
     rebuildTree();
 }
 
@@ -497,11 +549,12 @@ void FmeaView::rebuildTree() {
     const QString wsFilter = m_analysisFilter->currentData().toString();
     const QString q = m_filterEdit->text().trimmed().toLower();
     const int colIdx = m_filterFieldCombo ? m_filterFieldCombo->currentData().toInt() : -1;
-    const bool colorPrio = AppSettings::fmeaColorizePriority();
     const bool boldHeaders = AppSettings::fmeaBoldHeaders();
     const bool flatList = AppSettings::fmeaFlatList();
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
     const QFont boldFont = AppSettings::makeBoldFont(m_tree->font());
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
 
     QSet<QString> suspectIds;
     if (useCustomFilter) {
@@ -598,6 +651,8 @@ void FmeaView::rebuildTree() {
             wNode->setIcon(0, IconProvider::fmeaWorksheet());
             wNode->setText(1, QStringLiteral("%1 (%2)").arg(a.title, a.fmeaType));
             wNode->setText(2, m_ws->projectDisplayLabel(a.projectPath));
+            wNode->setText(kColType, a.fmeaType.isEmpty() ? tr("FMEA Worksheet") : a.fmeaType);
+            wNode->setIcon(kColType, IconProvider::fmeaWorksheet());
             if (boldHeaders) {
                 wNode->setFont(0, boldFont);
                 wNode->setFont(1, boldFont);
@@ -616,14 +671,18 @@ void FmeaView::rebuildTree() {
         const QString projLabel = m_ws->projectDisplayLabel(f.projectPath);
         const QList<MitigatingArtifactEntry> mitigations = mitigationsByFmeaId.value(f.id);
         const QString mitigatedByText = formatMitigatedByPlainText(mitigations, m_ws);
+        const auto autoTags = AutoTagEngine::evaluateFmeaItem(
+            f, tagCfg, linkSummary.linkedIds.contains(f.id), linkSummary.suspectIds.contains(f.id));
+        const QList<TagBadge> badges = AutoTagEngine::mergeTags(f.tags, autoTags);
+        const QString tagsPlain = AutoTagEngine::toPlainText(badges);
         if (!q.isEmpty()) {
             bool match = false;
             if (colIdx >= 0) {
-                match = fmeaItemColumnText(f, colIdx, projLabel, mitigatedByText).toLower().contains(q);
+                match = fmeaItemColumnText(f, colIdx, projLabel, mitigatedByText, tagsPlain).toLower().contains(q);
             } else {
                 for (int c = 0; c < m_tree->columnCount(); ++c) {
                     if (m_tree->isColumnHidden(c)) continue;
-                    if (fmeaItemColumnText(f, c, projLabel, mitigatedByText).toLower().contains(q)) {
+                    if (fmeaItemColumnText(f, c, projLabel, mitigatedByText, tagsPlain).toLower().contains(q)) {
                         match = true;
                         break;
                     }
@@ -647,6 +706,7 @@ void FmeaView::rebuildTree() {
                 if (key == QLatin1String("detection"))      return QString::number(f.detection);
                 if (key == QLatin1String("rpn"))            return QString::number(f.rpn());
                 if (key == QLatin1String("mitigatedBy"))    return mitigatedByText;
+                if (key == QLatin1String("tags"))           return AutoTagEngine::toFilterText(badges);
                 if (key == QLatin1String("hasSuspect"))     return suspectIds.contains(f.id) ? QStringLiteral("true") : QStringLiteral("false");
                 return {};
             });
@@ -664,6 +724,8 @@ void FmeaView::rebuildTree() {
                 if (!unassignedWsNode) {
                     unassignedWsNode = new QTreeWidgetItem(m_tree);
                     unassignedWsNode->setText(0, tr("General / Unassigned FMEA Worksheet"));
+                    unassignedWsNode->setText(kColType, tr("FMEA Worksheet"));
+                    unassignedWsNode->setIcon(kColType, IconProvider::fmeaWorksheet());
                     if (boldHeaders) {
                         unassignedWsNode->setFont(0, boldFont);
                         unassignedWsNode->setFont(1, boldFont);
@@ -684,6 +746,8 @@ void FmeaView::rebuildTree() {
                                          ? compName
                                          : QStringLiteral("%1 — %2").arg(compName, f.functionDesc.trimmed()));
                 compNode->setText(2, projLabel);
+                compNode->setText(kColType, tr("Component"));
+                compNode->setIcon(kColType, IconProvider::fmeaComponent());
                 if (boldHeaders) {
                     compNode->setFont(0, boldFont);
                     compNode->setFont(1, boldFont);
@@ -711,26 +775,12 @@ void FmeaView::rebuildTree() {
         row->setText(8, ap);
         const int apRank = (ap == QLatin1String("High")) ? 3 : (ap == QLatin1String("Medium") ? 2 : 1);
         row->setData(8, kSortKeyRole, apRank);
-        if (colorPrio) {
-            const QColor bg = priorityColor(ap);
-            if (bg.isValid()) {
-                row->setBackground(8, bg);
-                row->setForeground(8, Qt::black);
-            }
-        }
         row->setText(9, f.actionStatus);
 
         if (f.hasPostEvaluation()) {
             const QString pap = f.postActionPriority();
             row->setText(10, QStringLiteral("%1 (%2)").arg(f.postRpn()).arg(pap));
             row->setData(10, kSortKeyRole, f.postRpn());
-            if (colorPrio) {
-                const QColor pbg = priorityColor(pap);
-                if (pbg.isValid()) {
-                    row->setBackground(10, pbg);
-                    row->setForeground(10, Qt::black);
-                }
-            }
         } else {
             row->setText(10, QStringLiteral("—"));
             row->setData(10, kSortKeyRole, -1);
@@ -826,6 +876,9 @@ void FmeaView::rebuildTree() {
             }
             m_tree->setItemWidget(row, kColMitigatedBy, cellWidget);
         }
+        row->setText(kColType, tr("Failure Mode"));
+        row->setIcon(kColType, IconProvider::fmeaFailure(ap));
+        TagPillDelegate::setBadges(row, kColTags, badges);
     }
 
     if (!flatList) m_tree->expandAll();
@@ -1032,7 +1085,7 @@ void FmeaView::promptNewFailureMode(const QString& defaultComponent, const QStri
     if (!m_ws || !m_ws->isOpen()) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Add Failure Mode to FMEA"));
-    dlg.resize(520, 300);
+    dlg.resize(560, 380);
     auto* form = new QFormLayout(&dlg);
 
     auto* projCombo = new QComboBox(&dlg);
@@ -1044,22 +1097,66 @@ void FmeaView::promptNewFailureMode(const QString& defaultComponent, const QStri
 
     auto* wsCombo = new QComboBox(&dlg);
     wsCombo->addItem(tr("(General / Unassigned Worksheet)"), QString());
-    for (const auto& a : m_analyses) wsCombo->addItem(QStringLiteral("%1 — %2").arg(a.id, a.title), a.id);
+    for (const auto& a : m_analyses) {
+        wsCombo->addItem(QStringLiteral("%1 — %2 (%3)").arg(a.id, a.title, a.fmeaType), a.id);
+    }
     const QString targetWs = defaultAnalysisId.isEmpty() ? m_analysisFilter->currentData().toString() : defaultAnalysisId;
     const int wIdx = wsCombo->findData(targetWs);
     if (wIdx >= 0) wsCombo->setCurrentIndex(wIdx);
 
-    auto* compEdit = new QLineEdit(defaultComponent, &dlg); compEdit->setPlaceholderText(tr("e.g., Precharge Contactor"));
-    auto* funcEdit = new QLineEdit(&dlg); funcEdit->setPlaceholderText(tr("e.g., Connect/disconnect HV bus on command"));
-    auto* modeEdit = new QLineEdit(&dlg); modeEdit->setPlaceholderText(tr("e.g., Contacts welded closed"));
-    auto* causeEdit = new QLineEdit(&dlg); causeEdit->setPlaceholderText(tr("e.g., Capacitive inrush current exceeded contact rating"));
+    auto* hintLbl = new QLabel(&dlg);
+    hintLbl->setWordWrap(true);
+    hintLbl->setForegroundRole(QPalette::PlaceholderText);
+
+    auto* compEdit = new QLineEdit(defaultComponent, &dlg);
+    auto* funcEdit = new QLineEdit(&dlg);
+    auto* modeEdit = new QLineEdit(&dlg);
+    auto* causeEdit = new QLineEdit(&dlg);
+    auto* extraCombo = new QComboBox(&dlg);
+    extraCombo->setEditable(true);
+    QString activeExtraKey;
 
     form->addRow(tr("Target Project *:"), projCombo);
     form->addRow(tr("FMEA Worksheet:"), wsCombo);
+    form->addRow(QString(), hintLbl);
     form->addRow(tr("Component / Item *:"), compEdit);
     form->addRow(tr("Intended Function *:"), funcEdit);
     form->addRow(tr("Failure Mode *:"), modeEdit);
     form->addRow(tr("Root Cause *:"), causeEdit);
+    form->addRow(tr("Methodology Attribute:"), extraCombo);
+
+    auto adaptForWorksheet = [&]() {
+        QString fmeaType = QStringLiteral("DFMEA");
+        const QString aid = wsCombo->currentData().toString();
+        for (const auto& a : m_analyses) {
+            if (a.id == aid) { fmeaType = a.fmeaType; break; }
+        }
+        const FmeaTypeProfile prof = fmeaTypeProfile(fmeaType);
+        dlg.setWindowTitle(tr("Add Failure Mode (%1)").arg(prof.fmeaType));
+        hintLbl->setText(prof.guidance);
+        if (auto* l = qobject_cast<QLabel*>(form->labelForField(compEdit))) l->setText(prof.componentLabel);
+        compEdit->setPlaceholderText(prof.componentPlaceholder);
+        if (auto* l = qobject_cast<QLabel*>(form->labelForField(funcEdit))) l->setText(prof.functionLabel);
+        funcEdit->setPlaceholderText(prof.functionPlaceholder);
+        modeEdit->setPlaceholderText(prof.failureModePlaceholder);
+        causeEdit->setPlaceholderText(prof.causePlaceholder);
+
+        extraCombo->clear();
+        if (!prof.extraFields.isEmpty()) {
+            const auto& fd = prof.extraFields.first();
+            activeExtraKey = fd.key;
+            if (auto* l = qobject_cast<QLabel*>(form->labelForField(extraCombo))) l->setText(fd.label);
+            extraCombo->addItem(QString());
+            if (!fd.options.isEmpty()) extraCombo->addItems(fd.options);
+            if (extraCombo->lineEdit()) extraCombo->lineEdit()->setPlaceholderText(fd.placeholder);
+            form->setRowVisible(extraCombo, true);
+        } else {
+            activeExtraKey.clear();
+            form->setRowVisible(extraCombo, false);
+        }
+    };
+    connect(wsCombo, &QComboBox::currentIndexChanged, &dlg, adaptForWorksheet);
+    adaptForWorksheet();
 
     auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(btns);
@@ -1067,7 +1164,7 @@ void FmeaView::promptNewFailureMode(const QString& defaultComponent, const QStri
         if (compEdit->text().trimmed().isEmpty() || funcEdit->text().trimmed().isEmpty() ||
             modeEdit->text().trimmed().isEmpty() || causeEdit->text().trimmed().isEmpty()) {
             QMessageBox::warning(&dlg, tr("Required Fields"),
-                                 tr("Component, Intended Function, Failure Mode, and Root Cause are all required."));
+                                 tr("Element, Intended Function, Failure Mode, and Root Cause are all required."));
             return;
         }
         dlg.accept();
@@ -1086,6 +1183,9 @@ void FmeaView::promptNewFailureMode(const QString& defaultComponent, const QStri
     f.functionDesc = funcEdit->text().trimmed();
     f.failureMode = modeEdit->text().trimmed();
     f.failureCause = causeEdit->text().trimmed();
+    if (!activeExtraKey.isEmpty() && !extraCombo->currentText().trimmed().isEmpty()) {
+        f.typeFields.insert(activeExtraKey, extraCombo->currentText().trimmed());
+    }
     m_ws->saveFmeaItem(targetProj, f);
     refresh();
     m_currentItemId = f.id;

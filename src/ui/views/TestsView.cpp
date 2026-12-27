@@ -1,7 +1,9 @@
 #include "ui/views/TestsView.h"
+#include "core/model/ArtifactSchema.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
 #include "ui/common/ConnectedTreeWidget.h"
 #include "ui/common/CustomFilterBar.h"
@@ -9,6 +11,7 @@
 #include "ui/common/ModuleToolbarHelper.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -275,8 +278,14 @@ void TestsView::setupCasesTab(QWidget* tab) {
         tr("Level"),
         tr("Status"),
         tr("Last Result"),
-        tr("Test Plans")
+        tr("Test Plans"),
+        tr("Type"),
+        tr("Tags")
     });
+    m_casesTree->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Priority, m_casesTree));
+    m_casesTree->setItemDelegateForColumn(5, new BeveledBadgeDelegate(BadgeMode::Status, m_casesTree));
+    m_casesTree->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_casesTree));
+    m_casesTree->setItemDelegateForColumn(9, new TagPillDelegate(m_casesTree));
     connTree->setHierarchySettingsKey(QStringLiteral("tests/hierarchy_column"));
     connTree->applySavedHierarchyColumn();
     m_casesTree->setSortingEnabled(true);
@@ -437,7 +446,8 @@ void TestsView::setupRunTab(QWidget* tab) {
     m_execTree->setIndentation(16);
     m_execTree->setMinimumWidth(160);
     m_execTree->setTextElideMode(Qt::ElideRight);
-    m_execTree->setHeaderLabels({tr("ID"), tr("Title"), tr("Result")});
+    m_execTree->setHeaderLabels({tr("ID"), tr("Title"), tr("Result"), tr("Type")});
+    m_execTree->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::Status, m_execTree));
     execConn->setHierarchySettingsKey(QStringLiteral("tests/hierarchy_column"));
     execConn->applySavedHierarchyColumn();
     m_execTree->setSortingEnabled(true);
@@ -640,10 +650,10 @@ void TestsView::setupPlansTab(QWidget* tab) {
     auto* lay = new QVBoxLayout(tab);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    m_plansTable = new QTableWidget(0, 7, tab);
+    m_plansTable = new QTableWidget(0, 8, tab);
     m_plansTable->setHorizontalHeaderLabels({
         tr("ID"), tr("Title"), tr("Milestone"), tr("Builds"),
-        tr("Cases"), tr("Pass Rate"), tr("Project")
+        tr("Cases"), tr("Pass Rate"), tr("Project"), tr("Type")
     });
     styleCompactTable(m_plansTable);
     m_plansTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -700,11 +710,12 @@ void TestsView::setupHistoryTab(QWidget* tab) {
     auto* lay = new QVBoxLayout(tab);
     lay->setContentsMargins(0, 0, 0, 0);
 
-    m_historyTable = new QTableWidget(0, 9, tab);
+    m_historyTable = new QTableWidget(0, 10, tab);
     m_historyTable->setHorizontalHeaderLabels({
         tr("Execution ID"), tr("Test Case"), tr("Test Plan"), tr("Build"),
-        tr("Unit / Serial"), tr("Tester"), tr("Result"), tr("Date"), tr("Project")
+        tr("Unit / Serial"), tr("Tester"), tr("Result"), tr("Date"), tr("Project"), tr("Type")
     });
+    m_historyTable->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_historyTable));
     styleCompactTable(m_historyTable);
     m_historyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_historyTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -824,6 +835,20 @@ void TestsView::refresh() {
 
     rebuildPlanFilterCombo();
     rebuildExecBuildCombo();
+    if (m_filterBar) {
+        QMap<QString, QStringList> suggestions;
+        for (const auto& tc : m_cases) {
+            suggestions[QStringLiteral("id")].append(tc.id);
+            suggestions[QStringLiteral("title")].append(tc.title);
+            suggestions[QStringLiteral("discipline")].append(tc.discipline);
+            suggestions[QStringLiteral("owner")].append(tc.owner);
+            suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(tc.projectPath));
+        }
+        suggestions[QStringLiteral("tags")] =
+            TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
+                                                    m_ws->collectAllManualTags());
+        m_filterBar->setAllFieldSuggestions(suggestions);
+    }
     rebuildAllViews();
 }
 
@@ -880,9 +905,16 @@ QString TestsView::latestResultForCase(const QString& tcId, const QString& planI
     return latestStatus;
 }
 
-bool TestsView::matchesCustomFilter(const TestCase& tc, const QString& resultStatus, const QSet<QString>& suspectIds) const {
+bool TestsView::matchesCustomFilter(const TestCase& tc,
+                                    const QString& resultStatus,
+                                    const QSet<QString>& suspectIds,
+                                    const AutoTagConfig& tagCfg,
+                                    const LinkTagSummary& linkSummary) const {
     if (!m_filterBar || !m_filterBar->hasActiveFilters()) return true;
     const QString projLabel = m_ws ? m_ws->projectDisplayLabel(tc.projectPath) : tc.projectPath;
+    const auto autoTags = AutoTagEngine::evaluateTestCase(
+        tc, tagCfg, linkSummary.linkedIds.contains(tc.id), linkSummary.suspectIds.contains(tc.id));
+    const QString tagsText = AutoTagEngine::toFilterText(AutoTagEngine::mergeTags(tc.tags, autoTags));
     return m_filterBar->matches([&](const QString& key) -> QString {
         if (key == QLatin1String("id"))         return tc.id;
         if (key == QLatin1String("title"))      return tc.title;
@@ -892,7 +924,7 @@ bool TestsView::matchesCustomFilter(const TestCase& tc, const QString& resultSta
         if (key == QLatin1String("discipline")) return tc.discipline;
         if (key == QLatin1String("owner"))      return tc.owner;
         if (key == QLatin1String("project"))    return projLabel;
-        if (key == QLatin1String("tags"))       return tc.tags.join(QStringLiteral(", "));
+        if (key == QLatin1String("tags"))       return tagsText;
         if (key == QLatin1String("hasSuspect")) return suspectIds.contains(tc.id) ? QStringLiteral("true") : QStringLiteral("false");
         return {};
     });
@@ -919,6 +951,13 @@ void TestsView::rebuildCasesTree() {
     const bool flatList = AppSettings::testsFlatList();
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
     const bool isFiltered = !planId.isEmpty() || !q.isEmpty() || useCustomFilter;
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+    auto badgesForCase = [&](const TestCase& tc) -> QList<TagBadge> {
+        const auto autoTags = AutoTagEngine::evaluateTestCase(
+            tc, tagCfg, linkSummary.linkedIds.contains(tc.id), linkSummary.suspectIds.contains(tc.id));
+        return AutoTagEngine::mergeTags(tc.tags, autoTags);
+    };
     m_casesTree->setRootIsDecorated(!flatList);
 
     QSet<QString> suspectIds;
@@ -962,6 +1001,8 @@ void TestsView::rebuildCasesTree() {
                 case 5: return statusSteps;
                 case 6: return lastRes;
                 case 7: return plansStr;
+                case 8: return tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType;
+                case 9: return AutoTagEngine::toPlainText(badgesForCase(tc));
                 default: return {};
                 }
             };
@@ -979,7 +1020,7 @@ void TestsView::rebuildCasesTree() {
             }
             if (!match) continue;
         }
-        if (!matchesCustomFilter(tc, lastRes, suspectIds)) continue;
+        if (!matchesCustomFilter(tc, lastRes, suspectIds, tagCfg, linkSummary)) continue;
 
         matchedCases.append(tc);
         if (!flatList && !tc.suiteId.isEmpty()) {
@@ -1009,6 +1050,8 @@ void TestsView::rebuildCasesTree() {
             item->setText(5, tr("Suite"));
             item->setText(6, QStringLiteral("—"));
             item->setText(7, QStringLiteral("—"));
+            item->setText(8, tr("Test Suite"));
+            item->setIcon(8, IconProvider::testSuite());
             item->setData(0, kRoleNodeId, s.id);
             item->setData(0, kRoleIsSuite, true);
             if (boldSuites) {
@@ -1047,13 +1090,10 @@ void TestsView::rebuildCasesTree() {
         item->setText(6, lastRes);
         item->setIcon(6, IconProvider::testResult(lastRes));
         item->setText(7, plansStr.isEmpty() ? QStringLiteral("—") : plansStr);
+        item->setText(8, tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType);
+        item->setIcon(8, IconProvider::testCase());
+        TagPillDelegate::setBadges(item, 9, badgesForCase(tc));
 
-        if (AppSettings::testsColorizeResults()) {
-            if (const QColor bg = statusBgColor(lastRes); bg.isValid()) {
-                item->setBackground(6, bg);
-                item->setForeground(6, Qt::black);
-            }
-        }
         const QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, tc.id);
         item->setToolTip(0, tip);
         item->setToolTip(1, tip);
@@ -1117,16 +1157,87 @@ void TestsView::promptRenameSuite(const QString& suiteId) {
 
 void TestsView::promptNewTestCase(const QString& suiteIdOverride) {
     if (!m_ws || !m_ws->isOpen()) return;
-    bool ok = false;
-    const QString title = QInputDialog::getText(
-        this, tr("New Test Case"), tr("Test Case title:"), QLineEdit::Normal, {}, &ok);
-    if (!ok || title.trimmed().isEmpty()) return;
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("New Test Case"));
+    dlg.resize(520, 320);
+    auto* form = new QFormLayout(&dlg);
+
+    auto* suiteCombo = new QComboBox(&dlg);
+    suiteCombo->addItem(tr("(Root / No Suite)"), QString());
+    for (const auto& s : m_ws->collectTestSuites(QString(), true)) {
+        suiteCombo->addItem(QStringLiteral("%1 — %2").arg(s.id, s.title), s.id);
+    }
+    const QString defSuite = suiteIdOverride.isEmpty() ? m_selectedSuiteId : suiteIdOverride;
+    const int sIdx = suiteCombo->findData(defSuite);
+    if (sIdx >= 0) suiteCombo->setCurrentIndex(sIdx);
+
+    auto* titleEdit = new QLineEdit(&dlg);
+    titleEdit->setPlaceholderText(tr("e.g., Verify Contactor Opening Time Under Overtemperature"));
+
+    auto* levelCombo = new QComboBox(&dlg);
+    levelCombo->addItems(testLevels());
+    levelCombo->setCurrentText(QStringLiteral("System"));
+
+    auto* execCombo = new QComboBox(&dlg);
+    for (const QString& code : testExecutionTypes()) {
+        execCombo->addItem(testExecutionTypeDisplayName(code), code);
+    }
+
+    auto* hintLbl = new QLabel(&dlg);
+    hintLbl->setWordWrap(true);
+    hintLbl->setForegroundRole(QPalette::PlaceholderText);
+
+    auto* execDetailEdit = new QLineEdit(&dlg);
+    QString activeDetailKey;
+
+    form->addRow(tr("Test Suite:"), suiteCombo);
+    form->addRow(tr("Title *:"), titleEdit);
+    form->addRow(tr("Verification Level *:"), levelCombo);
+    form->addRow(tr("Execution Method *:"), execCombo);
+    form->addRow(QString(), hintLbl);
+    form->addRow(tr("Execution Detail:"), execDetailEdit);
+
+    auto adaptExec = [&]() {
+        const QString et = execCombo->currentData().toString();
+        hintLbl->setText(testCaseExecutionGuidance(et));
+        const auto defs = testCaseExecutionFields(et);
+        if (!defs.isEmpty()) {
+            activeDetailKey = defs.first().key;
+            if (auto* l = qobject_cast<QLabel*>(form->labelForField(execDetailEdit))) {
+                l->setText(defs.first().label);
+            }
+            execDetailEdit->setPlaceholderText(defs.first().placeholder);
+            form->setRowVisible(execDetailEdit, true);
+        } else {
+            activeDetailKey.clear();
+            form->setRowVisible(execDetailEdit, false);
+        }
+    };
+    connect(execCombo, &QComboBox::currentIndexChanged, &dlg, adaptExec);
+    adaptExec();
+
+    auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(btns);
+    connect(btns, &QDialogButtonBox::accepted, &dlg, [&]() {
+        if (titleEdit->text().trimmed().isEmpty()) {
+            QMessageBox::warning(&dlg, tr("Required Field"), tr("Test Case title is required."));
+            return;
+        }
+        dlg.accept();
+    });
+    connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return;
 
     TestCase tc;
     const QString prefix = projectPrefixFor(m_ws, m_projectPath);
     tc.id = m_ws->repo().nextArtifactId(m_projectPath, prefix, QStringLiteral("TC"), QStringLiteral("tests/cases"));
-    tc.suiteId = suiteIdOverride.isEmpty() ? m_selectedSuiteId : suiteIdOverride;
-    tc.title = title.trimmed();
+    tc.suiteId = suiteCombo->currentData().toString();
+    tc.title = titleEdit->text().trimmed();
+    tc.testLevel = levelCombo->currentText();
+    tc.executionType = execCombo->currentData().toString();
+    if (!activeDetailKey.isEmpty() && !execDetailEdit->text().trimmed().isEmpty()) {
+        tc.typeFields.insert(activeDetailKey, execDetailEdit->text().trimmed());
+    }
     tc.steps.append({1, tr("Apply test stimulus"), {}, tr("System responds within specification")});
     m_ws->saveTestCase(m_projectPath, tc);
 
@@ -1235,6 +1346,8 @@ void TestsView::rebuildExecutionTree() {
             item->setIcon(0, IconProvider::testSuite());
             item->setText(1, s.title);
             item->setText(2, QStringLiteral("—"));
+            item->setText(3, tr("Test Suite"));
+            item->setIcon(3, IconProvider::testSuite());
             item->setData(0, kRoleNodeId, s.id);
             item->setData(0, kRoleIsSuite, true);
             if (boldSuites) {
@@ -1254,6 +1367,8 @@ void TestsView::rebuildExecutionTree() {
         ? m_filterFieldCombo->currentData().toInt()
         : -1;
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws ? m_ws->collectLinkTagSummary() : LinkTagSummary{};
 
     QSet<QString> suspectIds;
     if (useCustomFilter && m_ws && m_ws->isOpen()) {
@@ -1276,6 +1391,7 @@ void TestsView::rebuildExecutionTree() {
                 case 0: return tc.id;
                 case 1: return tc.title;
                 case 2: return status;
+                case 3: return tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType;
                 default: return {};
                 }
             };
@@ -1293,7 +1409,7 @@ void TestsView::rebuildExecutionTree() {
             }
             if (!match) continue;
         }
-        if (!matchesCustomFilter(tc, status, suspectIds)) continue;
+        if (!matchesCustomFilter(tc, status, suspectIds, tagCfg, linkSummary)) continue;
 
         ++total;
         if (status == QLatin1String("Pass")) ++passed;
@@ -1306,14 +1422,10 @@ void TestsView::rebuildExecutionTree() {
         item->setText(1, tc.title);
         item->setText(2, status);
         item->setIcon(2, IconProvider::testResult(status));
+        item->setText(3, tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType);
+        item->setIcon(3, IconProvider::testCase());
         item->setData(0, kRoleNodeId, tc.id);
         item->setData(0, kRoleIsSuite, false);
-        if (AppSettings::testsColorizeResults()) {
-            if (const QColor bg = statusBgColor(status); bg.isValid()) {
-                item->setBackground(2, bg);
-                item->setForeground(2, Qt::black);
-            }
-        }
         const QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, tc.id);
         item->setToolTip(0, tip);
         item->setToolTip(1, tip);
@@ -1358,10 +1470,12 @@ void TestsView::rebuildExecutionTree() {
         auto doFit = [&]() {
             m_execTree->resizeColumnToContents(0);
             m_execTree->resizeColumnToContents(2);
+            m_execTree->resizeColumnToContents(3);
             m_execTree->setColumnWidth(0, qBound(70, m_execTree->columnWidth(0), 115));
             m_execTree->setColumnWidth(2, qBound(68, m_execTree->columnWidth(2), 110));
+            m_execTree->setColumnWidth(3, qBound(70, m_execTree->columnWidth(3), 110));
             const int vpW = m_execTree->viewport() ? m_execTree->viewport()->width() : 0;
-            m_execTree->setColumnWidth(1, std::max(180, vpW - m_execTree->columnWidth(0) - m_execTree->columnWidth(2) - 8));
+            m_execTree->setColumnWidth(1, std::max(180, vpW - m_execTree->columnWidth(0) - m_execTree->columnWidth(2) - m_execTree->columnWidth(3) - 8));
         };
         if (m_execCols) m_execCols->runWithoutSaving(doFit);
         else doFit();
@@ -1606,6 +1720,7 @@ void TestsView::rebuildPlansTable() {
                 case 4: return QString::number(total);
                 case 5: return progressText;
                 case 6: return projLabel;
+                case 7: return tr("Test Plan");
                 default: return {};
                 }
             };
@@ -1643,6 +1758,7 @@ void TestsView::rebuildPlansTable() {
         }
         m_plansTable->setItem(row, 5, progIt);
         m_plansTable->setItem(row, 6, new QTableWidgetItem(projLabel));
+        m_plansTable->setItem(row, 7, new QTableWidgetItem(IconProvider::testPlan(), tr("Test Plan")));
     }
 
     m_plansTable->setSortingEnabled(true);
@@ -1948,6 +2064,8 @@ void TestsView::rebuildHistoryTable() {
         ? m_filterFieldCombo->currentData().toInt()
         : -1;
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws ? m_ws->collectLinkTagSummary() : LinkTagSummary{};
 
     QSet<QString> suspectIds;
     if (useCustomFilter && m_ws && m_ws->isOpen()) {
@@ -1985,6 +2103,7 @@ void TestsView::rebuildHistoryTable() {
                 case 6: return ex.overallStatus;
                 case 7: return dateStr;
                 case 8: return projLabel;
+                case 9: return tr("Test Execution");
                 default: return {};
                 }
             };
@@ -2007,7 +2126,7 @@ void TestsView::rebuildHistoryTable() {
             if (proxy.id.isEmpty()) proxy.id = ex.testCaseId;
             if (proxy.owner.isEmpty()) proxy.owner = ex.executedBy;
             if (proxy.projectPath.isEmpty()) proxy.projectPath = ex.projectPath;
-            if (!matchesCustomFilter(proxy, ex.overallStatus, suspectIds)) continue;
+            if (!matchesCustomFilter(proxy, ex.overallStatus, suspectIds, tagCfg, linkSummary)) continue;
         }
 
         const int row = m_historyTable->rowCount();
@@ -2020,16 +2139,11 @@ void TestsView::rebuildHistoryTable() {
         m_historyTable->setItem(row, 3, new QTableWidgetItem(ex.buildId));
         m_historyTable->setItem(row, 4, new QTableWidgetItem(ex.uutId));
         m_historyTable->setItem(row, 5, new QTableWidgetItem(ex.executedBy));
-        auto* resIt = new QTableWidgetItem(IconProvider::testResult(ex.overallStatus), ex.overallStatus);
-        if (AppSettings::testsColorizeResults()) {
-            if (const QColor bg = statusBgColor(ex.overallStatus); bg.isValid()) {
-                resIt->setBackground(bg);
-                resIt->setForeground(Qt::black);
-            }
-        }
+        auto* resIt = new QTableWidgetItem(ex.overallStatus);
         m_historyTable->setItem(row, 6, resIt);
         m_historyTable->setItem(row, 7, new QTableWidgetItem(dateStr));
         m_historyTable->setItem(row, 8, new QTableWidgetItem(projLabel));
+        m_historyTable->setItem(row, 9, new QTableWidgetItem(IconProvider::testRun(), tr("Test Execution")));
     }
 
     m_historyTable->setSortingEnabled(true);
@@ -2077,6 +2191,7 @@ void TestsView::openExecutionDetailsDialog(const QString& executionId) {
 
     auto* stTable = new QTableWidget(ex.stepResults.size(), 5, &dlg);
     stTable->setHorizontalHeaderLabels({tr("#"), tr("Action"), tr("Actual Result"), tr("Measured"), tr("Verdict")});
+    stTable->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Status, stTable));
     styleCompactTable(stTable);
     stTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     configureInteractiveHeader(stTable->horizontalHeader(), 32);
@@ -2093,14 +2208,7 @@ void TestsView::openExecutionDetailsDialog(const QString& executionId) {
         stTable->setItem(i, 1, new QTableWidgetItem(actionText));
         stTable->setItem(i, 2, new QTableWidgetItem(sr.actualResult));
         stTable->setItem(i, 3, new QTableWidgetItem(sr.measuredValue));
-        auto* vIt = new QTableWidgetItem(IconProvider::testResult(sr.status), sr.status);
-        if (AppSettings::testsColorizeResults()) {
-            if (const QColor bg = statusBgColor(sr.status); bg.isValid()) {
-                vIt->setBackground(bg);
-                vIt->setForeground(Qt::black);
-            }
-        }
-        stTable->setItem(i, 4, vIt);
+        stTable->setItem(i, 4, new QTableWidgetItem(sr.status));
     }
     lay->addWidget(stTable, 1);
 

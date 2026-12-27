@@ -204,12 +204,26 @@ void SqliteIndex::indexProjectRecursive(const RepositoryManager& repo, const Pro
         }
     };
 
+    auto joinTypeFields = [](const QMap<QString, QString>& m) {
+        QStringList vals;
+        for (auto it = m.cbegin(); it != m.cend(); ++it) {
+            if (!it.value().isEmpty()) vals.append(it.value());
+        }
+        return vals.join(QLatin1Char(' '));
+    };
+
     // WorkItems
     for (const auto& w : repo.loadWorkItems(projPath)) {
+        const QString extraSearch = QStringList{
+            w.id, w.summary, w.description, w.subsystem,
+            w.businessCase, w.benefitHypothesis, w.deliverable,
+            w.proposedSolution, w.affectedItems, w.ccbDecision, w.workaround,
+            w.tags.join(QLatin1Char(' '))
+        }.join(QLatin1Char(' '));
         insertArtifact(w.id, ArtifactType::WorkItem, w.workItemType, w.summary, w.status, w.version,
                        w.discipline, w.subsystem, w.severity, w.milestoneId, w.sprint,
                        YamlSerializer::semanticHash(w), QStringLiteral("tasks/%1.yaml").arg(w.id),
-                       w.id + QLatin1Char(' ') + w.summary + QLatin1Char(' ') + w.description + QLatin1Char(' ') + w.subsystem);
+                       extraSearch);
         insertLinks(w.id, w.links);
     }
 
@@ -224,7 +238,9 @@ void SqliteIndex::indexProjectRecursive(const RepositoryManager& repo, const Pro
         insertArtifact(r.id, ArtifactType::Requirement, r.reqType, r.title, r.status, r.version,
                        r.discipline, r.subsystem, r.safetyLevel, {}, r.priority,
                        YamlSerializer::semanticHash(r), QStringLiteral("requirements/items/%1.yaml").arg(r.id),
-                       r.id + QLatin1Char(' ') + r.title + QLatin1Char(' ') + r.statement + QLatin1Char(' ') + r.sourceReference);
+                       r.id + QLatin1Char(' ') + r.title + QLatin1Char(' ') + r.statement + QLatin1Char(' ') + r.sourceReference
+                           + QLatin1Char(' ') + joinTypeFields(r.typeFields)
+                           + QLatin1Char(' ') + r.tags.join(QLatin1Char(' ')));
         insertLinks(r.id, r.links);
     }
 
@@ -239,7 +255,9 @@ void SqliteIndex::indexProjectRecursive(const RepositoryManager& repo, const Pro
         insertArtifact(tc.id, ArtifactType::TestCase, tc.testLevel, tc.title, tc.status, tc.version,
                        tc.discipline, tc.subsystem, tc.importance, {}, tc.executionType,
                        YamlSerializer::semanticHash(tc), QStringLiteral("tests/cases/%1.yaml").arg(tc.id),
-                       tc.id + QLatin1Char(' ') + tc.title + QLatin1Char(' ') + tc.preconditions);
+                       tc.id + QLatin1Char(' ') + tc.title + QLatin1Char(' ') + tc.preconditions
+                           + QLatin1Char(' ') + joinTypeFields(tc.typeFields)
+                           + QLatin1Char(' ') + tc.tags.join(QLatin1Char(' ')));
         insertLinks(tc.id, tc.links);
     }
     for (const auto& tp : repo.loadTestPlans(projPath)) {
@@ -275,8 +293,23 @@ void SqliteIndex::indexProjectRecursive(const RepositoryManager& repo, const Pro
                        QStringLiteral("%1 — %2").arg(fi.itemComponent, fi.failureMode),
                        fi.actionStatus, fi.version, {}, {}, fi.classification, {}, mitigated,
                        YamlSerializer::semanticHash(fi), QStringLiteral("fmea/items/%1.yaml").arg(fi.id),
-                       fi.id + QLatin1Char(' ') + fi.itemComponent + QLatin1Char(' ') + fi.failureMode + QLatin1Char(' ') + fi.failureCause);
+                       fi.id + QLatin1Char(' ') + fi.itemComponent + QLatin1Char(' ') + fi.failureMode + QLatin1Char(' ') + fi.failureCause
+                           + QLatin1Char(' ') + joinTypeFields(fi.typeFields)
+                           + QLatin1Char(' ') + fi.tags.join(QLatin1Char(' ')));
         insertLinks(fi.id, fi.links);
+    }
+
+    // Milestones
+    for (const auto& ms : repo.loadMilestones(projPath)) {
+        const QString msSearch = QStringList{
+            ms.id, ms.title, ms.gateCode, ms.owner, ms.description,
+            ms.tags.join(QLatin1Char(' '))
+        }.join(QLatin1Char(' '));
+        insertArtifact(ms.id, ArtifactType::Milestone, ms.gateCode, ms.title, ms.status,
+                       QStringLiteral("1.0"), {}, {}, {}, ms.id, {},
+                       YamlSerializer::semanticHashString(YamlSerializer::toYaml(ms)),
+                       QStringLiteral("milestones/%1.yaml").arg(ms.id),
+                       msSearch);
     }
 
     // Wiki pages (index [[ARTIFACT-ID]] references as relates_to links)

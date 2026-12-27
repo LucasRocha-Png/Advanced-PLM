@@ -34,6 +34,12 @@ public:
         ByType
     };
 
+    enum class HeaderDirection {
+        None,
+        Upstream,
+        Downstream
+    };
+
     explicit TraceabilityGraphWidget(QWidget* parent = nullptr);
     ~TraceabilityGraphWidget() override;
 
@@ -74,6 +80,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     void changeEvent(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void drawBackground(QPainter* painter, const QRectF& rect) override;
 
 private:
     friend class GraphNodeItem;
@@ -81,9 +88,11 @@ private:
 
     struct ClusterHeaderSpec {
         QString title;
-        QPointF anchorTopLeft;
-        qreal width = 0.0;
+        QRectF contentRect;
         bool isSectionDivider = false;
+        HeaderDirection direction = HeaderDirection::None;
+        int hopCount = 0;
+        QString tooltip;
     };
 
     struct CanonicalEdge {

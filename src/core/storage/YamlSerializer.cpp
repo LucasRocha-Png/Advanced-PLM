@@ -1,6 +1,8 @@
 #include "core/storage/YamlSerializer.h"
+#include "core/model/ArtifactSchema.h"
 
 #include <QCryptographicHash>
+#include <QSet>
 #include <cmath>
 #include <yaml-cpp/yaml.h>
 
@@ -416,6 +418,7 @@ QString YamlSerializer::toYaml(const Milestone& ms) {
     emitStr(out, "status", ms.status);
     emitStr(out, "owner", ms.owner);
     emitStr(out, "description", ms.description);
+    if (!ms.tags.isEmpty()) emitStrList(out, "tags", ms.tags);
     emitStr(out, "created_at", ms.createdAt);
     emitStr(out, "updated_at", ms.updatedAt);
     out << YAML::EndMap;
@@ -435,6 +438,7 @@ std::optional<Milestone> YamlSerializer::milestoneFromYaml(const QString& yaml) 
         ms.status = readStr(n, "status", QStringLiteral("Planned"));
         ms.owner = readStr(n, "owner");
         ms.description = readStr(n, "description");
+        ms.tags = readStrList(n, "tags");
         ms.createdAt = readStr(n, "created_at");
         ms.updatedAt = readStr(n, "updated_at");
         return ms;
@@ -601,6 +605,36 @@ QString YamlSerializer::toYaml(const WorkItem& w) {
     emitStr(out, "environment", w.environment);
     emitStr(out, "root_cause", w.rootCause);
     emitStr(out, "corrective_action", w.correctiveAction);
+
+    // Type-specific structured engineering fields (emitted only when populated)
+    auto emitOptStr = [&](const char* k, const QString& v) {
+        if (!v.isEmpty()) emitStr(out, k, v);
+    };
+    emitOptStr("sponsor", w.sponsor);
+    emitOptStr("business_case", w.businessCase);
+    emitOptStr("scope_boundaries", w.scopeBoundaries);
+    emitOptStr("budget_estimate", w.budgetEstimate);
+    emitOptStr("benefit_hypothesis", w.benefitHypothesis);
+    emitOptStr("target_stakeholders", w.targetStakeholders);
+    emitOptStr("user_role", w.userRole);
+    emitOptStr("user_benefit", w.userBenefit);
+    emitOptStr("activity_type", w.activityType);
+    emitOptStr("deliverable", w.deliverable);
+    emitOptStr("detection_phase", w.detectionPhase);
+    emitOptStr("reproducibility", w.reproducibility);
+    emitOptStr("workaround", w.workaround);
+    emitOptStr("change_class", w.changeClass);
+    emitOptStr("change_urgency", w.changeUrgency);
+    emitOptStr("affected_baseline", w.affectedBaseline);
+    emitOptStr("affected_items", w.affectedItems);
+    emitOptStr("proposed_solution", w.proposedSolution);
+    emitOptStr("technical_impact", w.technicalImpact);
+    emitOptStr("cost_impact", w.costImpact);
+    emitOptStr("schedule_impact", w.scheduleImpact);
+    emitOptStr("ccb_decision", w.ccbDecision);
+    emitOptStr("ccb_decision_date", w.ccbDecisionDate);
+    emitOptStr("ccb_notes", w.ccbNotes);
+
     emitStrList(out, "tags", w.tags);
     emitStrMap(out, "custom_fields", w.customFields);
     emitComments(out, w.comments);
@@ -671,6 +705,32 @@ std::optional<WorkItem> YamlSerializer::workItemFromYaml(const QString& yaml) {
         w.environment = readStr(n, "environment");
         w.rootCause = readStr(n, "root_cause");
         w.correctiveAction = readStr(n, "corrective_action");
+
+        w.sponsor = readStr(n, "sponsor");
+        w.businessCase = readStr(n, "business_case");
+        w.scopeBoundaries = readStr(n, "scope_boundaries");
+        w.budgetEstimate = readStr(n, "budget_estimate");
+        w.benefitHypothesis = readStr(n, "benefit_hypothesis");
+        w.targetStakeholders = readStr(n, "target_stakeholders");
+        w.userRole = readStr(n, "user_role");
+        w.userBenefit = readStr(n, "user_benefit");
+        w.activityType = readStr(n, "activity_type");
+        w.deliverable = readStr(n, "deliverable");
+        w.detectionPhase = readStr(n, "detection_phase");
+        w.reproducibility = readStr(n, "reproducibility");
+        w.workaround = readStr(n, "workaround");
+        w.changeClass = readStr(n, "change_class");
+        w.changeUrgency = readStr(n, "change_urgency");
+        w.affectedBaseline = readStr(n, "affected_baseline");
+        w.affectedItems = readStr(n, "affected_items");
+        w.proposedSolution = readStr(n, "proposed_solution");
+        w.technicalImpact = readStr(n, "technical_impact");
+        w.costImpact = readStr(n, "cost_impact");
+        w.scheduleImpact = readStr(n, "schedule_impact");
+        w.ccbDecision = readStr(n, "ccb_decision");
+        w.ccbDecisionDate = readStr(n, "ccb_decision_date");
+        w.ccbNotes = readStr(n, "ccb_notes");
+
         w.tags = readStrList(n, "tags");
         w.customFields = readStrMap(n, "custom_fields");
         w.comments = readComments(n);
@@ -760,6 +820,7 @@ QString YamlSerializer::toYaml(const Requirement& r) {
     emitStr(out, "created_at", r.createdAt);
     emitStr(out, "updated_at", r.updatedAt);
     emitStrList(out, "tags", r.tags);
+    if (!r.typeFields.isEmpty()) emitStrMap(out, "type_fields", r.typeFields);
     emitComments(out, r.comments);
     emitLinks(out, r.links);
     emitAttachments(out, r.attachments);
@@ -804,6 +865,7 @@ std::optional<Requirement> YamlSerializer::requirementFromYaml(const QString& ya
         r.createdAt = readStr(n, "created_at");
         r.updatedAt = readStr(n, "updated_at");
         r.tags = readStrList(n, "tags");
+        r.typeFields = readStrMap(n, "type_fields");
         r.comments = readComments(n);
         r.links = readLinks(n);
         r.attachments = readAttachments(n);
@@ -886,6 +948,7 @@ QString YamlSerializer::toYaml(const TestCase& tc) {
     emitStr(out, "created_at", tc.createdAt);
     emitStr(out, "updated_at", tc.updatedAt);
     emitStrList(out, "tags", tc.tags);
+    if (!tc.typeFields.isEmpty()) emitStrMap(out, "type_fields", tc.typeFields);
     emitLinks(out, tc.links);
     emitAttachments(out, tc.attachments);
     out << YAML::EndMap;
@@ -927,6 +990,7 @@ std::optional<TestCase> YamlSerializer::testCaseFromYaml(const QString& yaml) {
         tc.createdAt = readStr(n, "created_at");
         tc.updatedAt = readStr(n, "updated_at");
         tc.tags = readStrList(n, "tags");
+        tc.typeFields = readStrMap(n, "type_fields");
         tc.links = readLinks(n);
         tc.attachments = readAttachments(n);
         return tc;
@@ -1169,6 +1233,8 @@ QString YamlSerializer::toYaml(const FmeaItem& f) {
 
     emitStr(out, "created_at", f.createdAt);
     emitStr(out, "updated_at", f.updatedAt);
+    if (!f.tags.isEmpty()) emitStrList(out, "tags", f.tags);
+    if (!f.typeFields.isEmpty()) emitStrMap(out, "type_fields", f.typeFields);
     emitComments(out, f.comments);
     emitLinks(out, f.links);
     emitAttachments(out, f.attachments);
@@ -1214,6 +1280,8 @@ std::optional<FmeaItem> YamlSerializer::fmeaItemFromYaml(const QString& yaml) {
 
         f.createdAt = readStr(n, "created_at");
         f.updatedAt = readStr(n, "updated_at");
+        f.tags = readStrList(n, "tags");
+        f.typeFields = readStrMap(n, "type_fields");
         f.comments = readComments(n);
         f.links = readLinks(n);
         f.attachments = readAttachments(n);
@@ -1506,6 +1574,30 @@ QList<FieldChange> YamlSerializer::diffWorkItem(const WorkItem& before, const Wo
     diffStr(out, QStringLiteral("Environment"), before.environment, after.environment);
     diffStr(out, QStringLiteral("Root Cause"), before.rootCause, after.rootCause);
     diffStr(out, QStringLiteral("Corrective Action"), before.correctiveAction, after.correctiveAction);
+    diffStr(out, QStringLiteral("Sponsor"), before.sponsor, after.sponsor);
+    diffStr(out, QStringLiteral("Business Case"), before.businessCase, after.businessCase);
+    diffStr(out, QStringLiteral("Scope Boundaries"), before.scopeBoundaries, after.scopeBoundaries);
+    diffStr(out, QStringLiteral("Budget Estimate"), before.budgetEstimate, after.budgetEstimate);
+    diffStr(out, QStringLiteral("Benefit Hypothesis"), before.benefitHypothesis, after.benefitHypothesis);
+    diffStr(out, QStringLiteral("Target Stakeholders"), before.targetStakeholders, after.targetStakeholders);
+    diffStr(out, QStringLiteral("User Role (As a)"), before.userRole, after.userRole);
+    diffStr(out, QStringLiteral("User Benefit (So that)"), before.userBenefit, after.userBenefit);
+    diffStr(out, QStringLiteral("Activity Type"), before.activityType, after.activityType);
+    diffStr(out, QStringLiteral("Deliverable"), before.deliverable, after.deliverable);
+    diffStr(out, QStringLiteral("Detection Phase"), before.detectionPhase, after.detectionPhase);
+    diffStr(out, QStringLiteral("Reproducibility"), before.reproducibility, after.reproducibility);
+    diffStr(out, QStringLiteral("Workaround / Containment"), before.workaround, after.workaround);
+    diffStr(out, QStringLiteral("Change Class"), before.changeClass, after.changeClass);
+    diffStr(out, QStringLiteral("Change Urgency"), before.changeUrgency, after.changeUrgency);
+    diffStr(out, QStringLiteral("Affected Baseline"), before.affectedBaseline, after.affectedBaseline);
+    diffStr(out, QStringLiteral("Affected Items"), before.affectedItems, after.affectedItems);
+    diffStr(out, QStringLiteral("Proposed Solution"), before.proposedSolution, after.proposedSolution);
+    diffStr(out, QStringLiteral("Technical & Safety Impact"), before.technicalImpact, after.technicalImpact);
+    diffStr(out, QStringLiteral("Cost Impact"), before.costImpact, after.costImpact);
+    diffStr(out, QStringLiteral("Schedule Impact"), before.scheduleImpact, after.scheduleImpact);
+    diffStr(out, QStringLiteral("CCB Disposition"), before.ccbDecision, after.ccbDecision);
+    diffStr(out, QStringLiteral("CCB Decision Date"), before.ccbDecisionDate, after.ccbDecisionDate);
+    diffStr(out, QStringLiteral("CCB Notes"), before.ccbNotes, after.ccbNotes);
     diffStrList(out, QStringLiteral("Tags"), before.tags, after.tags);
     if (before.customFields != after.customFields) {
         out.append(FieldChange{QStringLiteral("Custom Fields"),
@@ -1547,6 +1639,17 @@ QList<FieldChange> YamlSerializer::diffRequirement(const Requirement& before, co
     diffStr(out, QStringLiteral("Approver"), before.approver, after.approver);
     diffStr(out, QStringLiteral("Approved At"), before.approvedAt, after.approvedAt);
     diffStrList(out, QStringLiteral("Tags"), before.tags, after.tags);
+    {
+        QSet<QString> keys;
+        for (auto it = before.typeFields.cbegin(); it != before.typeFields.cend(); ++it) keys.insert(it.key());
+        for (auto it = after.typeFields.cbegin(); it != after.typeFields.cend(); ++it) keys.insert(it.key());
+        QStringList sorted = keys.values();
+        sorted.sort();
+        for (const QString& k : sorted) {
+            diffStr(out, requirementTypeFieldLabel(after.reqType, k),
+                    before.typeFields.value(k), after.typeFields.value(k));
+        }
+    }
     diffStr(out, QStringLiteral("Comments"), formatComments(before.comments), formatComments(after.comments));
     return out;
 }
@@ -1570,6 +1673,17 @@ QList<FieldChange> YamlSerializer::diffTestCase(const TestCase& before, const Te
     diffStr(out, QStringLiteral("Steps"), formatTestSteps(before.steps), formatTestSteps(after.steps));
     diffStr(out, QStringLiteral("Owner"), before.owner, after.owner);
     diffStrList(out, QStringLiteral("Tags"), before.tags, after.tags);
+    {
+        QSet<QString> keys;
+        for (auto it = before.typeFields.cbegin(); it != before.typeFields.cend(); ++it) keys.insert(it.key());
+        for (auto it = after.typeFields.cbegin(); it != after.typeFields.cend(); ++it) keys.insert(it.key());
+        QStringList sorted = keys.values();
+        sorted.sort();
+        for (const QString& k : sorted) {
+            diffStr(out, testCaseTypeFieldLabel(after.executionType, k),
+                    before.typeFields.value(k), after.typeFields.value(k));
+        }
+    }
     return out;
 }
 
@@ -1603,6 +1717,18 @@ QList<FieldChange> YamlSerializer::diffFmeaItem(const FmeaItem& before, const Fm
     diffInt(out, QStringLiteral("Post Occurrence"), before.postOccurrence, after.postOccurrence);
     diffInt(out, QStringLiteral("Post Detection"), before.postDetection, after.postDetection);
     diffInt(out, QStringLiteral("Post RPN"), before.postRpn(), after.postRpn());
+    diffStrList(out, QStringLiteral("Tags"), before.tags, after.tags);
+    {
+        QSet<QString> keys;
+        for (auto it = before.typeFields.cbegin(); it != before.typeFields.cend(); ++it) keys.insert(it.key());
+        for (auto it = after.typeFields.cbegin(); it != after.typeFields.cend(); ++it) keys.insert(it.key());
+        QStringList sorted = keys.values();
+        sorted.sort();
+        for (const QString& k : sorted) {
+            diffStr(out, fmeaTypeFieldLabel(k),
+                    before.typeFields.value(k), after.typeFields.value(k));
+        }
+    }
     diffStr(out, QStringLiteral("Comments"), formatComments(before.comments), formatComments(after.comments));
     return out;
 }

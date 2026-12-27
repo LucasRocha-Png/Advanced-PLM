@@ -48,10 +48,107 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <functional>
 
 namespace plm {
+
+namespace {
+QString escapeTabMnemonics(QString text) {
+    text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    return text;
+}
+
+// Native-theme adaptive tab bar: shows full artifact titles when space permits,
+// smoothly elides tabs proportionally when the bar fills up, and falls back to
+// native scroll arrows once tabs reach a readable minimum width.
+class AdaptiveTabBar : public QTabBar {
+public:
+    using QTabBar::QTabBar;
+
+protected:
+    QSize tabSizeHint(int index) const override {
+        QSize sz = QTabBar::tabSizeHint(index);
+        const int n = count();
+        if (index <= 0 || n <= 1) return sz;
+
+        const QWidget* pw = parentWidget();
+        const int totalW = pw ? pw->width() : width();
+        if (totalW <= 0) return sz;
+
+        const int tab0W = QTabBar::tabSizeHint(0).width();
+        const int availEditorW = std::max(160, totalW - tab0W - 64);
+        const int editorCount = n - 1;
+
+        int sumNaturalW = 0;
+        for (int i = 1; i < n; ++i) {
+            sumNaturalW += QTabBar::tabSizeHint(i).width() + 6;
+        }
+
+        const int desiredW = sz.width() + 6;
+        if (sumNaturalW <= availEditorW) {
+            const int singleCap = std::max(260, (availEditorW * 7) / 10);
+            sz.setWidth(std::min(desiredW, singleCap));
+        } else {
+            const int perTabMax = std::max(140, availEditorW / editorCount);
+            sz.setWidth(std::min(desiredW, perTabMax));
+        }
+        return sz;
+    }
+
+    QSize minimumTabSizeHint(int index) const override {
+        QSize sz = QTabBar::minimumTabSizeHint(index);
+        if (index > 0) {
+            const QSize natural = QTabBar::tabSizeHint(index);
+            sz.setWidth(std::min(natural.width() + 6, 140));
+        }
+        return sz;
+    }
+};
+
+class AdaptiveWorkspaceTabWidget : public QTabWidget {
+public:
+    explicit AdaptiveWorkspaceTabWidget(QWidget* parent = nullptr)
+        : QTabWidget(parent) {
+        auto* bar = new AdaptiveTabBar(this);
+        bar->setExpanding(false);
+        bar->setElideMode(Qt::ElideRight);
+        bar->setUsesScrollButtons(true);
+        setTabBar(bar);
+    }
+
+    void setTabListButton(QToolButton* btn) {
+        m_tabListBtn = btn;
+        setCornerWidget(btn, Qt::TopRightCorner);
+        syncCornerVisibility();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QTabWidget::resizeEvent(event);
+        if (auto* bar = tabBar()) bar->updateGeometry();
+    }
+    void tabInserted(int index) override {
+        QTabWidget::tabInserted(index);
+        syncCornerVisibility();
+        if (auto* bar = tabBar()) bar->updateGeometry();
+    }
+    void tabRemoved(int index) override {
+        QTabWidget::tabRemoved(index);
+        syncCornerVisibility();
+        if (auto* bar = tabBar()) bar->updateGeometry();
+    }
+
+private:
+    void syncCornerVisibility() {
+        if (m_tabListBtn) m_tabListBtn->setVisible(count() > 1);
+    }
+
+    QToolButton* m_tabListBtn = nullptr;
+};
+} // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
@@ -60,10 +157,54 @@ MainWindow::MainWindow(QWidget* parent)
     resize(1420, 880);
 
     // Central Document Tab Workbench (Tab 0 = Pinned Module Browser; Tabs 1..N = Dedicated Artifact Editors)
-    m_workspaceTabs = new QTabWidget(this);
+    auto* adaptiveTabs = new AdaptiveWorkspaceTabWidget(this);
+    m_workspaceTabs = adaptiveTabs;
     m_workspaceTabs->setTabsClosable(true);
     m_workspaceTabs->setMovable(false);
     m_workspaceTabs->setDocumentMode(true);
+    m_workspaceTabs->setElideMode(Qt::ElideRight);
+    m_workspaceTabs->setUsesScrollButtons(true);
+
+    // Native top-right open-tabs switcher menu (visible when 2+ tabs are open)
+    auto* tabListBtn = new QToolButton(m_workspaceTabs);
+    tabListBtn->setAutoRaise(true);
+    tabListBtn->setArrowType(Qt::DownArrow);
+    tabListBtn->setPopupMode(QToolButton::InstantPopup);
+    tabListBtn->setToolTip(tr("List open tabs"));
+    auto* tabListMenu = new QMenu(tabListBtn);
+    tabListBtn->setMenu(tabListMenu);
+    connect(tabListMenu, &QMenu::aboutToShow, this, [this, tabListMenu]() {
+        tabListMenu->clear();
+        const int cur = m_workspaceTabs->currentIndex();
+        for (int i = 0; i < m_workspaceTabs->count(); ++i) {
+            const QString tip = m_workspaceTabs->tabToolTip(i);
+            const QString label = escapeTabMnemonics(tip.isEmpty() ? m_workspaceTabs->tabText(i) : tip);
+            auto* act = tabListMenu->addAction(m_workspaceTabs->tabIcon(i), label);
+            act->setCheckable(true);
+            act->setChecked(i == cur);
+            connect(act, &QAction::triggered, this, [this, i]() {
+                if (i >= 0 && i < m_workspaceTabs->count()) {
+                    m_workspaceTabs->setCurrentIndex(i);
+                }
+            });
+        }
+        if (m_workspaceTabs->count() > 1) {
+            tabListMenu->addSeparator();
+            auto* actCloseAll = tabListMenu->addAction(tr("Close All Editor Tabs"));
+            connect(actCloseAll, &QAction::triggered, this, [this]() {
+                while (m_workspaceTabs->count() > 1) {
+                    const int idx = m_workspaceTabs->count() - 1;
+                    auto* w = qobject_cast<ArtifactEditorWidget*>(m_workspaceTabs->widget(idx));
+                    m_workspaceTabs->removeTab(idx);
+                    if (w) {
+                        m_openEditors.remove(w->artifactId());
+                        w->deleteLater();
+                    }
+                }
+            });
+        }
+    });
+    adaptiveTabs->setTabListButton(tabListBtn);
 
     m_centerStack = new QStackedWidget(m_workspaceTabs);
 
@@ -233,6 +374,9 @@ MainWindow::MainWindow(QWidget* parent)
         m_explorerDock->refresh();
         updateStatusBar();
     });
+    connect(m_lifecycleView, &LifecycleView::artifactSelected, m_inspectorDock, &ArtifactInspectorDock::setCurrentArtifact);
+    connect(m_lifecycleView, &LifecycleView::requestOpenArtifactEditor, this, [this](const QString& id) { openArtifactEditorTab(id); });
+    connect(m_lifecycleView, &LifecycleView::navigateToArtifact, this, &MainWindow::navigateToArtifact);
 
     connect(m_ws, &WorkspaceService::workspaceChanged, this, [this]() {
         m_explorerDock->refresh();
@@ -1055,10 +1199,12 @@ void MainWindow::switchModule(const QString& projectRelPath, ModuleKind kind) {
         break;
     }
 
-    const QString tab0Title = m_ws->isOpen()
+    const QString tab0Title = m_ws->isOpen() ? moduleTitle(kind) : tr("Welcome");
+    const QString tab0Tip = m_ws->isOpen()
         ? QStringLiteral("%1 — %2").arg(moduleTitle(kind), m_ws->projectDisplayLabel(projectRelPath))
         : tr("Welcome");
-    m_workspaceTabs->setTabText(0, tab0Title);
+    m_workspaceTabs->setTabText(0, escapeTabMnemonics(tab0Title));
+    m_workspaceTabs->setTabToolTip(0, tab0Tip);
     m_workspaceTabs->setCurrentIndex(0);
     updateStatusBar();
 }
@@ -1087,12 +1233,18 @@ void MainWindow::openArtifactEditorTab(const QString& artifactId, bool startInEd
     auto* editor = new ArtifactEditorWidget(m_ws, artifactId, true, m_workspaceTabs);
     if (startInEditMode) editor->setEditMode(true);
     m_openEditors.insert(artifactId, editor);
-    const int idx = m_workspaceTabs->addTab(editor, editor->tabTitle());
+    const QIcon icon = AppSettings::editorTabShowIcon() ? editor->tabIcon() : QIcon();
+    const int idx = m_workspaceTabs->addTab(editor, icon, escapeTabMnemonics(editor->tabTitle()));
+    m_workspaceTabs->setTabToolTip(idx, editor->tabToolTip());
     m_workspaceTabs->setCurrentIndex(idx);
 
     connect(editor, &ArtifactEditorWidget::artifactSaved, this, [this, editor](const QString&) {
         const int i = m_workspaceTabs->indexOf(editor);
-        if (i >= 0) m_workspaceTabs->setTabText(i, editor->tabTitle());
+        if (i >= 0) {
+            m_workspaceTabs->setTabText(i, escapeTabMnemonics(editor->tabTitle()));
+            m_workspaceTabs->setTabIcon(i, AppSettings::editorTabShowIcon() ? editor->tabIcon() : QIcon());
+            m_workspaceTabs->setTabToolTip(i, editor->tabToolTip());
+        }
     });
     connect(editor, &ArtifactEditorWidget::artifactDeleted, this, [this](const QString& id) {
         closeEditorTabByArtifactId(id);
@@ -1374,6 +1526,8 @@ void MainWindow::applyAllSettings() {
     for (auto* t : findChildren<QTreeWidget*>()) {
         if (auto* conn = dynamic_cast<ConnectedTreeWidget*>(t)) {
             conn->applySavedHierarchyColumn();
+        } else if (t->columnCount() > 1) {
+            ensureGridlineOverlay(t);
         }
     }
     for (auto* tw : findChildren<QTableWidget*>()) {
@@ -1410,6 +1564,12 @@ void MainWindow::applyAllSettings() {
         if (ed) {
             ed->applySettings();
             ed->reload();
+            const int i = m_workspaceTabs ? m_workspaceTabs->indexOf(ed) : -1;
+            if (i >= 0) {
+                m_workspaceTabs->setTabText(i, escapeTabMnemonics(ed->tabTitle()));
+                m_workspaceTabs->setTabIcon(i, AppSettings::editorTabShowIcon() ? ed->tabIcon() : QIcon());
+                m_workspaceTabs->setTabToolTip(i, ed->tabToolTip());
+            }
         }
     }
 }

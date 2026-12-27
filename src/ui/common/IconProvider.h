@@ -3,11 +3,13 @@
 #include "core/model/CommonTypes.h"
 #include "ui/common/AppSettings.h"
 
+#include <QApplication>
 #include <QIcon>
 #include <QPainter>
 #include <QPixmap>
 #include <QPolygonF>
 #include <QString>
+#include <QStyle>
 #include <initializer_list>
 
 namespace plm {
@@ -116,6 +118,24 @@ public:
     // Common UI actions
     static QIcon link()         { return themed({"insert-link", "emblem-symbolic-link", "mail-forward"}, "link"); }
     static QIcon suspectLink()  { return themed({"dialog-warning", "emblem-important"}, "link_error"); }
+    static QIcon upstream() {
+        if (AppSettings::iconThemeMode() != QLatin1String("bundled")) {
+            for (const char* name : {"go-previous", "arrow-left", "back"}) {
+                const QString n = QLatin1String(name);
+                if (QIcon::hasThemeIcon(n)) return QIcon::fromTheme(n);
+            }
+        }
+        return QApplication::style() ? QApplication::style()->standardIcon(QStyle::SP_ArrowBack) : QIcon();
+    }
+    static QIcon downstream() {
+        if (AppSettings::iconThemeMode() != QLatin1String("bundled")) {
+            for (const char* name : {"go-next", "arrow-right", "forward"}) {
+                const QString n = QLatin1String(name);
+                if (QIcon::hasThemeIcon(n)) return QIcon::fromTheme(n);
+            }
+        }
+        return QApplication::style() ? QApplication::style()->standardIcon(QStyle::SP_ArrowForward) : QIcon();
+    }
     static QIcon attachment()   { return themed({"mail-attachment", "attach"}, "attach"); }
     static QIcon search()       { return themed({"edit-find", "system-search"}, "magnifier"); }
     static QIcon filter() {

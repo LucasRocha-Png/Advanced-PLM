@@ -41,23 +41,105 @@ TraceabilityView::TraceabilityView(WorkspaceService* workspace, QWidget* parent)
     rootLay->setSpacing(6);
 
     // -----------------------------------------------------------------------
-    // Top Native Control Bar
+    // Structured 2-Row Enterprise Module Toolbar (matches ModuleToolbarHelper)
+    //   Row 1: View [Mode v] [Hops] | Search [Find...] | Relation [All v]   <stretch> | [-] [100%] [+] [Fit]
+    //   Row 2: Types [Req] [Tasks] [Tests] [FMEA] [Wiki] | Layout [Group v] [Labels v] [Edge Labels]
     // -----------------------------------------------------------------------
     auto* toolbarFrame = new QFrame(this);
     toolbarFrame->setFrameShape(QFrame::StyledPanel);
     toolbarFrame->setFrameShadow(QFrame::Plain);
-    auto* tbLay = new QHBoxLayout(toolbarFrame);
-    tbLay->setContentsMargins(6, 4, 6, 4);
-    tbLay->setSpacing(6);
+    auto* tbOuterLay = new QVBoxLayout(toolbarFrame);
+    tbOuterLay->setContentsMargins(6, 4, 6, 4);
+    tbOuterLay->setSpacing(4);
+
+    // Row 1: Primary Navigation, Search, Relation & Zoom
+    auto* row1Lay = new QHBoxLayout();
+    row1Lay->setContentsMargins(0, 0, 0, 0);
+    row1Lay->setSpacing(6);
+
+    auto* lblView = new QLabel(tr("View:"), toolbarFrame);
+    lblView->setForegroundRole(QPalette::PlaceholderText);
+    row1Lay->addWidget(lblView);
+
+    m_modeCombo = new QComboBox(toolbarFrame);
+    m_modeCombo->setMinimumWidth(155);
+    m_modeCombo->setMaximumWidth(215);
+    m_modeCombo->addItem(tr("All Items"), static_cast<int>(ModeAllItems));
+    m_modeCombo->addItem(tr("Connected Only"), static_cast<int>(ModeConnectedOnly));
+    m_modeCombo->addItem(tr("Suspect Links Only"), static_cast<int>(ModeSuspectOnly));
+    m_modeCombo->addItem(tr("Orphans Only"), static_cast<int>(ModeOrphansOnly));
+    m_modeCombo->addItem(tr("Focus Selected Neighborhood"), static_cast<int>(ModeFocusNeighborhood));
+    row1Lay->addWidget(m_modeCombo);
+
+    m_depthSpin = new QSpinBox(toolbarFrame);
+    m_depthSpin->setRange(1, 4);
+    m_depthSpin->setValue(2);
+    m_depthSpin->setPrefix(tr("Hops: "));
+    m_depthSpin->setEnabled(false);
+    m_depthSpin->setToolTip(tr("Upstream/downstream hop depth in Focus Selected Neighborhood mode"));
+    row1Lay->addWidget(m_depthSpin);
+
+    row1Lay->addWidget(makeToolbarSeparator(toolbarFrame));
+
+    auto* lblSearch = new QLabel(tr("Search:"), toolbarFrame);
+    lblSearch->setForegroundRole(QPalette::PlaceholderText);
+    row1Lay->addWidget(lblSearch);
 
     m_searchEdit = new QLineEdit(toolbarFrame);
     m_searchEdit->setPlaceholderText(tr("Filter / find ID or title..."));
     m_searchEdit->setClearButtonEnabled(true);
-    m_searchEdit->setMinimumWidth(160);
-    m_searchEdit->setMaximumWidth(230);
-    tbLay->addWidget(m_searchEdit);
+    m_searchEdit->setMinimumWidth(170);
+    m_searchEdit->setMaximumWidth(260);
+    row1Lay->addWidget(m_searchEdit);
 
-    tbLay->addWidget(makeToolbarSeparator(toolbarFrame));
+    row1Lay->addWidget(makeToolbarSeparator(toolbarFrame));
+
+    auto* lblRel = new QLabel(tr("Relation:"), toolbarFrame);
+    lblRel->setForegroundRole(QPalette::PlaceholderText);
+    row1Lay->addWidget(lblRel);
+
+    m_relationCombo = new QComboBox(toolbarFrame);
+    m_relationCombo->setMinimumWidth(120);
+    m_relationCombo->setMaximumWidth(175);
+    m_relationCombo->setToolTip(tr("Filter edges by traceability relationship"));
+    m_relationCombo->addItem(tr("All Relations"), QString());
+    row1Lay->addWidget(m_relationCombo);
+
+    row1Lay->addStretch(1);
+    row1Lay->addWidget(makeToolbarSeparator(toolbarFrame));
+
+    auto* btnZoomOut = new QPushButton(tr("-"), toolbarFrame);
+    auto* btnResetZoom = new QPushButton(tr("100%"), toolbarFrame);
+    auto* btnZoomIn = new QPushButton(tr("+"), toolbarFrame);
+    auto* btnFit = new QPushButton(tr("Fit"), toolbarFrame);
+    btnZoomOut->setFixedWidth(26);
+    btnZoomIn->setFixedWidth(26);
+    btnResetZoom->setFixedWidth(48);
+    btnFit->setFixedWidth(44);
+    btnZoomOut->setToolTip(tr("Zoom out"));
+    btnResetZoom->setToolTip(tr("Reset zoom to 100%"));
+    btnZoomIn->setToolTip(tr("Zoom in"));
+    btnFit->setToolTip(tr("Fit graph to viewport"));
+    row1Lay->addWidget(btnZoomOut);
+    row1Lay->addWidget(btnResetZoom);
+    row1Lay->addWidget(btnZoomIn);
+    row1Lay->addWidget(btnFit);
+
+    tbOuterLay->addLayout(row1Lay);
+
+    auto* hDiv = new QFrame(toolbarFrame);
+    hDiv->setFrameShape(QFrame::HLine);
+    hDiv->setFrameShadow(QFrame::Sunken);
+    tbOuterLay->addWidget(hDiv);
+
+    // Row 2: Artifact Types & Graph Layout / Display Options
+    auto* row2Lay = new QHBoxLayout();
+    row2Lay->setContentsMargins(0, 0, 0, 0);
+    row2Lay->setSpacing(6);
+
+    auto* lblTypes = new QLabel(tr("Types:"), toolbarFrame);
+    lblTypes->setForegroundRole(QPalette::PlaceholderText);
+    row2Lay->addWidget(lblTypes);
 
     m_chkReq = new QCheckBox(tr("Req"), toolbarFrame);
     m_chkTasks = new QCheckBox(tr("Tasks"), toolbarFrame);
@@ -66,37 +148,30 @@ TraceabilityView::TraceabilityView(WorkspaceService* workspace, QWidget* parent)
     m_chkWiki = new QCheckBox(tr("Wiki"), toolbarFrame);
     for (auto* cb : {m_chkReq, m_chkTasks, m_chkTests, m_chkFmea, m_chkWiki}) {
         cb->setChecked(true);
-        tbLay->addWidget(cb);
+        row2Lay->addWidget(cb);
     }
 
-    tbLay->addWidget(makeToolbarSeparator(toolbarFrame));
+    row2Lay->addWidget(makeToolbarSeparator(toolbarFrame));
 
-    m_relationCombo = new QComboBox(toolbarFrame);
-    m_relationCombo->setMinimumWidth(115);
-    m_relationCombo->setToolTip(tr("Filter edges by traceability relationship"));
-    m_relationCombo->addItem(tr("All Relations"), QString());
-    tbLay->addWidget(m_relationCombo);
-
-    m_modeCombo = new QComboBox(toolbarFrame);
-    m_modeCombo->setMinimumWidth(145);
-    m_modeCombo->addItem(tr("All Items"), static_cast<int>(ModeAllItems));
-    m_modeCombo->addItem(tr("Connected Only"), static_cast<int>(ModeConnectedOnly));
-    m_modeCombo->addItem(tr("Suspect Links Only"), static_cast<int>(ModeSuspectOnly));
-    m_modeCombo->addItem(tr("Orphans Only"), static_cast<int>(ModeOrphansOnly));
-    m_modeCombo->addItem(tr("Focus Selected Neighborhood"), static_cast<int>(ModeFocusNeighborhood));
-    tbLay->addWidget(m_modeCombo);
+    auto* lblLayout = new QLabel(tr("Layout:"), toolbarFrame);
+    lblLayout->setForegroundRole(QPalette::PlaceholderText);
+    row2Lay->addWidget(lblLayout);
 
     m_groupCombo = new QComboBox(toolbarFrame);
     m_groupCombo->setObjectName(QStringLiteral("TraceabilityGroupCombo"));
+    m_groupCombo->setMinimumWidth(160);
+    m_groupCombo->setMaximumWidth(210);
     m_groupCombo->setToolTip(tr("Group graph columns by project/subproject or V-Model artifact type"));
     m_groupCombo->addItem(tr("Group: Project / Subproject"),
                           static_cast<int>(TraceabilityGraphWidget::GraphGroupingMode::ByProject));
     m_groupCombo->addItem(tr("Group: Type (V-Model)"),
                           static_cast<int>(TraceabilityGraphWidget::GraphGroupingMode::ByType));
-    tbLay->addWidget(m_groupCombo);
+    row2Lay->addWidget(m_groupCombo);
 
     m_labelCombo = new QComboBox(toolbarFrame);
     m_labelCombo->setObjectName(QStringLiteral("TraceabilityLabelCombo"));
+    m_labelCombo->setMinimumWidth(130);
+    m_labelCombo->setMaximumWidth(170);
     m_labelCombo->setToolTip(tr("Choose whether artifact cards emphasize Title or ID first"));
     m_labelCombo->addItem(tr("Labels: Title First"),
                           static_cast<int>(TraceabilityGraphWidget::NodeDisplayMode::TitleFirst));
@@ -107,49 +182,24 @@ TraceabilityView::TraceabilityView(WorkspaceService* workspace, QWidget* parent)
                                        .toString();
     const bool idFirstInit = (savedLabelMode == QLatin1String("id_first"));
     m_labelCombo->setCurrentIndex(idFirstInit ? 1 : 0);
-    tbLay->addWidget(m_labelCombo);
+    row2Lay->addWidget(m_labelCombo);
 
     m_chkEdgeLabels = new QCheckBox(tr("Edge Labels"), toolbarFrame);
     m_chkEdgeLabels->setObjectName(QStringLiteral("TraceabilityEdgeLabelsCheck"));
     m_chkEdgeLabels->setChecked(false);
     m_chkEdgeLabels->setToolTip(
         tr("Show relation labels on all arrows (suspect, broken, and hovered edges always display labels)"));
-    tbLay->addWidget(m_chkEdgeLabels);
+    row2Lay->addWidget(m_chkEdgeLabels);
 
-    m_depthSpin = new QSpinBox(toolbarFrame);
-    m_depthSpin->setRange(1, 4);
-    m_depthSpin->setValue(2);
-    m_depthSpin->setPrefix(tr("Hops: "));
-    m_depthSpin->setEnabled(false);
-    m_depthSpin->setToolTip(tr("Upstream/downstream hop depth in Focus Selected Neighborhood mode"));
-    tbLay->addWidget(m_depthSpin);
+    row2Lay->addStretch(1);
 
-    tbLay->addStretch(1);
-    tbLay->addWidget(makeToolbarSeparator(toolbarFrame));
-
-    auto* btnFit = new QPushButton(tr("Fit"), toolbarFrame);
-    auto* btnZoomIn = new QPushButton(tr("+"), toolbarFrame);
-    auto* btnZoomOut = new QPushButton(tr("-"), toolbarFrame);
-    auto* btnResetZoom = new QPushButton(tr("100%"), toolbarFrame);
-    btnZoomIn->setFixedWidth(28);
-    btnZoomOut->setFixedWidth(28);
-    btnFit->setToolTip(tr("Fit graph to viewport"));
-    btnZoomIn->setToolTip(tr("Zoom in"));
-    btnZoomOut->setToolTip(tr("Zoom out"));
-    btnResetZoom->setToolTip(tr("Reset zoom to 100%"));
-    tbLay->addWidget(btnFit);
-    tbLay->addWidget(btnZoomIn);
-    tbLay->addWidget(btnZoomOut);
-    tbLay->addWidget(btnResetZoom);
-
-    rootLay->addWidget(toolbarFrame);
-
-    // -----------------------------------------------------------------------
-    // Compact Native KPI Summary Strip
-    // -----------------------------------------------------------------------
-    m_kpiLabel = new QLabel(tr("Artifacts: 0  |  Links: 0  |  Suspect: 0  |  Broken: 0  |  Orphans: 0"), this);
+    // Compact KPI status right-aligned on Row 2 (keeps graph viewport maximally tall)
+    m_kpiLabel = new QLabel(tr("Artifacts: 0  |  Links: 0  |  Suspect: 0  |  Broken: 0  |  Orphans: 0"), toolbarFrame);
     m_kpiLabel->setForegroundRole(QPalette::PlaceholderText);
-    rootLay->addWidget(m_kpiLabel);
+    row2Lay->addWidget(m_kpiLabel);
+
+    tbOuterLay->addLayout(row2Lay);
+    rootLay->addWidget(toolbarFrame);
 
     // -----------------------------------------------------------------------
     // Main Splitter (Left: Graph ~72% | Right: Inspector ~28%)

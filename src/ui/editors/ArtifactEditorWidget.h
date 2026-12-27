@@ -1,11 +1,13 @@
 #pragma once
 
+#include "core/model/ArtifactSchema.h"
 #include "core/model/CommonTypes.h"
 #include "core/model/FmeaArtifacts.h"
 #include "core/model/Requirement.h"
 #include "core/model/TestArtifacts.h"
 #include "core/model/WorkItem.h"
 
+#include <QMap>
 #include <QWidget>
 #include <optional>
 
@@ -14,6 +16,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QEvent;
+class QFormLayout;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
@@ -32,6 +35,7 @@ namespace plm {
 
 class WorkspaceService;
 class HistoryDiffWidget;
+class TagEditorWidget;
 
 class ArtifactEditorWidget : public QWidget {
     Q_OBJECT
@@ -44,6 +48,8 @@ public:
 
     QString artifactId() const { return m_artifactId; }
     QString tabTitle() const;
+    QString tabToolTip() const;
+    QIcon tabIcon() const;
     void reload();
     void applySettings();
     void showTraceabilityTab();
@@ -72,7 +78,28 @@ private:
     void buildFmeaItemUi();
     void appendTraceabilityAndAttachmentsTabs();
 
+    struct DynamicFieldsSection {
+        QGroupBox* box = nullptr;
+        QLabel* caption = nullptr;
+        QFormLayout* form = nullptr;
+        QMap<QString, QWidget*> widgets;
+        QMap<QString, QString> backingValues;
+    };
+
+    void captureDynamicFields(DynamicFieldsSection& sec);
+    void rebuildDynamicFields(DynamicFieldsSection& sec,
+                              const QString& title,
+                              const QString& guidance,
+                              const QList<ArtifactFieldDef>& defs);
+    QMap<QString, QString> collectDynamicFields(DynamicFieldsSection& sec);
+
+    void applyWorkItemTypeLayout(const QString& typeCode);
+    void applyRequirementTypeLayout();
+    void applyFmeaTypeLayout();
+    void applyTestCaseExecutionLayout();
+
     void loadData();
+    void refreshEditorAutoTags();
     void updateHeaderBanner(const QString& title,
                             const QString& versionText,
                             const QString& updatedAtText);
@@ -140,6 +167,7 @@ private:
     QLabel* m_validationBanner = nullptr;
     QTabWidget* m_tabs = nullptr;
     QPushButton* m_btnBumpVer = nullptr;
+    TagEditorWidget* m_tagsEditor = nullptr;
 
     // Shared Traceability, History & Attachments widgets
     QLineEdit* m_linksFilterEdit = nullptr;
@@ -182,7 +210,22 @@ private:
     QLineEdit* m_commentAuthorEdit = nullptr;
     QLineEdit* m_commentBodyEdit = nullptr;
 
-    // WorkItem fields
+    // WorkItem fields (shared core + type-specific panels per Epic/Feature/Story/Task/Defect/ChangeRequest)
+    QLabel* m_wiGuidanceLbl = nullptr;
+    QFormLayout* m_wiFormL = nullptr;
+    QFormLayout* m_wiFormR = nullptr;
+    QFormLayout* m_wiSchedForm = nullptr;
+    QWidget* m_wiTabOverview = nullptr;
+    QWidget* m_wiTabDefectCapa = nullptr;
+    QWidget* m_wiTabChangeControl = nullptr;
+    QWidget* m_wiTabPlanning = nullptr;
+    QWidget* m_wiTabAcceptance = nullptr;
+    int m_wiTabOverviewIdx = -1;
+    int m_wiTabDefectCapaIdx = -1;
+    int m_wiTabChangeControlIdx = -1;
+    int m_wiTabPlanningIdx = -1;
+    int m_wiTabAcceptanceIdx = -1;
+
     QLineEdit* m_wiSummary = nullptr;
     QComboBox* m_wiType = nullptr;
     QLabel* m_wiTypeHint = nullptr;
@@ -194,12 +237,15 @@ private:
     QComboBox* m_wiDiscipline = nullptr;
     QComboBox* m_wiSubsystem = nullptr;
     QLineEdit* m_wiOwner = nullptr;
+    QLineEdit* m_wiCreator = nullptr;
+    QLineEdit* m_wiTaskReviewers = nullptr;
     QComboBox* m_wiMilestone = nullptr;
     QLineEdit* m_wiFoundIn = nullptr;
     QComboBox* m_wiPi = nullptr;
     QComboBox* m_wiSprint = nullptr;
     QLineEdit* m_wiRelease = nullptr;
     QSpinBox* m_wiPoints = nullptr;
+    QGroupBox* m_wiWsjfBox = nullptr;
     QSpinBox* m_wiBv = nullptr;
     QSpinBox* m_wiTc = nullptr;
     QSpinBox* m_wiRr = nullptr;
@@ -211,15 +257,67 @@ private:
     QSpinBox* m_wiPct = nullptr;
     QLineEdit* m_wiStart = nullptr;
     QLineEdit* m_wiDue = nullptr;
+    QGroupBox* m_wiDescBox = nullptr;
     QTextEdit* m_wiDesc = nullptr;
+    QGroupBox* m_wiAcBox = nullptr;
+    QLabel* m_wiAcCaption = nullptr;
     QListWidget* m_wiAcList = nullptr;
+    QLabel* m_wiTechNotesLabel = nullptr;
     QTextEdit* m_wiTechNotes = nullptr;
-    QTextEdit* m_wiRepro = nullptr;
+
+    // Epic-specific
+    QLineEdit* m_wiSponsor = nullptr;
+    QLineEdit* m_wiBudgetEstimate = nullptr;
+    QGroupBox* m_wiEpicCaseBox = nullptr;
+    QTextEdit* m_wiBusinessCase = nullptr;
+    QTextEdit* m_wiScopeBoundaries = nullptr;
+
+    // Feature-specific
+    QLineEdit* m_wiStakeholders = nullptr;
+    QGroupBox* m_wiFeatureBenefitBox = nullptr;
+    QTextEdit* m_wiBenefitHypothesis = nullptr;
+
+    // Story-specific
+    QGroupBox* m_wiStoryBox = nullptr;
+    QLineEdit* m_wiUserRole = nullptr;
+    QLineEdit* m_wiUserBenefit = nullptr;
+
+    // Task-specific
+    QComboBox* m_wiActivityType = nullptr;
+    QLineEdit* m_wiDeliverable = nullptr;
+
+    // Defect-specific (8D / CAPA)
+    QComboBox* m_wiDetectionPhase = nullptr;
+    QComboBox* m_wiReproducibility = nullptr;
     QTextEdit* m_wiEnv = nullptr;
+    QTextEdit* m_wiRepro = nullptr;
+    QTextEdit* m_wiWorkaround = nullptr;
     QTextEdit* m_wiRootCause = nullptr;
     QTextEdit* m_wiCorrective = nullptr;
 
+    // ChangeRequest-specific (Windchill / Arena ECR/ECO & CCB)
+    QComboBox* m_wiChangeClass = nullptr;
+    QComboBox* m_wiChangeUrgency = nullptr;
+    QLineEdit* m_wiAffectedBaseline = nullptr;
+    QGroupBox* m_wiCrSolutionBox = nullptr;
+    QTextEdit* m_wiProposedSolution = nullptr;
+    QTextEdit* m_wiAffectedItems = nullptr;
+    QTextEdit* m_wiTechImpact = nullptr;
+    QLineEdit* m_wiCostImpact = nullptr;
+    QLineEdit* m_wiSchedImpact = nullptr;
+    QComboBox* m_wiCcbDecision = nullptr;
+    QLineEdit* m_wiCrReviewers = nullptr;
+    QLineEdit* m_wiCcbDate = nullptr;
+    QTextEdit* m_wiCcbNotes = nullptr;
+
     // Requirement fields
+    QFormLayout* m_reqFormL = nullptr;
+    QFormLayout* m_reqFormR = nullptr;
+    QGroupBox* m_reqStmtBox = nullptr;
+    QGroupBox* m_reqRatBox = nullptr;
+    QLabel* m_reqGuidanceLbl = nullptr;
+    int m_reqVerTabIdx = -1;
+    DynamicFieldsSection m_reqDyn;
     QLineEdit* m_reqTitle = nullptr;
     QComboBox* m_reqItemKind = nullptr;
     QComboBox* m_reqSpec = nullptr;
@@ -247,6 +345,8 @@ private:
     QTextEdit* m_reqAssumptions = nullptr;
 
     // TestCase fields
+    QFormLayout* m_tcFormR = nullptr;
+    DynamicFieldsSection m_tcDyn;
     QLineEdit* m_tcTitle = nullptr;
     QComboBox* m_tcSuite = nullptr;
     QLineEdit* m_tcVersion = nullptr;
@@ -266,6 +366,10 @@ private:
     QTableWidget* m_tcExecTable = nullptr;
 
     // FmeaItem fields
+    QLabel* m_fmGuidanceLbl = nullptr;
+    QFormLayout* m_fmDetailsFormR = nullptr;
+    QFormLayout* m_fmFailForm = nullptr;
+    DynamicFieldsSection m_fmDyn;
     QComboBox* m_fmAnalysis = nullptr;
     QLineEdit* m_fmVersion = nullptr;
     QLineEdit* m_fmComponent = nullptr;

@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
@@ -179,6 +180,8 @@ struct FmeaItem {
 
     QString createdAt;
     QString updatedAt;
+    QStringList tags;
+    QMap<QString, QString> typeFields; // DFMEA / PFMEA / SFMEA methodology-specific attributes
     QList<CommentEntry> comments;
     QList<ArtifactLink> links;
     QList<AttachmentRef> attachments;

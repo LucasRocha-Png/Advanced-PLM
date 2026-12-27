@@ -2,6 +2,7 @@
 
 #include <QDialog>
 #include <QList>
+#include <QMap>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
@@ -9,6 +10,7 @@
 #include <functional>
 
 class QComboBox;
+class QCompleter;
 class QDialog;
 class QFrame;
 class QLabel;
@@ -64,6 +66,8 @@ public:
     bool matches(const std::function<QString(const QString& fieldKey)>& valueGetter) const;
     void clearFilters();
     void applySettings();
+    void setFieldSuggestions(const QString& fieldKey, const QStringList& suggestions);
+    void setAllFieldSuggestions(const QMap<QString, QStringList>& suggestionsByField);
 
 signals:
     void filtersChanged();
@@ -77,6 +81,8 @@ private:
         QComboBox* fieldCombo = nullptr;
         QComboBox* opCombo = nullptr;
         QLineEdit* valueEdit = nullptr;
+        QToolButton* valueDropBtn = nullptr;
+        QCompleter* valueCompleter = nullptr;
         QComboBox* valueCombo = nullptr;
         QToolButton* removeBtn = nullptr;
     };
@@ -97,6 +103,7 @@ private:
     void removeConditionRow(ConditionRow* row);
     void clearConditionRows();
     void syncRowWidgetsForFieldAndOp(ConditionRow* row, const QString& desiredOp = {}, const QString& desiredValue = {});
+    void syncRowSuggestions(ConditionRow* row);
     void rebuildActiveConditionsAndNotify(bool emitSignal = true);
     void updateToggleButtonBadge();
     void updateDeleteButtonState();
@@ -114,6 +121,7 @@ private:
     QList<FilterFieldDef> m_fields;
     QList<CustomViewDef> m_builtInViews;
     QList<CustomViewDef> m_userViews;
+    QMap<QString, QStringList> m_fieldSuggestions;
 
     // Inline toolbar controls (owned by parent toolbar layout, not hidden with panel)
     QComboBox* m_viewCombo = nullptr;

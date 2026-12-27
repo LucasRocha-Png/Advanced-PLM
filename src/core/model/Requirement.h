@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -163,6 +164,7 @@ struct Requirement {
     QString createdAt;
     QString updatedAt;
     QStringList tags;
+    QMap<QString, QString> typeFields; // Category-specific engineering attributes (Safety, Interface, Regulatory, etc.)
     QList<CommentEntry> comments;
     QList<ArtifactLink> links;
     QList<AttachmentRef> attachments;

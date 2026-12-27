@@ -1,7 +1,9 @@
 #include "ui/views/TasksView.h"
+#include "core/model/ArtifactSchema.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
 #include "ui/common/ConnectedTreeWidget.h"
 #include "ui/common/CustomFilterBar.h"
@@ -9,6 +11,7 @@
 #include "ui/common/IconProvider.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QApplication>
 #include <QCalendarWidget>
@@ -42,8 +45,10 @@
 #include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTextCharFormat>
+#include <QTextLayout>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace plm {
 
@@ -54,15 +59,56 @@ constexpr int kRoleCardPriority = Qt::UserRole + 2;
 constexpr int kRoleCardFooter   = Qt::UserRole + 3;
 constexpr int kRoleCardType     = Qt::UserRole + 4;
 
-QColor priorityCellColor(const QString& prio) {
-    if (prio.startsWith(QLatin1String("P1"))) return QColor(255, 179, 179); // Critical (same soft red as FMEA High)
-    if (prio.startsWith(QLatin1String("P2"))) return QColor(255, 204, 153); // High (soft orange)
-    if (prio.startsWith(QLatin1String("P3"))) return QColor(255, 224, 130); // Medium (same soft amber as FMEA Medium)
-    if (prio.startsWith(QLatin1String("P4"))) return QColor(200, 230, 201); // Low (same soft green as FMEA Low)
-    return {};
+QStringList buildWrappedLines(const QString& text, const QFont& font, int maxWidth, int maxLines) {
+    QString clean = text;
+    clean.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    clean = clean.simplified();
+    if (clean.isEmpty() || maxLines <= 0 || maxWidth <= 0) {
+        return {};
+    }
+
+    QTextLayout layout(clean, font);
+    QTextOption opt;
+    opt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    layout.setTextOption(opt);
+
+    layout.beginLayout();
+    QList<QTextLine> lines;
+    for (int i = 0; i < maxLines; ++i) {
+        QTextLine line = layout.createLine();
+        if (!line.isValid()) {
+            break;
+        }
+        line.setLineWidth(maxWidth);
+        lines.append(line);
+    }
+    layout.endLayout();
+
+    QStringList result;
+    const QFontMetrics fm(font);
+    for (int i = 0; i < lines.size(); ++i) {
+        const QTextLine& line = lines[i];
+        const bool isLastAllowed = (i == maxLines - 1);
+        const int start = line.textStart();
+        const int len = line.textLength();
+        if (isLastAllowed && (start + len < clean.length())) {
+            const QString remainder = clean.mid(start).trimmed();
+            result.append(fm.elidedText(remainder, Qt::ElideRight, maxWidth));
+        } else {
+            result.append(clean.mid(start, len).trimmed());
+        }
+    }
+    return result;
 }
 
-// Clean, classic native desktop Kanban card renderer (sharp 1px borders, full word-wrap, zero horizontal overflow)
+int wrappedBlockHeight(const QStringList& lines, const QFontMetrics& fm) {
+    if (lines.size() <= 1) {
+        return fm.height();
+    }
+    return fm.lineSpacing() * (static_cast<int>(lines.size()) - 1) + fm.height();
+}
+
+// Classic precision engineering desktop PLM Kanban card renderer (0px sharp corners, 3D raised bevel)
 class KanbanCardDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -79,113 +125,145 @@ public:
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
         p->save();
         p->setClipRect(opt.rect);
+        p->setRenderHint(QPainter::Antialiasing, false);
 
         const QRect card = opt.rect.adjusted(2, 3, -3, -3);
         const bool selected = (opt.state & QStyle::State_Selected);
-        const QColor postItBg(255, 250, 205);      // Classic soft Post-it yellow
-        const QColor postItBorder(214, 198, 128);  // Warm golden-tan border
-        const QColor postItDivider(235, 222, 158); // Subtle header separator
-        const QColor bg = selected ? opt.palette.highlight().color() : postItBg;
-        const QColor fg = selected ? opt.palette.highlightedText().color() : QColor(28, 28, 28);
-        const QColor muted = selected ? opt.palette.highlightedText().color() : QColor(98, 92, 68);
-        const QColor border = selected ? opt.palette.highlight().color().darker(125) : postItBorder;
+        const bool dark = opt.palette.color(QPalette::Base).lightness() < 128;
 
-        // Crisp square Post-it desktop card
-        p->fillRect(card, bg);
-        p->setPen(QPen(border, 1));
-        p->drawRect(card.adjusted(0, 0, -1, -1));
+        const QColor surface = dark ? QColor(0x2B, 0x2A, 0x24) : QColor(0xFA, 0xF8, 0xDF);
+        const QColor bevelHighlight = dark ? QColor(0x4D, 0x4B, 0x40) : QColor(0xFF, 0xFF, 0xFF);
+        const QColor bevelShadow = dark ? QColor(0x14, 0x13, 0x10) : QColor(0x6E, 0x6E, 0x68);
+        const QColor divider = dark ? QColor(0x44, 0x42, 0x38) : QColor(0xDB, 0xD7, 0xBA);
+        const QColor fg = opt.palette.color(QPalette::Text);
+        const QColor muted = dark ? QColor(0xAA, 0xA6, 0x94) : QColor(0x62, 0x5E, 0x4E);
 
-        const int x = card.left() + 6;
-        const int r = card.right() - 6;
-        const int innerW = std::max(40, r - x);
+        // Card fill + classic 3D QFrame::Raised bevel (0px corners)
+        p->fillRect(card, surface);
 
-        // Top row: 16x16 icon + bold ID + color-coded priority badge
-        const QIcon ic = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
-        if (!ic.isNull()) {
-            ic.paint(p, QRect(x, card.top() + 5, 16, 16));
+        p->setPen(bevelHighlight);
+        p->drawLine(card.left(), card.top(), card.right() - 1, card.top());
+        p->drawLine(card.left(), card.top(), card.left(), card.bottom() - 1);
+
+        p->setPen(bevelShadow);
+        p->drawLine(card.left(), card.bottom(), card.right(), card.bottom());
+        p->drawLine(card.right(), card.top(), card.right(), card.bottom());
+
+        // Subtle outer border when selected
+        if (selected) {
+            const QRect selRect = card.adjusted(-1, -1, 1, 1);
+            p->setPen(opt.palette.highlight().color());
+            p->drawLine(selRect.left(), selRect.top(), selRect.right(), selRect.top());
+            p->drawLine(selRect.left(), selRect.bottom(), selRect.right(), selRect.bottom());
+            p->drawLine(selRect.left(), selRect.top(), selRect.left(), selRect.bottom());
+            p->drawLine(selRect.right(), selRect.top(), selRect.right(), selRect.bottom());
         }
 
-        QFont smallFont = opt.font;
-        smallFont.setPointSizeF(std::max(7.5, smallFont.pointSizeF() - 1.0));
-        const QString prio = idx.data(kRoleCardPriority).toString();
-        const QFontMetrics sfm(smallFont);
-        const QFontMetrics fm(opt.font);
-        const int prioW = prio.isEmpty() ? 0 : std::min(90, fm.horizontalAdvance(prio) + 10);
+        const int innerLeft = card.left() + 7;
+        const int innerRight = card.right() - 7;
+        const int innerW = std::max(40, innerRight - innerLeft + 1);
+        constexpr int kHeaderH = 24;
+
+        // Top header row: 16x16 icon + bold ID on left, 3D beveled Priority badge on right
+        const QIcon ic = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
+        if (!ic.isNull()) {
+            ic.paint(p, QRect(innerLeft, card.top() + (kHeaderH - 16) / 2, 16, 16));
+        }
+
+        QFont badgeFont = AppSettings::makeBoldFont(opt.font);
+        if (badgeFont.pointSizeF() > 8.0) {
+            badgeFont.setPointSizeF(std::max(8.0, badgeFont.pointSizeF() - 0.5));
+        }
+        const QFontMetrics bfm(badgeFont);
+        const QString prio = idx.data(kRoleCardPriority).toString().trimmed();
+        const int prioW = prio.isEmpty() ? 0 : std::min(104, bfm.horizontalAdvance(prio) + 12);
+        const int prioH = std::min(18, bfm.height() + 4);
 
         const QFont idFont = AppSettings::makeBoldFont(opt.font);
+        const QFontMetrics idFm(idFont);
+        const int idAvailW = std::max(36, innerW - 20 - (prioW > 0 ? prioW + 6 : 0));
+        p->setRenderHint(QPainter::TextAntialiasing, true);
         p->setFont(idFont);
         p->setPen(fg);
         const QString idText = idx.data(kRoleCardId).toString();
-        const QFontMetrics idFm(idFont);
-        const int idAvailW = std::max(36, innerW - 20 - prioW - (prioW > 0 ? 4 : 0));
-        p->drawText(QRect(x + 20, card.top() + 4, idAvailW, 18),
-                    Qt::AlignLeft | Qt::AlignVCenter,
+        p->drawText(QRect(innerLeft + 20, card.top() + 2, idAvailW, kHeaderH - 4),
+                    Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                     idFm.elidedText(idText, Qt::ElideRight, idAvailW));
 
-        if (!prio.isEmpty()) {
-            // Same flat style as the Plans & Tasks table Priority column: same font, same weight, same fill, no border
-            const QRect prioRect(r - prioW, card.top() + 3, prioW, 20);
-            const QColor pBg = priorityCellColor(prio);
-            if (pBg.isValid()) {
-                p->fillRect(prioRect, pBg);
-            }
-            p->setFont(opt.font);
-            p->setPen(pBg.isValid() ? QColor(Qt::black) : muted);
-            p->drawText(prioRect.adjusted(4, 0, -4, 0), Qt::AlignLeft | Qt::AlignVCenter, prio);
+        if (!prio.isEmpty() && prioW > 0) {
+            const QRect prioRect(innerRight - prioW + 1, card.top() + (kHeaderH - prioH) / 2, prioW, prioH);
+            BeveledBadgeDelegate::drawBeveledBadge(
+                p, prioRect, prio, opt.font, opt.palette, BadgeMode::Priority);
         }
 
-        // Subtle 1px header divider
-        p->setPen(QPen(selected ? border : postItDivider, 1));
-        p->drawLine(card.left() + 1, card.top() + 24, card.right() - 1, card.top() + 24);
+        // Subtle 1px horizontal divider below header row
+        p->setRenderHint(QPainter::Antialiasing, false);
+        p->setPen(divider);
+        p->drawLine(card.left() + 1, card.top() + kHeaderH, card.right() - 1, card.top() + kHeaderH);
 
-        // Middle: Summary (full word-wrap, never clipped horizontally)
+        // Middle body: wrapped title (2 lines, clean elision) in high-contrast QPalette::Text
+        p->setRenderHint(QPainter::TextAntialiasing, true);
         p->setFont(opt.font);
         p->setPen(fg);
+        const QFontMetrics fm(opt.font);
         const QString summary = idx.data(kRoleCardSummary).toString();
-        const QRect sumBounds = fm.boundingRect(QRect(0, 0, innerW, 1000),
-                                                Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                                                summary);
-        const int sumH = std::max(fm.height(), sumBounds.height());
-        const int sumTop = card.top() + 28;
-        p->drawText(QRect(x, sumTop, innerW, sumH + 2),
-                    Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, summary);
+        const QStringList bodyLines = buildWrappedLines(summary, opt.font, innerW, 2);
+        const int bodyTop = card.top() + kHeaderH + 5;
+        for (int i = 0; i < bodyLines.size(); ++i) {
+            p->drawText(QRect(innerLeft, bodyTop + i * fm.lineSpacing(), innerW, fm.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                        bodyLines[i]);
+        }
+        const int bodyH = wrappedBlockHeight(bodyLines, fm);
 
-        // Footer: Owner • Sprint • Due Date (word-wrapped cleanly, zero horizontal clipping)
-        const QString footer = AppSettings::kanbanShowFooter() ? idx.data(kRoleCardFooter).toString() : QString();
+        // Footer row (when enabled): 1px horizontal divider above + compact muted metadata
+        const QString footer = AppSettings::kanbanShowFooter() ? idx.data(kRoleCardFooter).toString().trimmed() : QString();
         if (!footer.isEmpty()) {
+            const int footDividerY = bodyTop + bodyH + 5;
+            p->setRenderHint(QPainter::Antialiasing, false);
+            p->setPen(divider);
+            p->drawLine(card.left() + 1, footDividerY, card.right() - 1, footDividerY);
+
+            QFont smallFont = opt.font;
+            smallFont.setPointSizeF(std::max(7.5, smallFont.pointSizeF() - 1.0));
+            const QFontMetrics sfm(smallFont);
+            const QStringList footLines = buildWrappedLines(footer, smallFont, innerW, 2);
+            const int footTop = footDividerY + 4;
+            p->setRenderHint(QPainter::TextAntialiasing, true);
             p->setFont(smallFont);
             p->setPen(muted);
-            const int footTop = sumTop + sumH + 5;
-            const int footH = std::max(sfm.height(), card.bottom() - footTop - 3);
-            p->drawText(QRect(x, footTop, innerW, footH),
-                        Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, footer);
+            for (int i = 0; i < footLines.size(); ++i) {
+                p->drawText(QRect(innerLeft, footTop + i * sfm.lineSpacing(), innerW, sfm.height()),
+                            Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                            footLines[i]);
+            }
         }
         p->restore();
     }
 
     QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
         const int availW = availableCardWidth(opt);
-        const int innerW = std::max(40, availW - 18);
+        const int innerW = std::max(40, availW - 19);
+        constexpr int kHeaderH = 24;
 
         const QFontMetrics fm(opt.font);
         const QString summary = idx.data(kRoleCardSummary).toString();
-        const QRect sumBounds = fm.boundingRect(QRect(0, 0, innerW, 1000),
-                                                Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                                                summary);
-        const int sumH = std::max(fm.height(), sumBounds.height());
+        const QStringList bodyLines = buildWrappedLines(summary, opt.font, innerW, 2);
+        const int bodyH = wrappedBlockHeight(bodyLines, fm);
 
-        int totalH = 3 + 28 + sumH + 7 + 3; // top margin + header + summary + bottom padding + bottom margin
-        const QString footer = AppSettings::kanbanShowFooter() ? idx.data(kRoleCardFooter).toString() : QString();
+        int cardH = kHeaderH + 5 + bodyH;
+        const QString footer = AppSettings::kanbanShowFooter() ? idx.data(kRoleCardFooter).toString().trimmed() : QString();
         if (!footer.isEmpty()) {
             QFont smallFont = opt.font;
             smallFont.setPointSizeF(std::max(7.5, smallFont.pointSizeF() - 1.0));
             const QFontMetrics sfm(smallFont);
-            const QRect footBounds = sfm.boundingRect(QRect(0, 0, innerW, 1000),
-                                                      Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                                                      footer);
-            totalH += 5 + std::max(sfm.height(), footBounds.height());
+            const QStringList footLines = buildWrappedLines(footer, smallFont, innerW, 2);
+            const int footH = wrappedBlockHeight(footLines, sfm);
+            cardH += 5 + 1 + 4 + footH + 5;
+        } else {
+            cardH += 6;
         }
-        return QSize(availW, std::max(64, totalH));
+        return QSize(availW, std::max(64, 3 + cardH + 3));
     }
 };
 } // namespace
@@ -387,11 +465,15 @@ void TasksView::setupTreeTab(QWidget* tab) {
     auto* connTree = new ConnectedTreeWidget(tab);
     m_tree = connTree;
     m_tree->setIndentation(18);
-    m_tree->setColumnCount(10);
+    m_tree->setColumnCount(11);
     m_tree->setHeaderLabels({
         tr("ID"), tr("Title / Summary"), tr("Type"), tr("Status"), tr("Priority"),
-        tr("Sprint"), tr("Owner"), tr("Dependencies"), tr("Due Date"), tr("Project")
+        tr("Sprint"), tr("Owner"), tr("Dependencies"), tr("Due Date"), tr("Project"),
+        tr("Tags")
     });
+    m_tree->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_tree));
+    m_tree->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Priority, m_tree));
+    m_tree->setItemDelegateForColumn(10, new TagPillDelegate(m_tree));
     connTree->setHierarchySettingsKey(QStringLiteral("tasks/hierarchy_column"));
     connTree->applySavedHierarchyColumn();
     m_tree->setUniformRowHeights(true);
@@ -510,6 +592,25 @@ void TasksView::refresh() {
     if (aIdx >= 0) m_activeSprintCombo->setCurrentIndex(aIdx);
     m_activeSprintCombo->blockSignals(false);
 
+    if (m_filterBar) {
+        QMap<QString, QStringList> suggestions;
+        for (const auto& w : m_items) {
+            suggestions[QStringLiteral("id")].append(w.id);
+            suggestions[QStringLiteral("summary")].append(w.summary);
+            suggestions[QStringLiteral("discipline")].append(w.discipline);
+            suggestions[QStringLiteral("subsystem")].append(w.subsystem);
+            suggestions[QStringLiteral("sprint")].append(w.sprint);
+            suggestions[QStringLiteral("owner")].append(w.owner);
+            suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(w.projectPath));
+            suggestions[QStringLiteral("storyPoints")].append(QString::number(w.storyPoints));
+            suggestions[QStringLiteral("percentComplete")].append(QString::number(w.percentComplete));
+        }
+        suggestions[QStringLiteral("tags")] =
+            TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
+                                                    m_ws->collectAllManualTags());
+        m_filterBar->setAllFieldSuggestions(suggestions);
+    }
+
     rebuildAllViews();
 }
 
@@ -539,6 +640,14 @@ void TasksView::rebuildAllViews() {
     const bool showDeps = AppSettings::tasksShowDependencies();
     const bool flatList = AppSettings::tasksFlatList();
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+
+    auto badgesForWorkItem = [&](const WorkItem& w) -> QList<TagBadge> {
+        const auto autoTags = AutoTagEngine::evaluateWorkItem(
+            w, tagCfg, linkSummary.linkedIds.contains(w.id), linkSummary.suspectIds.contains(w.id));
+        return AutoTagEngine::mergeTags(w.tags, autoTags);
+    };
 
     QSet<QString> suspectIds;
     if (useCustomFilter) {
@@ -572,6 +681,7 @@ void TasksView::rebuildAllViews() {
         case 7: return depsStringFor(w.id);
         case 8: return w.dueDate;
         case 9: return m_ws->projectDisplayLabel(w.projectPath);
+        case 10: return AutoTagEngine::toPlainText(badgesForWorkItem(w));
         default: return {};
         }
     };
@@ -612,7 +722,7 @@ void TasksView::rebuildAllViews() {
                 if (key == QLatin1String("project"))         return m_ws->projectDisplayLabel(w.projectPath);
                 if (key == QLatin1String("storyPoints"))     return QString::number(w.storyPoints);
                 if (key == QLatin1String("percentComplete")) return QString::number(w.percentComplete);
-                if (key == QLatin1String("tags"))            return w.tags.join(QStringLiteral(", "));
+                if (key == QLatin1String("tags"))            return AutoTagEngine::toFilterText(badgesForWorkItem(w));
                 if (key == QLatin1String("hasSuspect"))      return suspectIds.contains(w.id) ? QStringLiteral("true") : QStringLiteral("false");
                 return {};
             });
@@ -689,9 +799,10 @@ void TasksView::rebuildSprintsView() {
 
 void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
     const bool wasSorting = m_tree->isSortingEnabled();
-    const bool colorPrio = AppSettings::tasksColorizePriority();
     const bool showDeps = AppSettings::tasksShowDependencies();
     const bool flatList = AppSettings::tasksFlatList();
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
     m_tree->setSortingEnabled(false);
     m_tree->setRootIsDecorated(!flatList);
     m_tree->clear();
@@ -716,18 +827,14 @@ void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
         it->setIcon(2, IconProvider::workItemType(w.workItemType));
         it->setText(3, w.status);
         it->setText(4, w.priority);
-        if (colorPrio) {
-            const QColor prioBg = priorityCellColor(w.priority);
-            if (prioBg.isValid()) {
-                it->setBackground(4, prioBg);
-                it->setForeground(4, Qt::black);
-            }
-        }
         it->setText(5, w.sprint);
         it->setText(6, w.owner);
         it->setText(7, deps.join(QStringLiteral(", ")));
         it->setText(8, w.dueDate);
         it->setText(9, m_ws->projectDisplayLabel(w.projectPath));
+        const auto autoTags = AutoTagEngine::evaluateWorkItem(
+            w, tagCfg, linkSummary.linkedIds.contains(w.id), linkSummary.suspectIds.contains(w.id));
+        TagPillDelegate::setBadges(it, 10, AutoTagEngine::mergeTags(w.tags, autoTags));
         const QString hover = ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id);
         it->setToolTip(0, hover);
         it->setToolTip(1, hover);
@@ -883,7 +990,7 @@ void TasksView::rebuildKanbanView(const QList<WorkItem>& filtered) {
             li->setData(kRoleCardId, w.id);
             li->setData(kRoleCardSummary, w.summary);
             li->setData(kRoleCardPriority, w.priority);
-            li->setData(kRoleCardFooter, showFooter ? footerParts.join(QStringLiteral("  •  ")) : QString());
+            li->setData(kRoleCardFooter, showFooter ? footerParts.join(QStringLiteral(" • ")) : QString());
             li->setData(kRoleCardType, w.workItemType);
             li->setToolTip(ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id));
         }
@@ -1042,7 +1149,7 @@ void TasksView::promptNewWorkItem(const QString& defaultParentId, const QString&
     if (!m_ws || !m_ws->isOpen()) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("New Work Item"));
-    dlg.resize(460, 240);
+    dlg.resize(560, 400);
     auto* form = new QFormLayout(&dlg);
 
     auto* projCombo = new QComboBox(&dlg);
@@ -1054,18 +1161,140 @@ void TasksView::promptNewWorkItem(const QString& defaultParentId, const QString&
 
     auto* typeCombo = new QComboBox(&dlg);
     for (const QString& code : safeWorkItemTypes()) {
-        typeCombo->addItem(workItemTypeDisplayName(code), code);
+        typeCombo->addItem(IconProvider::workItemType(code), workItemTypeDisplayName(code), code);
     }
     typeCombo->setCurrentIndex(3); // Task
 
+    auto* guidanceLbl = new QLabel(&dlg);
+    guidanceLbl->setWordWrap(true);
+    guidanceLbl->setForegroundRole(QPalette::PlaceholderText);
+    QFont gf = guidanceLbl->font();
+    gf.setPointSizeF(std::max(8.0, gf.pointSizeF() - 0.5));
+    guidanceLbl->setFont(gf);
+
     auto* summaryEdit = new QLineEdit(&dlg);
-    summaryEdit->setPlaceholderText(tr("Clear summary of work to perform *"));
-    auto* parentEdit = new QLineEdit(defaultParentId, &dlg);
+
+    auto* parentCombo = new QComboBox(&dlg);
+    parentCombo->setEditable(true);
+    const auto allItems = m_ws->collectWorkItems(QString(), true);
+
+    // Type-specific creation inputs
+    auto* sponsorEdit = new QLineEdit(&dlg);
+    sponsorEdit->setPlaceholderText(tr("Executive sponsor or program lead"));
+    auto* businessCaseEdit = new QLineEdit(&dlg);
+    businessCaseEdit->setPlaceholderText(tr("Core value hypothesis or strategic business driver"));
+
+    auto* benefitEdit = new QLineEdit(&dlg);
+    benefitEdit->setPlaceholderText(tr("Measurable benefit delivered by this feature"));
+    auto* targetRelEdit = new QLineEdit(&dlg);
+    targetRelEdit->setPlaceholderText(tr("e.g., Release v2.0 / Proto Batch 2"));
+
+    auto* userRoleEdit = new QLineEdit(&dlg);
+    userRoleEdit->setPlaceholderText(tr("e.g., Controls Engineer, Driver, QA Technician"));
+    auto* pointsSpin = new QSpinBox(&dlg);
+    pointsSpin->setRange(0, 100);
+
+    auto* activityCombo = new QComboBox(&dlg);
+    activityCombo->setEditable(true);
+    activityCombo->addItems(workItemActivityTypes());
+    auto* deliverableEdit = new QLineEdit(&dlg);
+    deliverableEdit->setPlaceholderText(tr("e.g., CAD Rev B, Schematic PDF, Bench Report"));
+    auto* estHoursSpin = new QDoubleSpinBox(&dlg);
+    estHoursSpin->setRange(0, 2000);
+    estHoursSpin->setSuffix(tr(" h"));
+
+    auto* severityCombo = new QComboBox(&dlg);
+    severityCombo->addItems(workItemSeverities());
+    severityCombo->setCurrentText(QStringLiteral("Major"));
+    auto* foundInEdit = new QLineEdit(&dlg);
+    foundInEdit->setPlaceholderText(tr("Build version or HW revision where defect occurred"));
+    auto* detPhaseCombo = new QComboBox(&dlg);
+    detPhaseCombo->setEditable(true);
+    detPhaseCombo->addItems(workItemDetectionPhases());
+
+    auto* changeClassCombo = new QComboBox(&dlg);
+    changeClassCombo->addItems(workItemChangeClasses());
+    auto* changeUrgCombo = new QComboBox(&dlg);
+    changeUrgCombo->addItems(workItemChangeUrgencies());
+    changeUrgCombo->setCurrentText(QStringLiteral("Standard (Planned Release)"));
+    auto* affectedBlEdit = new QLineEdit(&dlg);
+    affectedBlEdit->setPlaceholderText(tr("e.g., BL-CDR-2026 / PCB Rev B / FW v1.2"));
 
     form->addRow(tr("Project *:"), projCombo);
-    form->addRow(tr("Type *:"), typeCombo);
+    form->addRow(tr("Work Item Type *:"), typeCombo);
+    form->addRow(QString(), guidanceLbl);
     form->addRow(tr("Summary *:"), summaryEdit);
-    form->addRow(tr("Parent ID:"), parentEdit);
+    form->addRow(tr("Parent Item:"), parentCombo);
+    form->addRow(tr("Executive Sponsor:"), sponsorEdit);
+    form->addRow(tr("Business Case:"), businessCaseEdit);
+    form->addRow(tr("Benefit Hypothesis:"), benefitEdit);
+    form->addRow(tr("Target Release:"), targetRelEdit);
+    form->addRow(tr("As a (Role / Persona):"), userRoleEdit);
+    form->addRow(tr("Story Points:"), pointsSpin);
+    form->addRow(tr("Activity Type:"), activityCombo);
+    form->addRow(tr("Expected Deliverable:"), deliverableEdit);
+    form->addRow(tr("Estimated Effort:"), estHoursSpin);
+    form->addRow(tr("Impact Severity *:"), severityCombo);
+    form->addRow(tr("Observed in Build/Rev:"), foundInEdit);
+    form->addRow(tr("Detection Phase:"), detPhaseCombo);
+    form->addRow(tr("Change Class *:"), changeClassCombo);
+    form->addRow(tr("Change Urgency:"), changeUrgCombo);
+    form->addRow(tr("Affected Baseline / Rev:"), affectedBlEdit);
+
+    auto adaptDialogForType = [&]() {
+        const QString t = normalizeWorkItemType(typeCombo->currentData().toString());
+        const WorkItemTypeProfile prof = workItemProfile(t);
+        const bool isEpic = (t == QLatin1String("Epic"));
+        const bool isFeature = (t == QLatin1String("Feature"));
+        const bool isStory = (t == QLatin1String("Story"));
+        const bool isTask = (t == QLatin1String("Task"));
+        const bool isDefect = (t == QLatin1String("Defect"));
+        const bool isCr = (t == QLatin1String("ChangeRequest"));
+
+        dlg.setWindowTitle(tr("New %1").arg(prof.displayName));
+        guidanceLbl->setText(prof.guidance);
+        if (auto* lbl = qobject_cast<QLabel*>(form->labelForField(summaryEdit))) lbl->setText(prof.summaryLabel);
+        summaryEdit->setPlaceholderText(prof.summaryPlaceholder);
+        if (auto* lbl = qobject_cast<QLabel*>(form->labelForField(parentCombo))) lbl->setText(prof.parentLabel);
+
+        const QString curParent = parentCombo->currentData().isValid() && !parentCombo->currentData().toString().isEmpty()
+            ? parentCombo->currentData().toString()
+            : (parentCombo->currentText().isEmpty() ? defaultParentId : parentCombo->currentText().section(QStringLiteral(" — "), 0, 0).trimmed());
+        parentCombo->clear();
+        parentCombo->addItem(QString());
+        // Preferred parent types first, then remaining items
+        for (const auto& item : allItems) {
+            if (prof.preferredParentTypes.contains(normalizeWorkItemType(item.workItemType))) {
+                parentCombo->addItem(QStringLiteral("%1 — %2 [%3]").arg(item.id, item.summary, workItemTypeDisplayName(item.workItemType)), item.id);
+            }
+        }
+        for (const auto& item : allItems) {
+            if (!prof.preferredParentTypes.contains(normalizeWorkItemType(item.workItemType))) {
+                parentCombo->addItem(QStringLiteral("%1 — %2 [%3]").arg(item.id, item.summary, workItemTypeDisplayName(item.workItemType)), item.id);
+            }
+        }
+        const int idx = parentCombo->findData(curParent);
+        if (idx >= 0) parentCombo->setCurrentIndex(idx);
+        else parentCombo->setCurrentText(curParent);
+
+        form->setRowVisible(sponsorEdit, isEpic);
+        form->setRowVisible(businessCaseEdit, isEpic);
+        form->setRowVisible(benefitEdit, isFeature);
+        form->setRowVisible(targetRelEdit, isEpic || isFeature);
+        form->setRowVisible(userRoleEdit, isStory);
+        form->setRowVisible(pointsSpin, isStory || isFeature);
+        form->setRowVisible(activityCombo, isTask);
+        form->setRowVisible(deliverableEdit, isTask);
+        form->setRowVisible(estHoursSpin, isTask);
+        form->setRowVisible(severityCombo, isDefect);
+        form->setRowVisible(foundInEdit, isDefect);
+        form->setRowVisible(detPhaseCombo, isDefect);
+        form->setRowVisible(changeClassCombo, isCr);
+        form->setRowVisible(changeUrgCombo, isCr);
+        form->setRowVisible(affectedBlEdit, isCr);
+    };
+    connect(typeCombo, &QComboBox::currentIndexChanged, &dlg, adaptDialogForType);
+    adaptDialogForType();
 
     auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(btns);
@@ -1081,24 +1310,53 @@ void TasksView::promptNewWorkItem(const QString& defaultParentId, const QString&
 
     const QString targetProj = projCombo->currentData().toString();
     const QString type = typeCombo->currentData().toString();
+    const WorkItemTypeProfile prof = workItemProfile(type);
     const auto* node = m_ws->findProjectNode(targetProj);
     const QString prefix = node ? node->effectiveConfig.prefix : QStringLiteral("SYS");
 
-    QString code = QStringLiteral("TASK");
-    if (type == QLatin1String("Epic")) code = QStringLiteral("EPIC");
-    else if (type == QLatin1String("Feature")) code = QStringLiteral("FEAT");
-    else if (type == QLatin1String("Story")) code = QStringLiteral("STORY");
-    else if (type == QLatin1String("Defect")) code = QStringLiteral("DEF");
-    else if (type == QLatin1String("ChangeRequest")) code = QStringLiteral("CR");
-
     WorkItem w;
-    w.id = m_ws->repo().nextArtifactId(targetProj, prefix, code, QStringLiteral("tasks"));
+    w.id = m_ws->repo().nextArtifactId(targetProj, prefix, prof.idCode, QStringLiteral("tasks"));
     w.workItemType = type;
     w.summary = summaryEdit->text().trimmed();
-    w.parentId = parentEdit->text().trimmed();
-    w.sprint = defaultSprint;
+    w.parentId = parentCombo->currentData().isValid() && !parentCombo->currentData().toString().isEmpty()
+        ? parentCombo->currentData().toString()
+        : parentCombo->currentText().section(QStringLiteral(" — "), 0, 0).trimmed();
     w.startDate = QDate::currentDate().toString(Qt::ISODate);
     w.dueDate = QDate::currentDate().addDays(7).toString(Qt::ISODate);
+
+    if (type == QLatin1String("Epic")) {
+        w.status = QStringLiteral("Funnel");
+        w.sponsor = sponsorEdit->text().trimmed();
+        w.businessCase = businessCaseEdit->text().trimmed();
+        w.targetRelease = targetRelEdit->text().trimmed();
+    } else if (type == QLatin1String("Feature")) {
+        w.benefitHypothesis = benefitEdit->text().trimmed();
+        w.targetRelease = targetRelEdit->text().trimmed();
+        w.storyPoints = pointsSpin->value();
+    } else if (type == QLatin1String("Story")) {
+        w.sprint = defaultSprint;
+        w.userRole = userRoleEdit->text().trimmed();
+        w.storyPoints = pointsSpin->value();
+    } else if (type == QLatin1String("Task")) {
+        w.sprint = defaultSprint;
+        w.activityType = activityCombo->currentText().trimmed();
+        w.deliverable = deliverableEdit->text().trimmed();
+        w.estimatedHours = estHoursSpin->value();
+        w.remainingHours = estHoursSpin->value();
+    } else if (type == QLatin1String("Defect")) {
+        w.sprint = defaultSprint;
+        w.severity = severityCombo->currentText();
+        w.foundIn = foundInEdit->text().trimmed();
+        w.detectionPhase = detPhaseCombo->currentText().trimmed();
+        w.reproducibility = QStringLiteral("Always (100%)");
+    } else if (type == QLatin1String("ChangeRequest")) {
+        w.status = QStringLiteral("Submitted");
+        w.changeClass = changeClassCombo->currentText().trimmed();
+        w.changeUrgency = changeUrgCombo->currentText().trimmed();
+        w.affectedBaseline = affectedBlEdit->text().trimmed();
+        w.ccbDecision = QStringLiteral("Pending Review");
+    }
+
     m_ws->saveWorkItem(targetProj, w);
     refresh();
     selectArtifact(w.id);

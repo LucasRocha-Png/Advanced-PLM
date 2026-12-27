@@ -3,6 +3,7 @@
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/IconProvider.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
@@ -56,8 +57,6 @@ const QColor kAccentSlate(84, 110, 122);
 const QColor kCellRed(255, 179, 179);
 const QColor kCellOrange(255, 204, 153);
 const QColor kCellAmber(255, 224, 130);
-const QColor kCellGreen(200, 230, 201);
-const QColor kCellBlue(187, 222, 251);
 
 bool isWorkItemDone(const QString& status) {
     return status == QLatin1String("Resolved") ||
@@ -85,44 +84,6 @@ int statusUrgencyRank(const QString& status) {
     if (status == QLatin1String("Verified"))   return 9;
     if (status == QLatin1String("Closed"))     return 10;
     return 11;
-}
-
-QColor priorityBgColor(const QString& prio) {
-    if (prio.startsWith(QLatin1String("P1"))) return kCellRed;
-    if (prio.startsWith(QLatin1String("P2"))) return kCellOrange;
-    if (prio.startsWith(QLatin1String("P3"))) return kCellAmber;
-    if (prio.startsWith(QLatin1String("P4"))) return kCellGreen;
-    return {};
-}
-
-QColor workStatusBgColor(const QString& status) {
-    if (status == QLatin1String("Blocked")) return kCellRed;
-    if (status == QLatin1String("InProgress")) return kCellBlue;
-    if (status == QLatin1String("InReview")) return kCellAmber;
-    if (isWorkItemDone(status)) return kCellGreen;
-    return {};
-}
-
-QColor milestoneStatusBgColor(const QString& status) {
-    if (status == QLatin1String("Missed")) return kCellRed;
-    if (status == QLatin1String("AtRisk")) return kCellOrange;
-    if (status == QLatin1String("Active")) return kCellBlue;
-    if (status == QLatin1String("Completed")) return kCellGreen;
-    return {};
-}
-
-QColor fmeaApBgColor(const QString& ap) {
-    if (ap == QLatin1String("High")) return kCellRed;
-    if (ap == QLatin1String("Medium")) return kCellAmber;
-    if (ap == QLatin1String("Low")) return kCellGreen;
-    return {};
-}
-
-QColor fmeaActionStatusBgColor(const QString& st) {
-    if (st == QLatin1String("Verified") || st == QLatin1String("Completed")) return kCellGreen;
-    if (st == QLatin1String("InProgress")) return kCellBlue;
-    if (st == QLatin1String("Open")) return kCellAmber;
-    return {};
 }
 
 void applyCellTint(QTableWidgetItem* item, const QColor& bg) {
@@ -181,9 +142,10 @@ class ClickableKpiFrame : public QFrame {
 public:
     explicit ClickableKpiFrame(QWidget* parent = nullptr)
         : QFrame(parent) {
-        setFrameShape(QFrame::StyledPanel);
-        setFrameShadow(QFrame::Sunken);
-        setBackgroundRole(QPalette::Base);
+        setFrameShape(QFrame::Panel);
+        setFrameShadow(QFrame::Raised);
+        setLineWidth(1);
+        setBackgroundRole(QPalette::Window);
         setAutoFillBackground(true);
         setCursor(Qt::PointingHandCursor);
     }
@@ -266,6 +228,9 @@ struct DashboardView::KpiCard {
         unitLabel->setText(unit);
         unitLabel->setVisible(!unit.isEmpty());
         progressBar->setValue(std::clamp(progressPct, 0, 100));
+        QPalette pbPal = progressBar->palette();
+        pbPal.setColor(QPalette::Highlight, accent);
+        progressBar->setPalette(pbPal);
         detailLabel->setText(detail);
         setAccentStripColor(accentStrip, accent);
         if (!tooltip.isEmpty()) {
@@ -316,9 +281,9 @@ std::unique_ptr<DashboardView::KpiCard> DashboardView::createKpiCard(const QIcon
     topRow->addWidget(card->titleLabel, 1);
 
     card->navBtn = new QToolButton(card->frame);
-    card->navBtn->setAutoRaise(true);
+    card->navBtn->setAutoRaise(false);
     card->navBtn->setArrowType(Qt::RightArrow);
-    card->navBtn->setFixedSize(18, 18);
+    card->navBtn->setFixedSize(20, 20);
     card->navBtn->setToolTip(tooltip);
     card->navBtn->setCursor(Qt::PointingHandCursor);
     topRow->addWidget(card->navBtn);
@@ -350,7 +315,7 @@ std::unique_ptr<DashboardView::KpiCard> DashboardView::createKpiCard(const QIcon
     card->progressBar->setRange(0, 100);
     card->progressBar->setValue(0);
     card->progressBar->setTextVisible(false);
-    card->progressBar->setFixedHeight(9);
+    card->progressBar->setFixedHeight(10);
     body->addWidget(card->progressBar);
 
     // Bottom detail line
@@ -518,6 +483,8 @@ DashboardView::DashboardView(WorkspaceService* workspace, QWidget* parent)
     configureDashboardTable(m_openWorkTable, {
         tr("ID"), tr("Summary"), tr("Type"), tr("Priority"), tr("Status"), tr("Owner"), tr("Due")
     });
+    m_openWorkTable->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Priority, m_openWorkTable));
+    m_openWorkTable->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Status, m_openWorkTable));
     workLay->addWidget(m_openWorkTable, 1);
 
     // Left-Bottom: Program Tracking TabWidget (Milestones | Subprojects | Phase Readiness)
@@ -544,6 +511,7 @@ DashboardView::DashboardView(WorkspaceService* workspace, QWidget* parent)
     configureDashboardTable(m_milestoneTable, {
         tr("ID"), tr("Milestone"), tr("Gate"), tr("Target Date"), tr("Status"), tr("Progress")
     });
+    m_milestoneTable->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Status, m_milestoneTable));
     m_milestoneTable->setItemDelegateForColumn(5, new NativeProgressBarDelegate(m_milestoneTable));
     msLay->addWidget(m_milestoneTable, 1);
     m_programTabs->addTab(msTab, IconProvider::lifecycle(), tr("Milestones && Gates"));
@@ -594,6 +562,7 @@ DashboardView::DashboardView(WorkspaceService* workspace, QWidget* parent)
     configureDashboardTable(m_readinessTable, {
         tr("Readiness Criterion"), tr("Current / Target"), tr("State")
     });
+    m_readinessTable->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::Status, m_readinessTable));
     phaseLay->addWidget(m_readinessTable, 1);
     m_programTabs->addTab(phaseTab, IconProvider::tests(), tr("Phase Gate Readiness"));
 
@@ -670,6 +639,8 @@ DashboardView::DashboardView(WorkspaceService* workspace, QWidget* parent)
     configureDashboardTable(m_highRiskTable, {
         tr("ID"), tr("Component / Failure Mode"), tr("S·O·D"), tr("RPN"), tr("AP"), tr("Status")
     });
+    m_highRiskTable->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Risk, m_highRiskTable));
+    m_highRiskTable->setItemDelegateForColumn(5, new BeveledBadgeDelegate(BadgeMode::Status, m_highRiskTable));
     fmeaLay->addWidget(m_highRiskTable, 1);
 
     // Right-Bottom: Traceability Attention (Suspect & Broken Links)
@@ -693,6 +664,7 @@ DashboardView::DashboardView(WorkspaceService* workspace, QWidget* parent)
     configureDashboardTable(m_attentionTable, {
         tr("Source"), tr("Relation"), tr("Target"), tr("Issue")
     });
+    m_attentionTable->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_attentionTable));
     attLay->addWidget(m_attentionTable, 1);
 
     m_rightSplitter->setStretchFactor(0, 28);
@@ -784,9 +756,9 @@ void DashboardView::setProject(const QString& projectRelPath) {
 
 void DashboardView::fitAllTables() {
     fitInteractiveTableColumns(m_openWorkTable, 1, 200,
-                               {{0, 128}, {2, 108}, {3, 86}, {4, 88}, {5, 116}, {6, 84}}, 180);
+                               {{0, 128}, {2, 108}, {3, 92}, {4, 94}, {5, 116}, {6, 84}}, 180);
     fitInteractiveTableColumns(m_milestoneTable, 1, 180,
-                               {{0, 114}, {2, 60}, {3, 90}, {4, 84}, {5, 112}}, 160);
+                               {{0, 114}, {2, 60}, {3, 90}, {4, 90}, {5, 112}}, 160);
     fitInteractiveTableColumns(m_subprojectTable, 0, 190,
                                {{1, 76}, {2, 64}, {3, 56}, {4, 112}, {5, 76}, {6, 62}}, 180);
     fitInteractiveTableColumns(m_readinessTable, 0, 240,
@@ -884,12 +856,10 @@ void DashboardView::populateWorkTable() {
         auto* prioItem = new SortableTableWidgetItem(w.priority);
         prioItem->setData(kSortKeyRole, priorityRank(w.priority) * 100 + statusUrgencyRank(w.status));
         prioItem->setTextAlignment(Qt::AlignCenter);
-        applyCellTint(prioItem, priorityBgColor(w.priority));
 
         auto* stItem = new SortableTableWidgetItem(w.status);
         stItem->setData(kSortKeyRole, statusUrgencyRank(w.status));
         stItem->setTextAlignment(Qt::AlignCenter);
-        applyCellTint(stItem, workStatusBgColor(w.status));
 
         auto* ownerItem = new SortableTableWidgetItem(w.owner.isEmpty() ? QStringLiteral("—") : w.owner);
         ownerItem->setData(kSortKeyRole, w.owner);
@@ -1207,7 +1177,6 @@ void DashboardView::refresh() {
             auto* statusItem = new SortableTableWidgetItem(ms.status);
             statusItem->setData(kSortKeyRole, ms.status);
             statusItem->setTextAlignment(Qt::AlignCenter);
-            applyCellTint(statusItem, milestoneStatusBgColor(ms.status));
 
             auto* progItem = new SortableTableWidgetItem();
             progItem->setData(kRoleProgressPct, prog.percent());
@@ -1353,7 +1322,6 @@ void DashboardView::refresh() {
                 auto* stItem = new SortableTableWidgetItem(rr.met ? tr("Met") : tr("Pending"));
                 stItem->setData(kSortKeyRole, rr.met ? 1 : 0);
                 stItem->setTextAlignment(Qt::AlignCenter);
-                applyCellTint(stItem, rr.met ? kCellGreen : kCellAmber);
 
                 m_readinessTable->setItem(r, 0, critItem);
                 m_readinessTable->setItem(r, 1, measItem);
@@ -1443,12 +1411,10 @@ void DashboardView::refresh() {
             auto* apItem = new SortableTableWidgetItem(ap);
             apItem->setData(kSortKeyRole, ap == QLatin1String("High") ? 3 : (ap == QLatin1String("Medium") ? 2 : 1));
             apItem->setTextAlignment(Qt::AlignCenter);
-            applyCellTint(apItem, fmeaApBgColor(ap));
 
             auto* stItem = new SortableTableWidgetItem(f.actionStatus);
             stItem->setData(kSortKeyRole, f.actionStatus);
             stItem->setTextAlignment(Qt::AlignCenter);
-            applyCellTint(stItem, fmeaActionStatusBgColor(f.actionStatus));
 
             m_highRiskTable->setItem(r, 0, idItem);
             m_highRiskTable->setItem(r, 1, descItem);
@@ -1510,7 +1476,6 @@ void DashboardView::refresh() {
             auto* issueItem = new SortableTableWidgetItem(issueText);
             issueItem->setData(kSortKeyRole, lk.broken ? 0 : 1);
             issueItem->setTextAlignment(Qt::AlignCenter);
-            applyCellTint(issueItem, lk.broken ? kCellRed : kCellAmber);
 
             m_attentionTable->setItem(r, 0, srcItem);
             m_attentionTable->setItem(r, 1, relItem);

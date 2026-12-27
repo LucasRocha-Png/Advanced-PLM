@@ -67,6 +67,71 @@ inline QStringList workItemResolutions() {
     };
 }
 
+inline QStringList workItemActivityTypes() {
+    return {
+        QStringLiteral("Design"),
+        QStringLiteral("Analysis / Simulation"),
+        QStringLiteral("Prototyping"),
+        QStringLiteral("Fabrication"),
+        QStringLiteral("Integration"),
+        QStringLiteral("Testing / Validation"),
+        QStringLiteral("Documentation"),
+        QStringLiteral("Procurement")
+    };
+}
+
+inline QStringList workItemDetectionPhases() {
+    return {
+        QStringLiteral("Design Review"),
+        QStringLiteral("Unit Test"),
+        QStringLiteral("Bench / HIL"),
+        QStringLiteral("Integration"),
+        QStringLiteral("System Test"),
+        QStringLiteral("Track / Field"),
+        QStringLiteral("Manufacturing"),
+        QStringLiteral("Customer / Operation")
+    };
+}
+
+inline QStringList workItemReproducibilities() {
+    return {
+        QStringLiteral("Always (100%)"),
+        QStringLiteral("Frequent"),
+        QStringLiteral("Intermittent"),
+        QStringLiteral("Single Occurrence"),
+        QStringLiteral("Unable to Reproduce")
+    };
+}
+
+inline QStringList workItemChangeClasses() {
+    return {
+        QStringLiteral("Class I - Major (Form/Fit/Function/Safety)"),
+        QStringLiteral("Class II - Minor (Docs/Non-Functional)"),
+        QStringLiteral("Emergency / Deviation"),
+        QStringLiteral("Cost Reduction"),
+        QStringLiteral("Regulatory Compliance")
+    };
+}
+
+inline QStringList workItemChangeUrgencies() {
+    return {
+        QStringLiteral("Emergency (Stop-Ship)"),
+        QStringLiteral("Urgent (Next Build)"),
+        QStringLiteral("Standard (Planned Release)"),
+        QStringLiteral("Deferred")
+    };
+}
+
+inline QStringList workItemCcbDecisions() {
+    return {
+        QStringLiteral("Pending Review"),
+        QStringLiteral("Approved"),
+        QStringLiteral("Approved with Conditions"),
+        QStringLiteral("Deferred"),
+        QStringLiteral("Rejected")
+    };
+}
+
 struct WorkItem {
     // Identification & Hierarchy
     QString id;
@@ -117,6 +182,44 @@ struct WorkItem {
     QString environment;
     QString rootCause;
     QString correctiveAction;
+
+    // Type-specific structured engineering fields (persisted only when populated)
+    // Epic (SAFe / Polarion Portfolio Epic)
+    QString sponsor;
+    QString businessCase;
+    QString scopeBoundaries;
+    QString budgetEstimate;
+
+    // Feature (SAFe / Codebeamer Capability)
+    QString benefitHypothesis;
+    QString targetStakeholders;
+
+    // Story (User Story persona & value)
+    QString userRole;
+    QString userBenefit;
+
+    // Task (Engineering execution & deliverable)
+    QString activityType;
+    QString deliverable;
+
+    // Defect (8D / CAPA triage & containment)
+    QString detectionPhase;
+    QString reproducibility;
+    QString workaround;
+
+    // ChangeRequest (Windchill / Arena ECR/ECO & CCB governance)
+    QString changeClass;
+    QString changeUrgency;
+    QString affectedBaseline;
+    QString affectedItems;
+    QString proposedSolution;
+    QString technicalImpact;
+    QString costImpact;
+    QString scheduleImpact;
+    QString ccbDecision;
+    QString ccbDecisionDate;
+    QString ccbNotes;
+
     QStringList tags;
     QMap<QString, QString> customFields;
     QList<CommentEntry> comments;

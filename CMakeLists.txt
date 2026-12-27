@@ -17,6 +17,8 @@ find_package(yaml-cpp REQUIRED)
 # ---------------------------------------------------------------------------
 add_library(plm_core STATIC
     src/core/model/CommonTypes.h
+    src/core/model/ArtifactSchema.h
+    src/core/model/ArtifactSchema.cpp
     src/core/model/ProjectConfig.h
     src/core/model/LifecycleArtifacts.h
     src/core/model/WorkItem.h
@@ -36,6 +38,8 @@ add_library(plm_core STATIC
     src/core/service/LifecycleService.cpp
     src/core/service/WorkspaceService.h
     src/core/service/WorkspaceService.cpp
+    src/core/service/AutoTagEngine.h
+    src/core/service/AutoTagEngine.cpp
 )
 
 target_include_directories(plm_core PUBLIC
@@ -64,6 +68,8 @@ if (BUILD_PLM_GUI)
         src/ui/MainWindow.h
         src/ui/MainWindow.cpp
         src/ui/common/AppSettings.h
+        src/ui/common/BeveledBadgeDelegate.h
+        src/ui/common/BeveledBadgeDelegate.cpp
         src/ui/common/ConfigurableColumnsHelper.h
         src/ui/common/ConfigurableColumnsHelper.cpp
         src/ui/common/CustomFilterBar.h
@@ -75,6 +81,10 @@ if (BUILD_PLM_GUI)
         src/ui/common/HistoryDiffWidget.cpp
         src/ui/common/IconProvider.h
         src/ui/common/TableStyleHelper.h
+        src/ui/common/TagEditorWidget.h
+        src/ui/common/TagEditorWidget.cpp
+        src/ui/common/TagPillDelegate.h
+        src/ui/common/TagPillDelegate.cpp
         src/ui/common/TraceabilityGraphWidget.h
         src/ui/common/TraceabilityGraphWidget.cpp
         src/ui/dialogs/SettingsDialog.h
@@ -149,6 +159,11 @@ if (BUILD_PLM_GUI)
     target_link_libraries(test_gui_workflows PRIVATE plm_ui Qt6::Test)
     add_test(NAME test_gui_workflows COMMAND test_gui_workflows)
     set_tests_properties(test_gui_workflows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    add_executable(test_tags tests/test_tags.cpp)
+    target_link_libraries(test_tags PRIVATE plm_core plm_ui Qt6::Test Qt6::Widgets)
+    add_test(NAME test_tags COMMAND test_tags)
+    set_tests_properties(test_tags PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 # ---------------------------------------------------------------------------

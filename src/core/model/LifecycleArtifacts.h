@@ -72,6 +72,7 @@ struct Milestone {
     QString status = QStringLiteral("Planned"); // Planned, Active, AtRisk, Completed, Missed
     QString owner;
     QString description;
+    QStringList tags;
     QString createdAt;
     QString updatedAt;
 

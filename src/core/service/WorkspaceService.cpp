@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMap>
+#include <algorithm>
 
 namespace plm {
 
@@ -691,6 +692,51 @@ QList<IndexedArtifactSummary> WorkspaceService::allArtifacts(const QString& proj
         }
     }
     return filtered;
+}
+
+QStringList WorkspaceService::collectAllManualTags() const {
+    if (!isOpen()) return {};
+    QMap<QString, QString> deduped; // lower -> canonical first-seen trimmed tag
+    auto addTags = [&](const QStringList& tags) {
+        for (const QString& raw : tags) {
+            const QString t = raw.trimmed();
+            if (t.isEmpty()) continue;
+            const QString key = t.toLower();
+            if (!deduped.contains(key)) {
+                deduped.insert(key, t);
+            }
+        }
+    };
+
+    for (const QString& p : collectProjectAndSubprojectPaths(QString(), true)) {
+        for (const auto& w : m_repo.loadWorkItems(p))   addTags(w.tags);
+        for (const auto& r : m_repo.loadRequirements(p)) addTags(r.tags);
+        for (const auto& tc : m_repo.loadTestCases(p))   addTags(tc.tags);
+        for (const auto& fi : m_repo.loadFmeaItems(p))   addTags(fi.tags);
+        for (const auto& ms : m_repo.loadMilestones(p))  addTags(ms.tags);
+    }
+
+    QStringList out = deduped.values();
+    std::sort(out.begin(), out.end(), [](const QString& a, const QString& b) {
+        return QString::localeAwareCompare(a.toLower(), b.toLower()) < 0;
+    });
+    return out;
+}
+
+LinkTagSummary WorkspaceService::collectLinkTagSummary() const {
+    LinkTagSummary out;
+    if (!isOpen()) return out;
+    for (const auto& lk : m_index.allLinks()) {
+        if (lk.relation != QLatin1String("references")) {
+            out.linkedIds.insert(lk.sourceId);
+            out.linkedIds.insert(lk.targetId);
+        }
+        if (lk.suspect) {
+            out.suspectIds.insert(lk.sourceId);
+            out.suspectIds.insert(lk.targetId);
+        }
+    }
+    return out;
 }
 
 QList<ArtifactHistoryEntry> WorkspaceService::artifactHistory(const QString& artifactId) const {

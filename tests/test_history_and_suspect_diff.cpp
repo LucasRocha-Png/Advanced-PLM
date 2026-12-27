@@ -318,6 +318,52 @@ private slots:
         QCOMPARE(wikiHist[1].changes.size(), 1);
         QCOMPARE(wikiHist[1].changes[0].field, QStringLiteral("Content"));
     }
+
+    void typeSpecificFieldDiffs() {
+        WorkItem cr1;
+        cr1.id = QStringLiteral("SYS-CR-001");
+        cr1.workItemType = QStringLiteral("ChangeRequest");
+        cr1.summary = QStringLiteral("Change busbar");
+        cr1.ccbDecision = QStringLiteral("Pending Review");
+        cr1.costImpact = QStringLiteral("+$50");
+
+        WorkItem cr2 = cr1;
+        cr2.ccbDecision = QStringLiteral("Approved");
+        cr2.costImpact = QStringLiteral("+$28");
+        const auto crDiff = YamlSerializer::diffWorkItem(cr1, cr2);
+        QCOMPARE(crDiff.size(), 2);
+        QCOMPARE(crDiff[0].field, QStringLiteral("Cost Impact"));
+        QCOMPARE(crDiff[1].field, QStringLiteral("CCB Disposition"));
+
+        Requirement r1;
+        r1.id = QStringLiteral("SYS-REQ-002");
+        r1.reqType = QStringLiteral("Safety");
+        r1.typeFields.insert(QStringLiteral("ftti"), QStringLiteral("200 ms"));
+        Requirement r2 = r1;
+        r2.typeFields.insert(QStringLiteral("ftti"), QStringLiteral("100 ms"));
+        const auto rDiff = YamlSerializer::diffRequirement(r1, r2);
+        QCOMPARE(rDiff.size(), 1);
+        QVERIFY(rDiff[0].field.contains(QStringLiteral("FTTI")));
+
+        FmeaItem f1;
+        f1.id = QStringLiteral("SYS-FM-002");
+        f1.typeFields.insert(QStringLiteral("four_m_category"), QStringLiteral("Man (Operator)"));
+        FmeaItem f2 = f1;
+        f2.typeFields.insert(QStringLiteral("four_m_category"), QStringLiteral("Machine"));
+        const auto fDiff = YamlSerializer::diffFmeaItem(f1, f2);
+        QCOMPARE(fDiff.size(), 1);
+        QVERIFY(fDiff[0].field.contains(QStringLiteral("4M")));
+
+        TestCase tc1;
+        tc1.id = QStringLiteral("SYS-TC-002");
+        tc1.executionType = QStringLiteral("Automated");
+        tc1.typeFields.insert(QStringLiteral("script_path"), QStringLiteral("tests/v1.py"));
+        TestCase tc2 = tc1;
+        tc2.typeFields.insert(QStringLiteral("script_path"), QStringLiteral("tests/v2.py"));
+        const auto tcDiff = YamlSerializer::diffTestCase(tc1, tc2);
+        QCOMPARE(tcDiff.size(), 1);
+        QVERIFY(tcDiff[0].field.contains(QStringLiteral("Script")));
+    }
 };
 
 QTEST_MAIN(TestHistoryAndSuspectDiff)

@@ -9,6 +9,7 @@
 #include <QGraphicsScene>
 #include <QGraphicsSceneHoverEvent>
 #include <QGraphicsSceneMouseEvent>
+#include <QLinearGradient>
 #include <QMap>
 #include <QPainter>
 #include <QPainterPath>
@@ -18,6 +19,7 @@
 #include <QQueue>
 #include <QShowEvent>
 #include <QStyleOptionGraphicsItem>
+#include <QVarLengthArray>
 #include <QVector>
 #include <QWheelEvent>
 #include <algorithm>
@@ -29,23 +31,136 @@ namespace plm {
 
 namespace {
 
-// Exact integer card geometry so edges and text baselines land on integer pixels
-constexpr int kNodeW = 224;
-constexpr int kNodeH = 56;
-constexpr int kHalfNodeW = kNodeW / 2; // 112
-constexpr int kHalfNodeH = kNodeH / 2; // 28
-constexpr int kAccentBarW = 4;
+// Exact integer card width and dynamic height geometry
+constexpr int kNodeW = 240;
+constexpr int kHalfNodeW = kNodeW / 2; // 120
+constexpr int kCardBorderPad = 2;      // 1px outer border + 1px inner bevel
+constexpr int kTitleBarH = 21;
+constexpr int kFooterH = 18;
+constexpr int kBodyPadX = 8;
+constexpr int kBodyIconSize = 16;
+constexpr int kBodyIconGap = 8;
+constexpr int kBodyPadY = 6;
+constexpr int kBodyTitleW = kNodeW - 2 * kCardBorderPad - 2 * kBodyPadX - kBodyIconSize - kBodyIconGap; // 196
+constexpr int kMinNodeH = 76;
 
-constexpr qreal kColGap = 116.0;
-constexpr qreal kColSpacing = static_cast<qreal>(kNodeW) + kColGap; // 340
+constexpr qreal kColGap = 152.0;
+constexpr qreal kColSpacing = static_cast<qreal>(kNodeW) + kColGap; // 392
 constexpr qreal kCardGapY = 12.0;
-constexpr qreal kCardPitchY = static_cast<qreal>(kNodeH) + kCardGapY; // 68
-constexpr qreal kClusterGapY = 44.0;
-constexpr qreal kHeaderOffsetY = 22.0;
+constexpr qreal kGroupOuterGapY = 18.0;
 constexpr qreal kOrphanGapY = 64.0;
 constexpr qreal kOrphanGapX = 24.0;
 constexpr qreal kMinScale = 0.15;
 constexpr qreal kMaxScale = 3.0;
+
+constexpr int kGridSpacing = 12;
+constexpr int kGroupPadX = 12;
+constexpr int kGroupPadBottom = 12;
+constexpr int kGroupTitleGap = 10;
+constexpr int kGroupTitleInsetX = 10;
+
+struct GraphTheme {
+    bool dark = false;
+    QColor canvasBg;
+    QColor canvasDot;
+    QColor groupShadow;
+    QColor groupHighlight;
+    QColor groupTitle;
+    QColor groupDividerTitle;
+    QColor cardBorder;
+    QColor cardFocusBorder;
+    QColor cardHoverBorder;
+    QColor cardBevelLight;
+    QColor cardBevelDark;
+    QColor titleBarTop;
+    QColor titleBarBottom;
+    QColor titleBarSep;
+    QColor bodyBg;
+    QColor bodyText;
+    QColor footerBg;
+    QColor footerSep;
+    QColor footerText;
+    QColor edgeLabelBg;
+    QColor edgeLabelBevelLight;
+    QColor edgeLabelBevelDark;
+};
+
+GraphTheme makeGraphTheme(const QPalette& pal) {
+    GraphTheme t;
+    t.dark = pal.color(QPalette::Base).lightness() < 128;
+    if (t.dark) {
+        t.canvasBg = QColor(QStringLiteral("#22252A"));
+        t.canvasDot = QColor(QStringLiteral("#4B525E"));
+        t.groupShadow = QColor(QStringLiteral("#111317"));
+        t.groupHighlight = QColor(QStringLiteral("#3B4049"));
+        t.groupTitle = QColor(QStringLiteral("#E2E8F0"));
+        t.groupDividerTitle = QColor(QStringLiteral("#94A3B8"));
+        t.cardBorder = QColor(QStringLiteral("#101216"));
+        t.cardFocusBorder = QColor(QStringLiteral("#93C5FD"));
+        t.cardHoverBorder = QColor(QStringLiteral("#60A5FA"));
+        t.cardBevelLight = QColor(255, 255, 255, 55);
+        t.cardBevelDark = QColor(0, 0, 0, 145);
+        t.titleBarTop = QColor(QStringLiteral("#162C56"));
+        t.titleBarBottom = QColor(QStringLiteral("#21407A"));
+        t.titleBarSep = QColor(QStringLiteral("#0E1D3B"));
+        t.bodyBg = pal.base().color();
+        t.bodyText = pal.text().color();
+        t.footerBg = QColor(QStringLiteral("#2E3238"));
+        t.footerSep = QColor(QStringLiteral("#1B1E23"));
+        t.footerText = QColor(QStringLiteral("#CBD5E1"));
+        t.edgeLabelBg = QColor(QStringLiteral("#2B2F36"));
+        t.edgeLabelBevelLight = QColor(QStringLiteral("#464C56"));
+        t.edgeLabelBevelDark = QColor(QStringLiteral("#16181C"));
+    } else {
+        t.canvasBg = QColor(QStringLiteral("#D8D8D4"));
+        t.canvasDot = QColor(QStringLiteral("#9A9A96"));
+        t.groupShadow = QColor(QStringLiteral("#969692"));
+        t.groupHighlight = QColor(QStringLiteral("#F4F4F2"));
+        t.groupTitle = QColor(QStringLiteral("#1E293B"));
+        t.groupDividerTitle = QColor(QStringLiteral("#475569"));
+        t.cardBorder = QColor(QStringLiteral("#4B5563"));
+        t.cardFocusBorder = QColor(QStringLiteral("#0F172A"));
+        t.cardHoverBorder = QColor(QStringLiteral("#1D4ED8"));
+        t.cardBevelLight = QColor(255, 255, 255, 175);
+        t.cardBevelDark = QColor(0, 0, 0, 90);
+        t.titleBarTop = QColor(QStringLiteral("#10246E"));
+        t.titleBarBottom = QColor(QStringLiteral("#10246E"));
+        t.titleBarSep = QColor(QStringLiteral("#091542"));
+        t.bodyBg = pal.base().color();
+        t.bodyText = pal.text().color();
+        t.footerBg = QColor(QStringLiteral("#D6D6D2"));
+        t.footerSep = QColor(QStringLiteral("#B0B0AA"));
+        t.footerText = QColor(QStringLiteral("#374151"));
+        t.edgeLabelBg = QColor(QStringLiteral("#F4F4F0"));
+        t.edgeLabelBevelLight = QColor(255, 255, 255);
+        t.edgeLabelBevelDark = QColor(QStringLiteral("#B8B8B0"));
+    }
+    return t;
+}
+
+QColor statusDotColor(const QString& status, bool isMissing, bool hasSuspect) {
+    if (isMissing) return QColor(QStringLiteral("#DC2626"));
+    const QString s = status.trimmed().toLower();
+    if (s == QLatin1String("blocked") || s == QLatin1String("failed") || s == QLatin1String("fail") ||
+        s == QLatin1String("rejected") || s == QLatin1String("critical")) {
+        return QColor(QStringLiteral("#DC2626"));
+    }
+    if (s == QLatin1String("implemented") || s == QLatin1String("approved") || s == QLatin1String("done") ||
+        s == QLatin1String("closed") || s == QLatin1String("passed") || s == QLatin1String("pass") ||
+        s == QLatin1String("verified") || s == QLatin1String("released")) {
+        return QColor(QStringLiteral("#16A34A"));
+    }
+    if (s == QLatin1String("inreview") || s == QLatin1String("in review") ||
+        s == QLatin1String("inprogress") || s == QLatin1String("in progress") ||
+        s == QLatin1String("active") || s == QLatin1String("open")) {
+        return QColor(QStringLiteral("#2563EB"));
+    }
+    if (hasSuspect || s == QLatin1String("draft") || s == QLatin1String("pending") ||
+        s == QLatin1String("conditionalpass")) {
+        return QColor(QStringLiteral("#D97706"));
+    }
+    return QColor(QStringLiteral("#64748B"));
+}
 
 QFont makeGraphFont(int deltaPt, bool bold = false) {
     QFont f = QApplication::font();
@@ -64,28 +179,88 @@ QFont makeGraphFont(int deltaPt, bool bold = false) {
     return f;
 }
 
-QColor accentColorForType(ArtifactType type) {
-    switch (type) {
-    case ArtifactType::Requirement:
-    case ArtifactType::RequirementSpec:
-        return QColor(QStringLiteral("#2563EB")); // blue
-    case ArtifactType::WorkItem:
-        return QColor(QStringLiteral("#0D9488")); // teal
-    case ArtifactType::TestCase:
-    case ArtifactType::TestSuite:
-    case ArtifactType::TestPlan:
-    case ArtifactType::TestExecution:
-        return QColor(QStringLiteral("#16A34A")); // green
-    case ArtifactType::FmeaItem:
-    case ArtifactType::FmeaAnalysis:
-        return QColor(QStringLiteral("#EA580C")); // orange
-    case ArtifactType::WikiPage:
-        return QColor(QStringLiteral("#7C3AED")); // purple
-    case ArtifactType::Milestone:
-    case ArtifactType::Baseline:
-        return QColor(QStringLiteral("#64748B")); // slate
+struct TitleWrapLayout {
+    int height = 0;
+    int flags = Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
+};
+
+TitleWrapLayout measureTitleWrap(const QString& rawTitle) {
+    const QString titleText = rawTitle.trimmed().isEmpty() ? QObject::tr("(Untitled)") : rawTitle;
+    const QFont titleFont = makeGraphFont(0, true);
+    const QFontMetrics fm(titleFont);
+
+    int flags = Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
+    QRect bounds = fm.boundingRect(QRect(0, 0, kBodyTitleW, 4000), flags, titleText);
+    if (bounds.width() > kBodyTitleW) {
+        flags = Qt::AlignLeft | Qt::AlignTop | Qt::TextWrapAnywhere;
+        bounds = fm.boundingRect(QRect(0, 0, kBodyTitleW, 4000), flags, titleText);
     }
-    return QColor(QStringLiteral("#64748B"));
+    return {std::max(kBodyIconSize + 2, bounds.height() + 2), flags};
+}
+
+int computeNodeHeight(const QString& rawTitle) {
+    const TitleWrapLayout layout = measureTitleWrap(rawTitle);
+    const int bodyH = kBodyPadY + layout.height + kBodyPadY;
+    int totalH = kCardBorderPad + kTitleBarH + 1 + bodyH + 1 + kFooterH + kCardBorderPad;
+    if (totalH % 2 != 0) {
+        ++totalH;
+    }
+    return std::max(kMinNodeH, totalH);
+}
+
+void drawPinIndicator(QPainter* painter, const QRect& box, const QColor& color) {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const qreal cx = box.center().x();
+    const qreal cy = box.center().y();
+    // Crisp tilted engineering pushpin / diamond marker
+    QPolygonF head;
+    head << QPointF(cx - 1.5, cy - 4.5)
+         << QPointF(cx + 4.0, cy - 1.5)
+         << QPointF(cx + 1.5, cy + 1.0)
+         << QPointF(cx - 2.5, cy - 1.0);
+    painter->setPen(QPen(color, 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter->setBrush(color);
+    painter->drawPolygon(head);
+    painter->drawLine(QPointF(cx - 0.5, cy + 0.2), QPointF(cx - 4.0, cy + 4.5));
+    painter->restore();
+}
+
+void drawWarningTriangle(QPainter* painter, const QRect& box, bool darkMode) {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const qreal l = box.left() + 0.5;
+    const qreal r = box.right() + 0.5;
+    const qreal t = box.top() + 0.5;
+    const qreal b = box.bottom() + 0.5;
+    const qreal cx = (l + r) * 0.5;
+    QPolygonF tri;
+    tri << QPointF(cx, t) << QPointF(r, b) << QPointF(l, b);
+    painter->setPen(QPen(darkMode ? QColor(QStringLiteral("#92400E")) : QColor(QStringLiteral("#78350F")),
+                         1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+    painter->setBrush(QColor(QStringLiteral("#F59E0B")));
+    painter->drawPolygon(tri);
+
+    painter->setPen(QPen(QColor(QStringLiteral("#1F2937")), 1.25, Qt::SolidLine, Qt::RoundCap));
+    const qreal topBang = t + (b - t) * 0.34;
+    const qreal botBang = t + (b - t) * 0.66;
+    painter->drawLine(QPointF(cx, topBang), QPointF(cx, botBang));
+    painter->drawPoint(QPointF(cx, t + (b - t) * 0.84));
+    painter->restore();
+}
+
+void drawBrokenMark(QPainter* painter, const QRect& box) {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const QRectF r = QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5);
+    painter->setPen(QPen(QColor(QStringLiteral("#991B1B")), 1.0));
+    painter->setBrush(QColor(QStringLiteral("#DC2626")));
+    painter->drawEllipse(r);
+    painter->setPen(QPen(Qt::white, 1.3, Qt::SolidLine, Qt::RoundCap));
+    const qreal m = 2.6;
+    painter->drawLine(QPointF(r.left() + m, r.top() + m), QPointF(r.right() - m, r.bottom() - m));
+    painter->drawLine(QPointF(r.right() - m, r.top() + m), QPointF(r.left() + m, r.bottom() - m));
+    painter->restore();
 }
 
 int globalLayerForType(ArtifactType type) {
@@ -147,61 +322,6 @@ QString fallbackProjectLabel(const QString& projectPath) {
 QString formatVer(const QString& v) {
     if (v.isEmpty()) return {};
     return v.startsWith(QLatin1Char('v'), Qt::CaseInsensitive) ? v : QStringLiteral("v%1").arg(v);
-}
-
-// Draw clean 1-to-2 line word-wrapped text with exact integer line spacing and zero 3rd-line clipping
-void drawTwoLineElidedText(QPainter* painter, const QRect& rect, const QFont& font, const QString& text) {
-    if (text.isEmpty() || rect.width() <= 8 || rect.height() <= 8) return;
-    painter->setFont(font);
-    const QFontMetrics fm(font);
-    const int lineH = std::max(1, fm.lineSpacing());
-
-    if (fm.horizontalAdvance(text) <= rect.width() || rect.height() < lineH * 2 - 2) {
-        const QString elided = fm.elidedText(text, Qt::ElideRight, rect.width());
-        painter->drawText(QRect(rect.left(), rect.top(), rect.width(), std::min(rect.height(), lineH)),
-                          Qt::AlignLeft | Qt::AlignVCenter, elided);
-        return;
-    }
-
-    // Greedy word-wrap for line 1
-    QString line1;
-    QString rest;
-    const QStringList words = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (words.size() <= 1) {
-        // Single long token: split by characters that fit on line 1
-        int splitIdx = 1;
-        while (splitIdx < text.size() && fm.horizontalAdvance(text.left(splitIdx + 1)) <= rect.width()) {
-            ++splitIdx;
-        }
-        line1 = text.left(splitIdx);
-        rest = text.mid(splitIdx);
-    } else {
-        int idx = 0;
-        while (idx < words.size()) {
-            const QString candidate = line1.isEmpty() ? words[idx] : (line1 + QLatin1Char(' ') + words[idx]);
-            if (fm.horizontalAdvance(candidate) <= rect.width()) {
-                line1 = candidate;
-                ++idx;
-            } else {
-                if (line1.isEmpty()) {
-                    line1 = fm.elidedText(words[idx], Qt::ElideRight, rect.width());
-                    ++idx;
-                }
-                break;
-            }
-        }
-        if (idx < words.size()) {
-            rest = words.mid(idx).join(QLatin1Char(' '));
-        }
-    }
-
-    painter->drawText(QRect(rect.left(), rect.top(), rect.width(), lineH),
-                      Qt::AlignLeft | Qt::AlignVCenter, line1);
-    if (!rest.isEmpty()) {
-        const QString line2 = fm.elidedText(rest, Qt::ElideRight, rect.width());
-        painter->drawText(QRect(rect.left(), rect.top() + lineH, rect.width(), lineH),
-                          Qt::AlignLeft | Qt::AlignVCenter, line2);
-    }
 }
 
 struct OrientedRelation {
@@ -338,53 +458,141 @@ QVector<qreal> packClusterTopsPAV(const QVector<ClusterSpan>& spans, qreal minGa
     return result;
 }
 
+constexpr int kHeaderIconSize = 14;
+constexpr int kHeaderIconGap  = 5;
+
+QString formatHeaderDisplayTitle(const QString& title,
+                                 TraceabilityGraphWidget::HeaderDirection dir,
+                                 int hopCount) {
+    if (dir != TraceabilityGraphWidget::HeaderDirection::None && hopCount > 1) {
+        return QStringLiteral("(%1) %2").arg(hopCount).arg(title);
+    }
+    return title;
+}
+
+struct GroupTitleLayout {
+    QString displayTitle;
+    int firstLineH = 16;
+    int textWidth = 60;
+    int textHeight = 16;
+    int totalHeight = 16;
+    int iconAdvance = 0;
+};
+
+GroupTitleLayout computeGroupTitleLayout(const QString& title,
+                                         qreal contentWidth,
+                                         TraceabilityGraphWidget::HeaderDirection dir,
+                                         int hopCount) {
+    const QFont hdrFont = makeGraphFont(0, true);
+    const QFontMetrics fm(hdrFont);
+
+    const int groupW = static_cast<int>(std::max(120.0, std::round(contentWidth))) + 2 * kGroupPadX;
+    const int iconAdvance = (dir != TraceabilityGraphWidget::HeaderDirection::None)
+        ? (kHeaderIconSize + kHeaderIconGap)
+        : 0;
+    const int maxTextW = std::max(60, groupW - 2 * kGroupTitleInsetX - iconAdvance);
+    const QString displayTitle = formatHeaderDisplayTitle(title, dir, hopCount);
+
+    const QRect textBounds = fm.boundingRect(
+        QRect(0, 0, maxTextW, 2000),
+        Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+        displayTitle);
+
+    GroupTitleLayout out;
+    out.displayTitle = displayTitle;
+    out.firstLineH = std::max(kHeaderIconSize, fm.height());
+    out.textWidth = std::min(maxTextW, std::max(24, textBounds.width() + 2));
+    out.textHeight = std::max(kHeaderIconSize, textBounds.height());
+    out.totalHeight = out.textHeight;
+    out.iconAdvance = iconAdvance;
+    return out;
+}
+
 } // namespace
 
 // ===========================================================================
-// GraphGroupItem (Clean airy IBM ENI-style floating cluster header)
+// GraphGroupItem (Classic Qt QGroupBox etched double-line groove container)
 // ===========================================================================
 class GraphGroupItem : public QGraphicsItem {
 public:
     GraphGroupItem(const QString& title,
-                   const QPointF& anchorTopLeft,
-                   qreal width,
-                   bool isSectionDivider)
+                   const QRectF& contentRect,
+                   bool isSectionDivider,
+                   TraceabilityGraphWidget::HeaderDirection direction,
+                   int hopCount,
+                   const QString& tooltip)
         : m_title(title),
-          m_width(std::max(120.0, std::round(width))),
-          m_isSectionDivider(isSectionDivider) {
-        setPos(std::round(anchorTopLeft.x()), std::round(anchorTopLeft.y()));
+          m_titleLayout(computeGroupTitleLayout(title, contentRect.width(), direction, hopCount)),
+          m_isSectionDivider(isSectionDivider),
+          m_direction(direction),
+          m_hopCount(hopCount) {
+        const qreal itemLeft = std::round(contentRect.left() - kGroupPadX);
+        const qreal itemTop = std::round(contentRect.top() - kGroupTitleGap - m_titleLayout.totalHeight);
+        m_width = std::round(contentRect.width() + 2.0 * kGroupPadX);
+        m_frameTop = static_cast<int>(std::round(m_titleLayout.firstLineH * 0.5));
+        m_frameBottom = static_cast<int>(std::round(
+            m_titleLayout.totalHeight + kGroupTitleGap + contentRect.height() + kGroupPadBottom));
+        m_height = static_cast<qreal>(m_frameBottom + 1);
+
+        setPos(itemLeft, itemTop);
         setZValue(-10.0);
         setFlag(QGraphicsItem::ItemIsSelectable, false);
         setAcceptedMouseButtons(Qt::NoButton);
+        if (!tooltip.isEmpty()) {
+            setToolTip(tooltip);
+        }
     }
 
     QRectF boundingRect() const override {
-        return QRectF(0.0, -2.0, m_width + 2.0, 22.0);
+        return QRectF(0.0, 0.0, m_width + 1.0, m_height + 1.0);
     }
 
     void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
         const QPalette pal = widget ? widget->palette() : QApplication::palette();
+        const GraphTheme theme = makeGraphTheme(pal);
+
+        const int wInt = static_cast<int>(m_width);
+        const int frameH = std::max(8, m_frameBottom - m_frameTop + 1);
 
         painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        painter->setBrush(Qt::NoBrush);
+
+        // Classic Qt QGroupBox thin etched double-line groove rectangle (outer shadow + inner highlight)
+        painter->setPen(QPen(theme.groupShadow, 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        painter->drawRect(0, m_frameTop, wInt - 2, frameH - 2);
+        painter->setPen(QPen(theme.groupHighlight, 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+        painter->drawRect(1, m_frameTop + 1, wInt - 2, frameH - 2);
+
+        // Cleanly break the top border line behind the title (+ icon)
+        const int breakX = kGroupTitleInsetX - 4;
+        const int maxBreakW = std::max(24, wInt - breakX - 6);
+        const int breakW = std::min(maxBreakW, m_titleLayout.iconAdvance + m_titleLayout.textWidth + 8);
+        const int breakH = m_titleLayout.totalHeight + 2;
+        painter->fillRect(QRect(breakX, 0, breakW, breakH), theme.canvasBg);
+
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setRenderHint(QPainter::TextAntialiasing, true);
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-        const QFont hdrFont = makeGraphFont(0, true);
-        painter->setFont(hdrFont);
-        const QFontMetrics fm(hdrFont);
+        int textX = kGroupTitleInsetX;
+        if (m_direction != TraceabilityGraphWidget::HeaderDirection::None) {
+            const QIcon dirIcon = (m_direction == TraceabilityGraphWidget::HeaderDirection::Upstream)
+                ? IconProvider::upstream()
+                : IconProvider::downstream();
+            if (!dirIcon.isNull()) {
+                const int iconY = std::max(0, (m_titleLayout.firstLineH - kHeaderIconSize) / 2);
+                dirIcon.paint(painter, QRect(kGroupTitleInsetX, iconY, kHeaderIconSize, kHeaderIconSize));
+            }
+            textX += m_titleLayout.iconAdvance;
+        }
 
-        QColor titleCol = m_isSectionDivider ? pal.placeholderText().color() : pal.text().color();
-        painter->setPen(titleCol);
-        const int wInt = static_cast<int>(m_width);
-        const QString elided = fm.elidedText(m_title, Qt::ElideMiddle, wInt);
-        painter->drawText(QRect(0, 0, wInt, 16), Qt::AlignLeft | Qt::AlignVCenter, elided);
-
-        // Subtle crisp 1px underline anchoring the floating header to its cards
-        painter->setRenderHint(QPainter::Antialiasing, false);
-        QColor ruleCol = pal.mid().color();
-        ruleCol.setAlpha(m_isSectionDivider ? 160 : 105);
-        painter->setPen(QPen(ruleCol, 1.0));
-        painter->drawLine(0, 18, wInt, 18);
+        const int textW = std::max(40, wInt - textX - kGroupTitleInsetX);
+        painter->setFont(makeGraphFont(0, true));
+        painter->setPen(m_isSectionDivider ? theme.groupDividerTitle : theme.groupTitle);
+        painter->drawText(QRect(textX, 0, textW, m_titleLayout.totalHeight + 2),
+                          Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                          m_titleLayout.displayTitle);
 
         painter->restore();
         Q_UNUSED(option);
@@ -392,12 +600,18 @@ public:
 
 private:
     QString m_title;
-    qreal m_width = kNodeW;
+    GroupTitleLayout m_titleLayout;
+    qreal m_width = kNodeW + 2 * kGroupPadX;
+    qreal m_height = 48.0;
+    int m_frameTop = 8;
+    int m_frameBottom = 46;
     bool m_isSectionDivider = false;
+    TraceabilityGraphWidget::HeaderDirection m_direction = TraceabilityGraphWidget::HeaderDirection::None;
+    int m_hopCount = 0;
 };
 
 // ===========================================================================
-// GraphNodeItem (Compact 224x56 sharp rectangular Kanban card)
+// GraphNodeItem (Classic 3D Raised PLM Artifact Card with Dynamic Full-Wrap Height)
 // ===========================================================================
 class GraphNodeItem : public QGraphicsItem {
 public:
@@ -414,6 +628,8 @@ public:
         : m_owner(owner),
           m_summary(summary),
           m_displayId(displayId.isEmpty() ? summary.id : displayId),
+          m_height(computeNodeHeight(summary.title)),
+          m_halfH(m_height / 2),
           m_incomingCount(incomingCount),
           m_outgoingCount(outgoingCount),
           m_hasSuspect(hasSuspect),
@@ -449,7 +665,8 @@ public:
     }
 
     QString artifactId() const { return m_summary.id; }
-    QRectF sceneNodeRect() const { return mapRectToScene(boundingRect()); }
+    QRect cardIntRect() const { return QRect(-kHalfNodeW, -m_halfH, kNodeW, m_height); }
+    QRectF sceneNodeRect() const { return mapRectToScene(QRectF(cardIntRect())); }
     void setDisplayMode(TraceabilityGraphWidget::NodeDisplayMode mode) {
         if (m_displayMode != mode) {
             m_displayMode = mode;
@@ -458,141 +675,223 @@ public:
     }
 
     QRectF boundingRect() const override {
-        return QRectF(-kHalfNodeW, -kHalfNodeH, kNodeW, kNodeH);
+        return QRectF(-kHalfNodeW - 2.0, -m_halfH - 2.0, kNodeW + 4.0, m_height + 4.0);
+    }
+
+    QPainterPath shape() const override {
+        QPainterPath p;
+        p.addRect(QRectF(cardIntRect()));
+        return p;
     }
 
     void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
         const QPalette pal = widget ? widget->palette() : QApplication::palette();
-        const QRect cardRect(-kHalfNodeW, -kHalfNodeH, kNodeW, kNodeH);
+        const GraphTheme theme = makeGraphTheme(pal);
+        const QRect cardRect = cardIntRect();
+        const QRect innerRect = cardRect.adjusted(1, 1, -1, -1);
         const bool selected = isSelected();
 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, false);
-        painter->setRenderHint(QPainter::TextAntialiasing, true);
-        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-        // Crisp rectangular card fill
-        painter->fillRect(cardRect, pal.base());
+        // Section rects inside inner 1px border (0px sharp corners throughout)
+        const QRect titleBarRect(innerRect.left(), innerRect.top(), innerRect.width(), kTitleBarH);
+        const int titleSepY = titleBarRect.bottom() + 1;
+        const int bodyTop = titleSepY + 1;
+        const int footerTop = innerRect.bottom() - kFooterH + 1;
+        const int footerSepY = footerTop - 1;
+        const int bodyH = std::max(1, footerSepY - bodyTop);
+        const QRect bodyRect(innerRect.left(), bodyTop, innerRect.width(), bodyH);
+        const QRect footerRect(innerRect.left(), footerTop, innerRect.width(), kFooterH);
 
-        // Left 4px vertical type accent bar
-        const QColor accent = m_isMissing ? QColor(QStringLiteral("#DC2626"))
-                                          : accentColorForType(m_summary.type);
-        painter->fillRect(QRect(cardRect.left(), cardRect.top(), kAccentBarW, cardRect.height()), accent);
+        // 1. Classic Dark-Navy Title Bar (vertical gradient)
+        QLinearGradient titleGrad(titleBarRect.topLeft(), titleBarRect.bottomLeft());
+        if (m_isMissing) {
+            titleGrad.setColorAt(0.0, QColor(QStringLiteral("#7F1D1D")));
+            titleGrad.setColorAt(1.0, QColor(QStringLiteral("#991B1B")));
+        } else {
+            titleGrad.setColorAt(0.0, theme.titleBarTop);
+            titleGrad.setColorAt(1.0, theme.titleBarBottom);
+        }
+        painter->fillRect(titleBarRect, titleGrad);
 
-        // Crisp sharp rectangular border (NO rounded corners!)
+        // Title bar bottom 1px separator
+        painter->setPen(m_isMissing ? QColor(QStringLiteral("#450A0A")) : theme.titleBarSep);
+        painter->drawLine(innerRect.left(), titleSepY, innerRect.right(), titleSepY);
+
+        // 2. Clean Base Body
+        painter->fillRect(bodyRect, theme.bodyBg);
+
+        // 3. Classic Sunken/Gray Footer Strip + crisp 1px top hairline
+        painter->setPen(theme.footerSep);
+        painter->drawLine(innerRect.left(), footerSepY, innerRect.right(), footerSepY);
+        painter->fillRect(footerRect, theme.footerBg);
+
+        // 4. Inner 3D raised bevel (1px light top/left, 1px dark bottom/right)
+        painter->setPen(theme.cardBevelLight);
+        painter->drawLine(innerRect.left(), innerRect.top(), innerRect.right() - 1, innerRect.top());
+        painter->drawLine(innerRect.left(), innerRect.top(), innerRect.left(), innerRect.bottom() - 1);
+        painter->setPen(theme.cardBevelDark);
+        painter->drawLine(innerRect.left(), innerRect.bottom(), innerRect.right(), innerRect.bottom());
+        painter->drawLine(innerRect.right(), innerRect.top(), innerRect.right(), innerRect.bottom());
+
+        // 5. Outer 1px crisp dark border (and prominent 2px dark focus border if current/selected)
         painter->setBrush(Qt::NoBrush);
         if (selected || m_isFocus) {
-            painter->setPen(QPen(pal.highlight().color(), 2.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
-            painter->drawRect(QRect(-kHalfNodeW + 1, -kHalfNodeH + 1, kNodeW - 3, kNodeH - 3));
+            const QColor focusCol = m_isMissing ? QColor(QStringLiteral("#DC2626")) : theme.cardFocusBorder;
+            painter->setPen(QPen(focusCol, 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+            painter->drawRect(cardRect.left(), cardRect.top(), cardRect.width() - 1, cardRect.height() - 1);
+            painter->drawRect(cardRect.left() - 1, cardRect.top() - 1, cardRect.width() + 1, cardRect.height() + 1);
         } else if (m_isMissing) {
             painter->setPen(QPen(QColor(QStringLiteral("#DC2626")), 1.0, Qt::DashLine, Qt::SquareCap, Qt::MiterJoin));
-            painter->drawRect(QRect(-kHalfNodeW, -kHalfNodeH, kNodeW - 1, kNodeH - 1));
+            painter->drawRect(cardRect.left(), cardRect.top(), cardRect.width() - 1, cardRect.height() - 1);
         } else if (m_hovered) {
-            painter->setPen(QPen(pal.highlight().color(), 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
-            painter->drawRect(QRect(-kHalfNodeW, -kHalfNodeH, kNodeW - 1, kNodeH - 1));
+            painter->setPen(QPen(theme.cardHoverBorder, 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+            painter->drawRect(cardRect.left(), cardRect.top(), cardRect.width() - 1, cardRect.height() - 1);
         } else {
-            painter->setPen(QPen(pal.mid().color(), 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
-            painter->drawRect(QRect(-kHalfNodeW, -kHalfNodeH, kNodeW - 1, kNodeH - 1));
+            painter->setPen(QPen(theme.cardBorder, 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+            painter->drawRect(cardRect.left(), cardRect.top(), cardRect.width() - 1, cardRect.height() - 1);
         }
 
-        // Re-enable full antialiasing for crisp vector text & icon rendering
+        // Enable antialiasing for crisp icons, vector badges & text
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setRenderHint(QPainter::TextAntialiasing, true);
         painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-        // Exact integer interior content rect
-        const int contentLeft = -kHalfNodeW + kAccentBarW + 7; // -101
-        const int contentTop = -kHalfNodeH + 4;                // -24
-        const int contentRight = kHalfNodeW - 7;               // 105
-        const int contentBottom = kHalfNodeH - 4;              // 24
-        const int contentW = contentRight - contentLeft;       // 206
-
-        const QFont primaryFont = makeGraphFont(0, true);
-        const QFont secondaryFont = makeGraphFont(-1, false);
-        const QFontMetrics primaryFm(primaryFont);
-        const QFontMetrics secondaryFm(secondaryFont);
-
-        const QIcon icon = m_isMissing
+        const QIcon typeIcon = m_isMissing
             ? IconProvider::fmea()
             : IconProvider::artifactType(m_summary.type, m_summary.subType);
-        const QString titleText = m_summary.title.isEmpty() ? QObject::tr("(Untitled)") : m_summary.title;
+        const QString titleText = m_summary.title.trimmed().isEmpty()
+            ? QObject::tr("(Untitled)")
+            : m_summary.title;
         const QString verStr = formatVer(m_summary.version);
-        const QString statusStr = m_isMissing ? QObject::tr("Missing") : m_summary.status;
+        const QString statusStr = m_isMissing ? QObject::tr("Missing") : m_summary.status.trimmed();
 
-        QString badge;
-        if (m_hasSuspect) badge += QStringLiteral("⚠ ");
-        if (m_incomingCount == 0 && m_outgoingCount == 0) badge += QStringLiteral("○");
-        badge = badge.trimmed();
-        const int badgeW = badge.isEmpty() ? 0 : (secondaryFm.horizontalAdvance(badge) + 4);
+        const QFont idFont = makeGraphFont(-1, true);
+        const QFont statusFont = makeGraphFont(-1, false);
+        const QFont bodyFont = makeGraphFont(0, true);
+        const QFont footerFont = makeGraphFont(-1, false);
+        const QFontMetrics idFm(idFont);
+        const QFontMetrics statusFm(statusFont);
+        const QFontMetrics footerFm(footerFont);
 
-        // Paint crisp 16x16 icon at top-left
-        if (!icon.isNull()) {
-            icon.paint(painter, QRect(contentLeft, contentTop + 2, 16, 16));
+        // --- Title Bar Content: Left = small icon + bold white ID | Right = crisp white status + pin ---
+        const int tbPadX = 5;
+        const int tbIconSize = 13;
+        int tbLeft = titleBarRect.left() + tbPadX;
+        if (!typeIcon.isNull()) {
+            const int iconY = titleBarRect.top() + (titleBarRect.height() - tbIconSize) / 2;
+            typeIcon.paint(painter, QRect(tbLeft, iconY, tbIconSize, tbIconSize));
+            tbLeft += tbIconSize + 4;
         }
-        const int textLeft = contentLeft + 20;
-        const int textW = std::max(40, contentRight - textLeft);
 
-        if (m_displayMode == TraceabilityGraphWidget::NodeDisplayMode::TitleFirst) {
-            // Top area: Bold Title (1-2 lines clean wrap/elide)
-            const int footerH = 15;
-            const int titleH = (contentBottom - footerH) - contentTop; // 33px
-            painter->setPen(pal.text().color());
-            drawTwoLineElidedText(painter, QRect(textLeft, contentTop, textW, titleH), primaryFont, titleText);
+        int tbRight = titleBarRect.right() - tbPadX;
+        if (m_isFocus) {
+            const int pinSize = 10;
+            const int pinY = titleBarRect.top() + (titleBarRect.height() - pinSize) / 2;
+            const QRect pinRect(tbRight - pinSize, pinY, pinSize, pinSize);
+            drawPinIndicator(painter, pinRect, QColor(QStringLiteral("#FDE68A")));
+            tbRight -= pinSize + 4;
+        }
 
-            // Bottom muted line: ShortID • v1.0 • Status + suspect/orphan badge
-            const int footerTop = contentBottom - footerH;
-            painter->setFont(secondaryFont);
-            if (badgeW > 0) {
-                painter->setPen(m_hasSuspect ? QColor(QStringLiteral("#D97706")) : pal.placeholderText().color());
-                painter->drawText(QRect(contentRight - badgeW, footerTop, badgeW, footerH),
-                                  Qt::AlignRight | Qt::AlignVCenter, badge);
-            }
+        const int tbAvailW = std::max(32, tbRight - tbLeft);
+        const int desiredIdW = idFm.horizontalAdvance(m_displayId);
+        const int desiredStatusW = statusStr.isEmpty() ? 0 : statusFm.horizontalAdvance(statusStr);
+        int statusW = 0;
+        int idW = tbAvailW;
+        if (desiredStatusW > 0) {
+            const int maxStatusW = std::max(44, tbAvailW - std::min(desiredIdW, tbAvailW / 2) - 6);
+            statusW = std::min(desiredStatusW, maxStatusW);
+            idW = std::max(24, tbAvailW - statusW - 6);
+        }
 
-            QStringList metaParts;
+        painter->setFont(idFont);
+        painter->setPen(Qt::white);
+        painter->drawText(QRect(tbLeft, titleBarRect.top(), idW, titleBarRect.height()),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          idFm.elidedText(m_displayId, Qt::ElideRight, idW));
+
+        if (statusW > 0) {
+            painter->setFont(statusFont);
+            painter->setPen(QColor(255, 255, 255, 240));
+            painter->drawText(QRect(tbRight - statusW, titleBarRect.top(), statusW, titleBarRect.height()),
+                              Qt::AlignRight | Qt::AlignVCenter,
+                              statusFm.elidedText(statusStr, Qt::ElideRight, statusW));
+        }
+
+        // --- Body Content: Left = 16x16 icon | Right = Full wrapped title (NO elision) ---
+        const int bodyIconX = bodyRect.left() + kBodyPadX;
+        const int bodyIconY = bodyRect.top() + kBodyPadY + 1;
+        if (!typeIcon.isNull()) {
+            typeIcon.paint(painter, QRect(bodyIconX, bodyIconY, kBodyIconSize, kBodyIconSize));
+        }
+
+        const int bodyTitleX = bodyIconX + kBodyIconSize + kBodyIconGap;
+        const int bodyTitleH = std::max(kBodyIconSize + 2, bodyRect.height() - 2 * kBodyPadY);
+        const TitleWrapLayout wrapLayout = measureTitleWrap(titleText);
+        painter->setFont(bodyFont);
+        painter->setPen(theme.bodyText);
+        painter->drawText(QRect(bodyTitleX, bodyRect.top() + kBodyPadY, kBodyTitleW, bodyTitleH),
+                          wrapLayout.flags,
+                          titleText);
+
+        // --- Footer Strip: Colored square dot + non-redundant metadata (NO status word!) ---
+        int ftLeft = footerRect.left() + 6;
+        int ftRight = footerRect.right() - 6;
+
+        // Crisp 6x6 colored square dot
+        const int dotSize = 6;
+        const int dotY = footerRect.top() + (footerRect.height() - dotSize) / 2;
+        const QColor dotCol = statusDotColor(m_summary.status, m_isMissing, m_hasSuspect);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, false);
+        painter->fillRect(QRect(ftLeft, dotY, dotSize, dotSize), dotCol);
+        painter->setPen(dotCol.darker(150));
+        painter->drawRect(QRect(ftLeft, dotY, dotSize - 1, dotSize - 1));
+        painter->restore();
+        ftLeft += dotSize + 6;
+
+        // Right-side suspect / orphan vector badge
+        const bool isOrphan = (m_incomingCount == 0 && m_outgoingCount == 0);
+        if (m_isMissing) {
+            const int sz = 11;
+            const int y = footerRect.top() + (footerRect.height() - sz) / 2;
+            drawBrokenMark(painter, QRect(ftRight - sz, y, sz, sz));
+            ftRight -= sz + 4;
+        } else if (m_hasSuspect) {
+            const int sz = 11;
+            const int y = footerRect.top() + (footerRect.height() - sz) / 2;
+            drawWarningTriangle(painter, QRect(ftRight - sz, y, sz, sz), theme.dark);
+            ftRight -= sz + 4;
+        }
+        if (isOrphan && !m_isMissing) {
+            const int sz = 8;
+            const int y = footerRect.top() + (footerRect.height() - sz) / 2;
+            painter->save();
+            painter->setPen(QPen(theme.footerText, 1.1));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawEllipse(QRectF(ftRight - sz + 0.5, y + 0.5, sz - 1.0, sz - 1.0));
+            painter->restore();
+            ftRight -= sz + 4;
+        }
+
+        // Non-redundant metadata: ID ▪ v1.0 (or v1.0 ▪ Discipline in IdFirst mode if available)
+        QStringList metaParts;
+        const QString disc = m_summary.discipline.trimmed();
+        if (m_displayMode == TraceabilityGraphWidget::NodeDisplayMode::IdFirst && !verStr.isEmpty() && !disc.isEmpty()) {
+            metaParts << verStr << disc;
+        } else {
             metaParts << m_displayId;
             if (!verStr.isEmpty()) metaParts << verStr;
-            if (!statusStr.isEmpty()) metaParts << statusStr;
-            const QString footerText = metaParts.join(QStringLiteral(" • "));
-            const int footerAvail = std::max(24, contentW - (badgeW > 0 ? (badgeW + 4) : 0));
-            painter->setPen(m_isMissing ? QColor(QStringLiteral("#DC2626")) : pal.placeholderText().color());
-            painter->drawText(QRect(contentLeft, footerTop, footerAvail, footerH),
-                              Qt::AlignLeft | Qt::AlignVCenter,
-                              secondaryFm.elidedText(footerText, Qt::ElideRight, footerAvail));
-        } else {
-            // IdFirst mode: Top line = Bold ShortID • v1.0 + Status on right
-            const int topH = 17;
-            const int statusW = statusStr.isEmpty() ? 0 : std::min(72, secondaryFm.horizontalAdvance(statusStr) + 4);
-            if (statusW > 0) {
-                painter->setFont(secondaryFont);
-                painter->setPen(m_isMissing ? QColor(QStringLiteral("#DC2626")) : pal.placeholderText().color());
-                painter->drawText(QRect(contentRight - statusW, contentTop, statusW, topH),
-                                  Qt::AlignRight | Qt::AlignVCenter,
-                                  secondaryFm.elidedText(statusStr, Qt::ElideRight, statusW));
-            }
-            const int idAvail = std::max(24, textW - (statusW > 0 ? (statusW + 4) : 0));
-            const QString idHeader = verStr.isEmpty()
-                ? m_displayId
-                : QStringLiteral("%1 • %2").arg(m_displayId, verStr);
-            painter->setFont(primaryFont);
-            painter->setPen(pal.text().color());
-            painter->drawText(QRect(textLeft, contentTop, idAvail, topH),
-                              Qt::AlignLeft | Qt::AlignVCenter,
-                              primaryFm.elidedText(idHeader, Qt::ElideRight, idAvail));
-
-            // Below: Title (1-2 lines) + optional bottom-right badge
-            const int titleTop = contentTop + topH + 2;
-            const int titleH = contentBottom - titleTop; // 29px
-            const int titleW = std::max(24, contentW - (badgeW > 0 ? (badgeW + 4) : 0));
-            painter->setPen(pal.text().color());
-            drawTwoLineElidedText(painter, QRect(contentLeft, titleTop, titleW, titleH), secondaryFont, titleText);
-
-            if (badgeW > 0) {
-                painter->setFont(secondaryFont);
-                painter->setPen(m_hasSuspect ? QColor(QStringLiteral("#D97706")) : pal.placeholderText().color());
-                painter->drawText(QRect(contentRight - badgeW, contentBottom - 15, badgeW, 15),
-                                  Qt::AlignRight | Qt::AlignVCenter, badge);
-            }
+            if (!disc.isEmpty()) metaParts << disc;
         }
+        const QString footerText = metaParts.join(QStringLiteral("  \u25AA  "));
+        const int ftAvail = std::max(24, ftRight - ftLeft);
+        painter->setFont(footerFont);
+        painter->setPen(m_isMissing ? QColor(QStringLiteral("#DC2626")) : theme.footerText);
+        painter->drawText(QRect(ftLeft, footerRect.top(), ftAvail, footerRect.height()),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          footerFm.elidedText(footerText, Qt::ElideRight, ftAvail));
 
         painter->restore();
         Q_UNUSED(option);
@@ -622,6 +921,8 @@ private:
     TraceabilityGraphWidget* m_owner = nullptr;
     IndexedArtifactSummary m_summary;
     QString m_displayId;
+    int m_height = kMinNodeH;
+    int m_halfH = kMinNodeH / 2;
     int m_incomingCount = 0;
     int m_outgoingCount = 0;
     bool m_hasSuspect = false;
@@ -632,7 +933,7 @@ private:
 };
 
 // ===========================================================================
-// GraphEdgeItem (Shared-Trunk Orthogonal Bus + Clutter-Free Vibrant Arrows)
+// GraphEdgeItem (Crisp Orthogonal Stepped Bus + Beveled Rectangular Labels)
 // ===========================================================================
 class GraphEdgeItem : public QGraphicsItem {
 public:
@@ -676,65 +977,112 @@ public:
 
     void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
         const QPalette pal = widget ? widget->palette() : QApplication::palette();
+        const GraphTheme theme = makeGraphTheme(pal);
         const bool selected = isSelected();
 
-        QColor edgeColor(22, 163, 74); // #16A34A vibrant green for healthy links
+        QColor edgeColor(22, 163, 74); // #16A34A crisp green for standard links
         Qt::PenStyle penStyle = Qt::SolidLine;
-        qreal penWidth = m_edge.isReferenceOnly ? 1.6 : 2.1;
+        qreal penWidth = m_edge.isReferenceOnly ? 1.6 : 2.0;
 
         if (m_edge.anyBroken) {
             edgeColor = QColor(220, 38, 38); // #DC2626 crimson red
             penStyle = Qt::DashLine;
-            penWidth = 2.6;
+            penWidth = 2.4;
         } else if (m_edge.anySuspect) {
-            edgeColor = QColor(217, 119, 6); // #D97706 bold amber
+            edgeColor = QColor(217, 119, 6); // #D97706 amber/orange
             penStyle = Qt::DashLine;
-            penWidth = 2.6;
+            penWidth = 2.4;
         }
 
         if (selected || m_hovered) {
-            penWidth = (m_edge.anyBroken || m_edge.anySuspect) ? 3.2 : 3.0;
+            penWidth = (m_edge.anyBroken || m_edge.anySuspect) ? 3.0 : 2.8;
         }
 
         painter->save();
-        painter->setRenderHint(QPainter::Antialiasing, true);
-        painter->setRenderHint(QPainter::TextAntialiasing, true);
 
-        // Orthogonal bus polyline
+        // Crisp orthogonal stepped lines (antialiased off for pixel-sharp 0/90 deg lines)
+        painter->setRenderHint(QPainter::Antialiasing, false);
         QPen pen(edgeColor, penWidth, penStyle, Qt::SquareCap, Qt::MiterJoin);
         painter->setPen(pen);
         painter->setBrush(Qt::NoBrush);
         painter->drawPath(m_path);
 
-        // Crisp filled triangular arrowhead
+        // Clean triangular arrowhead
+        painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setPen(Qt::NoPen);
         painter->setBrush(edgeColor);
         painter->drawPolygon(m_arrowHead);
 
-        // Clutter-free label: only shown when global toggle is on, or edge is suspect/broken/hovered/selected
+        // Beveled rectangular edge label box (0px corners, subtle border, warning icon if suspect)
         const bool drawLabel = m_showAllLabels || m_edge.anySuspect || m_edge.anyBroken || m_hovered || selected;
         if (drawLabel && !m_labelText.isEmpty()) {
             const QRect lblInt = m_labelRect.toAlignedRect();
+            const QRect innerLbl = lblInt.adjusted(1, 1, -1, -1);
+
+            QColor boxBg = theme.edgeLabelBg;
+            QColor boxBorder = theme.dark ? QColor(QStringLiteral("#4B5563")) : QColor(QStringLiteral("#9CA3AF"));
+            QColor bevelL = theme.edgeLabelBevelLight;
+            QColor bevelD = theme.edgeLabelBevelDark;
+            if (selected) {
+                boxBg = pal.highlight().color();
+                boxBorder = pal.highlight().color().darker(130);
+            } else if (m_edge.anyBroken) {
+                boxBg = theme.dark ? QColor(QStringLiteral("#3B1416")) : QColor(QStringLiteral("#FEE2E2"));
+                boxBorder = QColor(QStringLiteral("#DC2626"));
+                bevelL = theme.dark ? QColor(QStringLiteral("#5C1F24")) : QColor(QStringLiteral("#FFF5F5"));
+                bevelD = theme.dark ? QColor(QStringLiteral("#240A0C")) : QColor(QStringLiteral("#FCA5A5"));
+            } else if (m_edge.anySuspect) {
+                boxBg = theme.dark ? QColor(QStringLiteral("#3D2B10")) : QColor(QStringLiteral("#FEF3C7"));
+                boxBorder = QColor(QStringLiteral("#D97706"));
+                bevelL = theme.dark ? QColor(QStringLiteral("#5C4219")) : QColor(QStringLiteral("#FFFBEB"));
+                bevelD = theme.dark ? QColor(QStringLiteral("#261A08")) : QColor(QStringLiteral("#FCD34D"));
+            } else if (m_hovered) {
+                boxBorder = edgeColor;
+            }
+
             painter->setRenderHint(QPainter::Antialiasing, false);
-            painter->fillRect(lblInt, selected ? pal.highlight() : pal.base());
-            QColor borderCol = edgeColor;
-            if (!selected) borderCol.setAlpha(195);
-            painter->setPen(QPen(selected ? pal.highlight().color() : borderCol, 1.0));
+            painter->fillRect(innerLbl, boxBg);
+            if (!selected) {
+                painter->setPen(bevelL);
+                painter->drawLine(innerLbl.left(), innerLbl.top(), innerLbl.right() - 1, innerLbl.top());
+                painter->drawLine(innerLbl.left(), innerLbl.top(), innerLbl.left(), innerLbl.bottom() - 1);
+                painter->setPen(bevelD);
+                painter->drawLine(innerLbl.left(), innerLbl.bottom(), innerLbl.right(), innerLbl.bottom());
+                painter->drawLine(innerLbl.right(), innerLbl.top(), innerLbl.right(), innerLbl.bottom());
+            }
+            painter->setPen(QPen(boxBorder, 1.0, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
             painter->setBrush(Qt::NoBrush);
             painter->drawRect(QRect(lblInt.left(), lblInt.top(), lblInt.width() - 1, lblInt.height() - 1));
+
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setRenderHint(QPainter::TextAntialiasing, true);
+
+            int textLeft = innerLbl.left() + 5;
+            if (m_edge.anyBroken || m_edge.anySuspect) {
+                const int iconSz = 10;
+                const int iconY = innerLbl.top() + (innerLbl.height() - iconSz) / 2;
+                const QRect iconBox(textLeft, iconY, iconSz, iconSz);
+                if (m_edge.anyBroken) {
+                    drawBrokenMark(painter, iconBox);
+                } else {
+                    drawWarningTriangle(painter, iconBox, theme.dark);
+                }
+                textLeft += iconSz + 4;
+            }
 
             const QFont f = makeGraphFont(-1, selected || m_edge.anySuspect || m_edge.anyBroken);
             painter->setFont(f);
             if (selected) {
                 painter->setPen(pal.highlightedText().color());
             } else if (m_edge.anyBroken) {
-                painter->setPen(QColor(220, 38, 38));
+                painter->setPen(theme.dark ? QColor(QStringLiteral("#FCA5A5")) : QColor(QStringLiteral("#B91C1C")));
             } else if (m_edge.anySuspect) {
-                painter->setPen(QColor(217, 119, 6));
+                painter->setPen(theme.dark ? QColor(QStringLiteral("#FCD34D")) : QColor(QStringLiteral("#92400E")));
             } else {
-                painter->setPen(pal.text().color());
+                painter->setPen(theme.bodyText);
             }
-            painter->drawText(lblInt, Qt::AlignCenter, m_labelText);
+            const QRect textRect(textLeft, innerLbl.top(), std::max(8, innerLbl.right() - 4 - textLeft + 1), innerLbl.height());
+            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, m_labelText);
         }
 
         painter->restore();
@@ -784,15 +1132,12 @@ private:
         }
 
         m_labelText = m_edge.displayRelation;
-        if (m_edge.anyBroken) {
-            m_labelText = QStringLiteral("✖ ") + m_labelText;
-        } else if (m_edge.anySuspect) {
-            m_labelText = QStringLiteral("⚠ ") + m_labelText;
-        }
-        const QFont f = makeGraphFont(-1, m_edge.anySuspect || m_edge.anyBroken);
+        const bool hasIcon = m_edge.anyBroken || m_edge.anySuspect;
+        const QFont f = makeGraphFont(-1, hasIcon);
         const QFontMetrics fm(f);
-        const int pw = fm.horizontalAdvance(m_labelText) + 12;
-        const int ph = fm.height() + 4;
+        const int iconExtra = hasIcon ? 14 : 0;
+        const int pw = fm.horizontalAdvance(m_labelText) + 12 + iconExtra;
+        const int ph = std::max(16, fm.height() + 6);
         const int lx = static_cast<int>(std::round(labelCenter.x() - pw * 0.5));
         const int ly = static_cast<int>(std::round(labelCenter.y() - ph * 0.5));
         m_labelRect = QRectF(lx, ly, pw, ph);
@@ -972,8 +1317,36 @@ QList<TraceabilityGraphWidget::CanonicalEdge> TraceabilityGraphWidget::buildCano
 
 void TraceabilityGraphWidget::updateSceneBackground() {
     if (m_scene) {
-        m_scene->setBackgroundBrush(palette().window());
+        const GraphTheme theme = makeGraphTheme(palette());
+        m_scene->setBackgroundBrush(theme.canvasBg);
     }
+}
+
+void TraceabilityGraphWidget::drawBackground(QPainter* painter, const QRectF& rect) {
+    const GraphTheme theme = makeGraphTheme(palette());
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, false);
+    painter->fillRect(rect, theme.canvasBg);
+
+    const qreal scale = transform().m11();
+    const int step = (scale < 0.45) ? (kGridSpacing * 2) : kGridSpacing;
+    const int left = static_cast<int>(std::floor(rect.left() / step)) * step;
+    const int right = static_cast<int>(std::ceil(rect.right()));
+    const int top = static_cast<int>(std::floor(rect.top() / step)) * step;
+    const int bottom = static_cast<int>(std::ceil(rect.bottom()));
+
+    QVarLengthArray<QPointF, 1024> dots;
+    for (int y = top; y <= bottom; y += step) {
+        for (int x = left; x <= right; x += step) {
+            dots.append(QPointF(x, y));
+        }
+    }
+    if (!dots.isEmpty()) {
+        painter->setPen(QPen(theme.canvasDot, 0.0));
+        painter->drawPoints(dots.constData(), dots.size());
+    }
+    painter->restore();
 }
 
 void TraceabilityGraphWidget::changeEvent(QEvent* event) {
@@ -1157,6 +1530,22 @@ void TraceabilityGraphWidget::setLocalGraph(const QString& focusArtifactId,
         }
     }
 
+    QHash<QString, QString> missingTitleOf;
+    for (const auto& e : allCanon) {
+        if (!byId.contains(e.visualTarget) && !missingTitleOf.contains(e.visualTarget)) {
+            missingTitleOf.insert(e.visualTarget,
+                                  e.primaryLink.targetTitle.isEmpty() ? tr("Missing Target Artifact")
+                                                                      : e.primaryLink.targetTitle);
+        }
+    }
+
+    auto heightForId = [&](const QString& id) -> int {
+        if (byId.contains(id)) {
+            return computeNodeHeight(byId.value(id).title);
+        }
+        return computeNodeHeight(missingTitleOf.value(id, tr("Missing Target Artifact")));
+    };
+
     // Group each column into crisp project sub-clusters centered vertically on y = 0
     QHash<QString, QPointF> positions;
     QList<ClusterHeaderSpec> headers;
@@ -1180,18 +1569,76 @@ void TraceabilityGraphWidget::setLocalGraph(const QString& focusArtifactId,
             return resolveProjectLabel(a).compare(resolveProjectLabel(b), Qt::CaseInsensitive) < 0;
         });
 
-        // Compute total vertical stack height so the column centers cleanly around focus y = 0
+        // Compute total vertical stack height (including dynamic card heights and etched group headers)
         qreal totalH = 0.0;
+        QList<QString> clusterTitles;
+        QList<QString> clusterTooltips;
+        QList<HeaderDirection> clusterDirs;
+        QList<int> clusterHops;
+        QList<qreal> clusterHeaderHeights;
+        QList<qreal> clusterCardHeights;
+        clusterTitles.reserve(projOrder.size());
+        clusterTooltips.reserve(projOrder.size());
+        clusterDirs.reserve(projOrder.size());
+        clusterHops.reserve(projOrder.size());
+        clusterHeaderHeights.reserve(projOrder.size());
+        clusterCardHeights.reserve(projOrder.size());
+
         for (int ci = 0; ci < projOrder.size(); ++ci) {
-            auto& ids = byProj[projOrder[ci]];
+            const QString& pKey = projOrder[ci];
+            auto& ids = byProj[pKey];
             std::sort(ids.begin(), ids.end(), [&](const QString& a, const QString& b) {
                 const int la = byId.contains(a) ? globalLayerForType(byId.value(a).type) : 99;
                 const int lb = byId.contains(b) ? globalLayerForType(byId.value(b).type) : 99;
                 if (la != lb) return la < lb;
                 return a < b;
             });
-            if (ci > 0) totalH += kClusterGapY;
-            totalH += ids.size() * kNodeH + std::max(0, static_cast<int>(ids.size()) - 1) * kCardGapY;
+
+            const QString pLabel = (pKey == QLatin1String("__missing__"))
+                ? tr("Missing Targets")
+                : resolveProjectLabel(pKey);
+            QString hdrTitle;
+            QString hdrTooltip;
+            HeaderDirection hdrDir = HeaderDirection::None;
+            int hdrHops = 0;
+            if (col == 0) {
+                hdrTitle = tr("Current Artifact");
+                hdrTooltip = hdrTitle;
+            } else if (col < 0) {
+                hdrTitle = pLabel;
+                hdrDir = HeaderDirection::Upstream;
+                hdrHops = -col;
+                hdrTooltip = (hdrHops == 1)
+                    ? tr("Upstream (1 hop) — %1").arg(pLabel)
+                    : tr("Upstream (%1 hops) — %2").arg(hdrHops).arg(pLabel);
+            } else {
+                hdrTitle = pLabel;
+                hdrDir = HeaderDirection::Downstream;
+                hdrHops = col;
+                hdrTooltip = (hdrHops == 1)
+                    ? tr("Downstream (1 hop) — %1").arg(pLabel)
+                    : tr("Downstream (%1 hops) — %2").arg(hdrHops).arg(pLabel);
+            }
+            const qreal hdrH = static_cast<qreal>(
+                computeGroupTitleLayout(hdrTitle, static_cast<qreal>(kNodeW), hdrDir, hdrHops).totalHeight);
+
+            qreal cHeight = 0.0;
+            for (int i = 0; i < ids.size(); ++i) {
+                if (i > 0) cHeight += kCardGapY;
+                cHeight += static_cast<qreal>(heightForId(ids[i]));
+            }
+
+            clusterTitles.append(hdrTitle);
+            clusterTooltips.append(hdrTooltip);
+            clusterDirs.append(hdrDir);
+            clusterHops.append(hdrHops);
+            clusterHeaderHeights.append(hdrH);
+            clusterCardHeights.append(cHeight);
+
+            if (ci > 0) {
+                totalH += kGroupPadBottom + kGroupOuterGapY + kGroupTitleGap + hdrH;
+            }
+            totalH += cHeight;
         }
 
         qreal curTop = std::round(-totalH * 0.5);
@@ -1199,32 +1646,29 @@ void TraceabilityGraphWidget::setLocalGraph(const QString& focusArtifactId,
             const QString& pKey = projOrder[ci];
             const QStringList& ids = byProj[pKey];
             const qreal clusterTop = curTop;
+            const qreal cHeight = clusterCardHeights[ci];
 
+            qreal cardTopY = clusterTop;
             for (int i = 0; i < ids.size(); ++i) {
-                const qreal cy = std::round(clusterTop + kHalfNodeH + i * kCardPitchY);
+                const int h = heightForId(ids[i]);
+                const qreal cy = std::round(cardTopY + h * 0.5);
                 positions.insert(ids[i], QPointF(x, cy));
+                cardTopY += h + kCardGapY;
             }
 
-            const QString pLabel = (pKey == QLatin1String("__missing__"))
-                ? tr("Missing Targets")
-                : resolveProjectLabel(pKey);
-            QString hdrTitle;
-            if (col == 0) {
-                hdrTitle = tr("Current Artifact");
-            } else if (col == -1) {
-                hdrTitle = tr("Upstream — %1").arg(pLabel);
-            } else if (col < -1) {
-                hdrTitle = tr("Upstream (%1 hops) — %2").arg(-col).arg(pLabel);
-            } else if (col == 1) {
-                hdrTitle = tr("Downstream — %1").arg(pLabel);
-            } else {
-                hdrTitle = tr("Downstream (%1 hops) — %2").arg(col).arg(pLabel);
-            }
-            headers.append({hdrTitle, QPointF(x - kHalfNodeW, clusterTop - kHeaderOffsetY),
-                            static_cast<qreal>(kNodeW), false});
+            headers.append({
+                clusterTitles[ci],
+                QRectF(x - kHalfNodeW, clusterTop, static_cast<qreal>(kNodeW), cHeight),
+                false,
+                clusterDirs[ci],
+                clusterHops[ci],
+                clusterTooltips[ci]
+            });
 
-            const qreal cHeight = ids.size() * kNodeH + std::max(0, static_cast<int>(ids.size()) - 1) * kCardGapY;
-            curTop = std::round(clusterTop + cHeight + kClusterGapY);
+            if (ci + 1 < projOrder.size()) {
+                const qreal nextGap = kGroupPadBottom + kGroupOuterGapY + kGroupTitleGap + clusterHeaderHeights[ci + 1];
+                curTop = std::round(clusterTop + cHeight + nextGap);
+            }
         }
     }
 
@@ -1262,6 +1706,7 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
     QHash<QString, QStringList> inAdj;
     QHash<QString, QStringList> undirAdj;
     QHash<QString, QString> missingSourceOf;
+    QHash<QString, QString> missingTitleOf;
 
     for (const auto& e : canonEdges) {
         connectedSet.insert(e.visualSource);
@@ -1274,8 +1719,22 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
         }
         if (!byId.contains(e.visualTarget) && !missingSourceOf.contains(e.visualTarget)) {
             missingSourceOf.insert(e.visualTarget, e.visualSource);
+            missingTitleOf.insert(e.visualTarget,
+                                  e.primaryLink.targetTitle.isEmpty() ? tr("Missing Target Artifact")
+                                                                      : e.primaryLink.targetTitle);
         }
     }
+
+    QHash<QString, int> nodeHeights;
+    for (const auto& a : artifacts) {
+        nodeHeights.insert(a.id, computeNodeHeight(a.title));
+    }
+    for (auto it = missingTitleOf.cbegin(); it != missingTitleOf.cend(); ++it) {
+        nodeHeights.insert(it.key(), computeNodeHeight(it.value()));
+    }
+    auto heightForId = [&](const QString& id) -> int {
+        return nodeHeights.value(id, kMinNodeH);
+    };
 
     QStringList connectedIds;
     QList<IndexedArtifactSummary> orphanNodes;
@@ -1440,10 +1899,27 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
         QString projectKey;
         QString title;
         QStringList nodeIds;
+        QVector<qreal> cardOffsets; // center Y offset relative to topY
+        qreal cardsHeight = 0.0;
+        qreal headerHeight = 16.0;
         qreal topY = 0.0;
-        qreal height() const {
-            const int n = nodeIds.size();
-            return (n <= 0) ? 0.0 : (n * kNodeH + (n - 1) * kCardGapY);
+
+        qreal height() const { return cardsHeight; }
+        qreal topExt() const { return headerHeight + kGroupTitleGap; }
+        qreal boxHeight() const { return topExt() + cardsHeight + kGroupPadBottom; }
+
+        void recomputeGeometry(const QHash<QString, int>& heights) {
+            cardOffsets.resize(nodeIds.size());
+            qreal cur = 0.0;
+            for (int i = 0; i < nodeIds.size(); ++i) {
+                const qreal h = static_cast<qreal>(heights.value(nodeIds[i], kMinNodeH));
+                cardOffsets[i] = cur + h * 0.5;
+                cur += h;
+                if (i + 1 < nodeIds.size()) {
+                    cur += kCardGapY;
+                }
+            }
+            cardsHeight = cur;
         }
     };
 
@@ -1485,7 +1961,7 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
                 return a < b;
             });
 
-            // Determine clean IBM ENI-style cluster header label
+            // Determine clean etched group container title
             if (pKey == QLatin1String("__missing__")) {
                 c.title = tr("Missing Targets");
             } else {
@@ -1504,6 +1980,9 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
                     c.title = projLbl;
                 }
             }
+            c.headerHeight = static_cast<qreal>(
+                computeGroupTitleLayout(c.title, static_cast<qreal>(kNodeW), HeaderDirection::None, 0).totalHeight);
+            c.recomputeGeometry(nodeHeights);
             rankClusters[r].append(c);
         }
     }
@@ -1561,6 +2040,7 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
                 }
                 return false;
             });
+            c.recomputeGeometry(nodeHeights);
         }
 
         // Sort clusters in rank r by mean barycenter of their connected nodes
@@ -1612,25 +2092,26 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
     // -----------------------------------------------------------------------
     QHash<QString, qreal> nodeY;
 
-    auto applyClusterTops = [&](int r, const QVector<qreal>& tops) {
+    auto applyClusterBoxTops = [&](int r, const QVector<qreal>& boxTops) {
         auto& clusters = rankClusters[r];
         for (int ci = 0; ci < clusters.size(); ++ci) {
-            clusters[ci].topY = tops[ci];
+            const qreal cardTop = boxTops[ci] + clusters[ci].topExt();
+            clusters[ci].topY = cardTop;
             for (int i = 0; i < clusters[ci].nodeIds.size(); ++i) {
-                nodeY[clusters[ci].nodeIds[i]] = tops[ci] + kHalfNodeH + i * kCardPitchY;
+                nodeY[clusters[ci].nodeIds[i]] = cardTop + clusters[ci].cardOffsets[i];
             }
         }
     };
 
     // Initial placement of Rank 0
     if (maxRank >= 0) {
-        QVector<qreal> tops;
-        qreal curTop = 0.0;
+        QVector<qreal> boxTops;
+        qreal curBoxTop = 0.0;
         for (const auto& c : rankClusters[0]) {
-            tops.append(curTop);
-            curTop += c.height() + kClusterGapY;
+            boxTops.append(curBoxTop);
+            curBoxTop += c.boxHeight() + kGroupOuterGapY;
         }
-        applyClusterTops(0, tops);
+        applyClusterBoxTops(0, boxTops);
     }
 
     // Helper: align rank r to neighbors (mode: -1 upstream only, +1 downstream only, 0 both)
@@ -1640,7 +2121,7 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
         if (m == 0) return;
 
         QVector<ClusterSpan> spans(m);
-        qreal fallbackTop = 0.0;
+        qreal fallbackBoxTop = 0.0;
         for (int ci = 0; ci < m; ++ci) {
             const auto& c = clusters[ci];
             qreal idealSum = 0.0;
@@ -1648,7 +2129,7 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
 
             for (int i = 0; i < c.nodeIds.size(); ++i) {
                 const QString& id = c.nodeIds[i];
-                const qreal cardOffset = kHalfNodeH + i * kCardPitchY;
+                const qreal cardOffset = c.cardOffsets[i];
                 qreal nbSum = 0.0;
                 qreal nbW = 0.0;
 
@@ -1671,20 +2152,21 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
                 }
             }
 
-            spans[ci].height = c.height();
+            spans[ci].height = c.boxHeight();
             if (wSum > 0.0) {
-                spans[ci].idealTop = idealSum / wSum;
+                const qreal desiredCardTop = idealSum / wSum;
+                spans[ci].idealTop = desiredCardTop - c.topExt();
                 spans[ci].weight = std::min(8.0, wSum);
-                fallbackTop = spans[ci].idealTop + c.height() + kClusterGapY;
+                fallbackBoxTop = spans[ci].idealTop + c.boxHeight() + kGroupOuterGapY;
             } else {
-                spans[ci].idealTop = (ci == 0) ? c.topY : fallbackTop;
+                spans[ci].idealTop = (ci == 0) ? (c.topY - c.topExt()) : fallbackBoxTop;
                 spans[ci].weight = 0.25;
-                fallbackTop = spans[ci].idealTop + c.height() + kClusterGapY;
+                fallbackBoxTop = spans[ci].idealTop + c.boxHeight() + kGroupOuterGapY;
             }
         }
 
-        const QVector<qreal> packed = packClusterTopsPAV(spans, kClusterGapY);
-        applyClusterTops(r, packed);
+        const QVector<qreal> packedBoxTops = packClusterTopsPAV(spans, kGroupOuterGapY);
+        applyClusterBoxTops(r, packedBoxTops);
     };
 
     // Initial forward sweep (align every downstream cluster directly across from its upstream parents)
@@ -1725,13 +2207,14 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
             hasConnected = true;
             const qreal cTop = std::round(c.topY + shiftY);
             for (int i = 0; i < c.nodeIds.size(); ++i) {
-                const qreal cy = std::round(cTop + kHalfNodeH + i * kCardPitchY);
+                const qreal cy = std::round(cTop + c.cardOffsets[i]);
                 positions.insert(c.nodeIds[i], QPointF(x, cy));
             }
-            const qreal cBottom = cTop + c.height();
-            maxConnectedBottom = std::max(maxConnectedBottom, cBottom);
-            headers.append({c.title, QPointF(x - kHalfNodeW, cTop - kHeaderOffsetY),
-                            static_cast<qreal>(kNodeW), false});
+            const qreal cBottom = cTop + c.cardsHeight;
+            maxConnectedBottom = std::max(maxConnectedBottom, cBottom + kGroupPadBottom);
+            headers.append({c.title,
+                            QRectF(x - kHalfNodeW, cTop, static_cast<qreal>(kNodeW), c.cardsHeight),
+                            false, HeaderDirection::None, 0, c.title});
         }
     }
 
@@ -1753,23 +2236,39 @@ void TraceabilityGraphWidget::setGlobalGraph(const QList<IndexedArtifactSummary>
         });
 
         const int orphanCols = (orphanNodes.size() >= 10) ? 5 : 4;
-        const qreal startTopY = hasConnected ? std::round(maxConnectedBottom + kOrphanGapY) : 0.0;
-        const qreal pitchX = static_cast<qreal>(kNodeW) + kOrphanGapX;
+        const int orphanRows = (orphanNodes.size() + orphanCols - 1) / orphanCols;
+        QVector<int> rowHeights(orphanRows, kMinNodeH);
+        for (int i = 0; i < orphanNodes.size(); ++i) {
+            const int row = i / orphanCols;
+            rowHeights[row] = std::max(rowHeights[row], heightForId(orphanNodes[i].id));
+        }
 
+        QVector<qreal> rowTops(orphanRows, 0.0);
+        const qreal startTopY = hasConnected ? std::round(maxConnectedBottom + kOrphanGapY) : 0.0;
+        qreal curRowTop = startTopY;
+        for (int row = 0; row < orphanRows; ++row) {
+            rowTops[row] = curRowTop;
+            curRowTop += static_cast<qreal>(rowHeights[row]) + kCardGapY;
+        }
+        const qreal orphanContentH = std::max(0.0, (curRowTop - kCardGapY) - startTopY);
+
+        const qreal pitchX = static_cast<qreal>(kNodeW) + kOrphanGapX;
         for (int i = 0; i < orphanNodes.size(); ++i) {
             const int col = i % orphanCols;
             const int row = i / orphanCols;
+            const int h = heightForId(orphanNodes[i].id);
             const qreal x = std::round(col * pitchX);
-            const qreal y = std::round(startTopY + kHalfNodeH + row * kCardPitchY);
+            const qreal y = std::round(rowTops[row] + h * 0.5);
             positions.insert(orphanNodes[i].id, QPointF(x, y));
             rankOf.insert(orphanNodes[i].id, col);
         }
 
         const int colsUsed = std::min<int>(orphanNodes.size(), orphanCols);
         const qreal sectionW = colsUsed * kNodeW + std::max(0, colsUsed - 1) * kOrphanGapX;
-        headers.append({tr("Unlinked / Orphan Artifacts (%1)").arg(orphanNodes.size()),
-                        QPointF(-kHalfNodeW, startTopY - kHeaderOffsetY),
-                        sectionW, true});
+        const QString orphanTitle = tr("Unlinked / Orphan Artifacts (%1)").arg(orphanNodes.size());
+        headers.append({orphanTitle,
+                        QRectF(-kHalfNodeW, startTopY, sectionW, orphanContentH),
+                        true, HeaderDirection::None, 0, orphanTitle});
     }
 
     buildScene(artifacts, canonEdges, positions, rankOf, headers, focusArtifactId);
@@ -1792,9 +2291,10 @@ void TraceabilityGraphWidget::buildScene(const QList<IndexedArtifactSummary>& vi
     m_focusArtifactId = focusArtifactId;
     m_hoveredArtifactId.clear();
 
-    // Floating clean cluster headers
+    // Classic Qt QGroupBox-style etched group containers
     for (const auto& h : headers) {
-        auto* grp = new GraphGroupItem(h.title, h.anchorTopLeft, h.width, h.isSectionDivider);
+        auto* grp = new GraphGroupItem(h.title, h.contentRect, h.isSectionDivider,
+                                       h.direction, h.hopCount, h.tooltip);
         m_scene->addItem(grp);
         m_groupItems.append(grp);
     }
@@ -1918,8 +2418,8 @@ void TraceabilityGraphWidget::buildScene(const QList<IndexedArtifactSummary>& vi
     QHash<int, QHash<QString, qreal>> sharedBusX;
     for (auto gIt = gutterSourceSpans.cbegin(); gIt != gutterSourceSpans.cend(); ++gIt) {
         const int g = gIt.key();
-        const qreal gLeft = colRightX.value(g, g * kColSpacing + kHalfNodeW) + 18.0;
-        const qreal gRight = colLeftX.value(g + 1, (g + 1) * kColSpacing - kHalfNodeW) - 18.0;
+        const qreal gLeft = colRightX.value(g, g * kColSpacing + kHalfNodeW) + kGroupPadX + 14.0;
+        const qreal gRight = colLeftX.value(g + 1, (g + 1) * kColSpacing - kHalfNodeW) - (kGroupPadX + 14.0);
         const qreal gMid = std::round((gLeft + gRight) * 0.5);
 
         QVector<BusRequest> reqs;
@@ -2101,13 +2601,13 @@ void TraceabilityGraphWidget::buildScene(const QList<IndexedArtifactSummary>& vi
             arrowDir = QPointF(1.0, 0.0);
         } else if (cV > cU + 1) {
             // Case 3: Long-span forward edge -> Obstacle-Avoiding Corridor Routing!
-            const qreal outLeft = colRightX.value(cU, srcR.right()) + 16.0;
-            const qreal outRight = colLeftX.value(cU + 1, srcR.right() + kColGap) - 16.0;
+            const qreal outLeft = colRightX.value(cU, srcR.right()) + kGroupPadX + 10.0;
+            const qreal outRight = colLeftX.value(cU + 1, srcR.right() + kColGap) - (kGroupPadX + 10.0);
             const int outSlot = longSpanExitCount[cU]++;
             const qreal busOutX = std::round(safeClamp(outLeft + 10.0 + (outSlot % 5) * 9.0, outLeft, outRight));
 
-            const qreal inLeft = colRightX.value(cV - 1, dstR.left() - kColGap) + 16.0;
-            const qreal inRight = colLeftX.value(cV, dstR.left()) - 16.0;
+            const qreal inLeft = colRightX.value(cV - 1, dstR.left() - kColGap) + kGroupPadX + 10.0;
+            const qreal inRight = colLeftX.value(cV, dstR.left()) - (kGroupPadX + 10.0);
             const int inSlot = longSpanEntryCount[cV]++;
             const qreal busInX = std::round(safeClamp(inRight - 10.0 - (inSlot % 5) * 9.0, inLeft, inRight));
 
@@ -2135,9 +2635,9 @@ void TraceabilityGraphWidget::buildScene(const QList<IndexedArtifactSummary>& vi
             }
             arrowDir = QPointF(1.0, 0.0);
         } else if (cV == cU) {
-            // Case 4: Same-column edge -> clean right gutter outside all cards in column cU
+            // Case 4: Same-column edge -> clean right gutter outside all cards & group box in column cU
             const int slot = sameColLaneCount[cU]++;
-            const qreal laneX = std::round(colRightX.value(cU, srcR.right()) + 22.0 + (slot % 6) * 10.0);
+            const qreal laneX = std::round(colRightX.value(cU, srcR.right()) + kGroupPadX + 18.0 + (slot % 6) * 10.0);
             pts << QPointF(srcR.right(), y1)
                 << QPointF(laneX, y1)
                 << QPointF(laneX, y2)
@@ -2154,8 +2654,8 @@ void TraceabilityGraphWidget::buildScene(const QList<IndexedArtifactSummary>& vi
                     << QPointF(dstR.right(), y2);
                 labelPos = QPointF(gMid, std::round((y1 + y2) * 0.5));
             } else {
-                const qreal outX = std::round(colLeftX.value(cU, srcR.left()) - 20.0);
-                const qreal inX = std::round(colRightX.value(cV, dstR.right()) + 20.0);
+                const qreal outX = std::round(colLeftX.value(cU, srcR.left()) - (kGroupPadX + 14.0));
+                const qreal inX = std::round(colRightX.value(cV, dstR.right()) + kGroupPadX + 14.0);
                 const qreal corrY = findClearCorridorY(cV + 1, cU - 1, (y1 + y2) * 0.5);
                 pts << QPointF(srcR.left(), y1)
                     << QPointF(outX, y1)

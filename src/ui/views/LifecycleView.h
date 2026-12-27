@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/model/LifecycleArtifacts.h"
+#include "core/model/TestArtifacts.h"
+#include "core/model/WorkItem.h"
 
 #include <QWidget>
 
@@ -14,9 +16,12 @@ class QPushButton;
 class QTabWidget;
 class QTableWidget;
 class QTextEdit;
+class QTreeWidget;
 
 namespace plm {
 
+class ConfigurableColumnsHelper;
+class CustomFilterBar;
 class WorkspaceService;
 
 class LifecycleView : public QWidget {
@@ -30,6 +35,9 @@ public:
 
 signals:
     void lifecycleToggled();
+    void artifactSelected(const QString& artifactId);
+    void requestOpenArtifactEditor(const QString& artifactId);
+    void navigateToArtifact(const QString& artifactId);
 
 private:
     void setupPhasesTab(QWidget* tab);
@@ -39,7 +47,10 @@ private:
     void refreshPhases();
     void displayPhase(int index);
     void saveCurrentPhase();
+    void syncMsFilterFieldCombo();
     void refreshMilestones();
+    void rebuildMilestonesTree();
+    void showMilestoneContextMenu(const QPoint& pos);
     void promptMilestoneDialog(const Milestone* existing = nullptr);
     void refreshBaselines();
     void runBaselineDiff();
@@ -71,9 +82,17 @@ private:
     QList<LifecyclePhase> m_phases;
     int m_selectedPhaseIdx = 0;
 
-    // Milestones tab (clean full-width table; creation/editing opens dedicated dialog)
-    QTableWidget* m_msTable = nullptr;
+    // Milestones tab (TasksView-standard toolbar, CustomFilterBar & ConnectedTreeWidget)
+    CustomFilterBar* m_msFilterBar = nullptr;
+    QLineEdit* m_msFilterEdit = nullptr;
+    QComboBox* m_msFilterFieldCombo = nullptr;
+    QCheckBox* m_msIncludeSubsCheck = nullptr;
+    QCheckBox* m_msFlatListCheck = nullptr;
+    QTreeWidget* m_msTree = nullptr;
+    ConfigurableColumnsHelper* m_msColHelper = nullptr;
     QList<Milestone> m_milestones;
+    QList<WorkItem> m_msWorkItems;
+    QList<TestPlan> m_msTestPlans;
 
     // Baselines tab
     QTableWidget* m_blTable = nullptr;

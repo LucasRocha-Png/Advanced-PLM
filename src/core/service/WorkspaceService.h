@@ -12,11 +12,17 @@
 
 #include <QFileSystemWatcher>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <optional>
 
 namespace plm {
+
+struct LinkTagSummary {
+    QSet<QString> linkedIds;
+    QSet<QString> suspectIds;
+};
 
 class WorkspaceService : public QObject {
     Q_OBJECT
@@ -114,6 +120,10 @@ public:
                           const QString& reviewerName = QStringLiteral("Engineer"));
     QList<IndexedLinkRecord> allLinks(const QString& projectPrefix = {}) const;
     QList<IndexedArtifactSummary> allArtifacts(const QString& projectPrefix = {}) const;
+
+    // Tag & Auto-Tag aggregation helpers
+    QStringList collectAllManualTags() const;
+    LinkTagSummary collectLinkTagSummary() const;
 
     // Revision History & Suspect Link Diff
     QList<ArtifactHistoryEntry> artifactHistory(const QString& artifactId) const;

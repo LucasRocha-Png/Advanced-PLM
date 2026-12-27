@@ -6,13 +6,9 @@
 #include <QString>
 #include <QWidget>
 
-class QGroupBox;
 class QLabel;
 class QPushButton;
-class QSplitter;
 class QStackedWidget;
-class QTabWidget;
-class QTableWidget;
 class QTreeWidget;
 
 namespace plm {
@@ -33,10 +29,10 @@ signals:
     void openArtifactRequested(const QString& artifactId);
 
 private:
-    void populateChangesTable(QTableWidget* table,
-                              const QList<FieldChange>& changes,
-                              const QString& emptyMessage);
-    void onRevisionSelectionChanged();
+    QTreeWidget* createRevisionsTree(QWidget* parent);
+    void populateRevisionsTree(QTreeWidget* tree,
+                               const QList<ArtifactHistoryEntry>& entries,
+                               const QString& emptyMessage);
     static QString formatTimestamp(const QString& iso);
     static QString displayValue(const QString& val);
 
@@ -45,17 +41,11 @@ private:
     // Page 0: Placeholder
     QLabel* m_placeholderLabel = nullptr;
 
-    // Page 1: Artifact History
-    QSplitter* m_historySplitter = nullptr;
-    QTableWidget* m_revTable = nullptr;
-    QGroupBox* m_revChangesGroup = nullptr;
-    QTableWidget* m_revChangesTable = nullptr;
-    QList<ArtifactHistoryEntry> m_sortedEntries;
+    // Page 1: Artifact History (unified Revision / Field | Before | After tree)
+    QTreeWidget* m_historyTree = nullptr;
 
-    // Page 2: Suspect Link Diff
+    // Page 2: Suspect Link Diff (Revisions Since Link tree — no Net Changes tab)
     QLabel* m_suspectHeaderLabel = nullptr;
-    QTabWidget* m_suspectTabs = nullptr;
-    QTableWidget* m_netChangesTable = nullptr;
     QTreeWidget* m_stepsTree = nullptr;
     QWidget* m_actionBar = nullptr;
     QPushButton* m_btnMarkReviewed = nullptr;

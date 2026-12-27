@@ -2,12 +2,15 @@
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/ArtifactHoverHelper.h"
+#include "ui/common/BeveledBadgeDelegate.h"
+#include "ui/common/SemanticPalette.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
 #include "ui/common/ConnectedTreeWidget.h"
 #include "ui/common/CustomFilterBar.h"
 #include "ui/common/IconProvider.h"
 #include "ui/common/ModuleToolbarHelper.h"
 #include "ui/common/TableStyleHelper.h"
+#include "ui/common/TagPillDelegate.h"
 
 #include <QAbstractItemView>
 #include <QButtonGroup>
@@ -23,12 +26,14 @@
 #include <QGraphicsRectItem>
 #include <QGraphicsScene>
 #include <QGraphicsSceneMouseEvent>
-#include <QGraphicsTextItem>
+#include <QGraphicsSimpleTextItem>
 #include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLinearGradient>
 #include <QListWidget>
 #include <QLocale>
 #include <QMap>
@@ -71,14 +76,6 @@ enum GanttRowKind {
     RowWorkItem      = 3
 };
 
-QColor priorityCellColor(const QString& prio) {
-    if (prio.startsWith(QLatin1String("P1"))) return QColor(255, 179, 179); // Critical (#ffb3b3)
-    if (prio.startsWith(QLatin1String("P2"))) return QColor(255, 204, 153); // High (#ffcc99)
-    if (prio.startsWith(QLatin1String("P3"))) return QColor(255, 224, 130); // Medium (#ffe082)
-    if (prio.startsWith(QLatin1String("P4"))) return QColor(200, 230, 201); // Low (#c8e6c9)
-    return {};
-}
-
 QString formatDateRange(const QString& startDate, const QString& endDate) {
     if (!startDate.isEmpty() && !endDate.isEmpty()) {
         return QStringLiteral("%1 → %2").arg(startDate, endDate);
@@ -86,18 +83,30 @@ QString formatDateRange(const QString& startDate, const QString& endDate) {
     return !endDate.isEmpty() ? endDate : startDate;
 }
 
+enum class EventVisualKind {
+    Milestone,
+    Sprint,
+    CriticalTask,
+    StandardTask
+};
+
 struct CalendarEvent {
     QDate date;
     QString artifactId;
     QString displayId;
     QString title;
     QString category;
+    QIcon icon;
     QString status;
     QString owner;
     QString tooltipHtml;
     QColor bgColor;
+    QColor bgBottomColor;
+    QColor bevelLight;
+    QColor bevelDark;
     QColor borderColor;
     QColor textColor;
+    EventVisualKind visualKind = EventVisualKind::StandardTask;
     int sortOrder = 0; // 0 = Milestone, 1 = Sprint, 2 = WorkItem
 };
 
@@ -114,47 +123,383 @@ struct GanttMinimapBar {
     bool isMilestone = false;
 };
 
-// Interactive clickable Gantt bar item (single-click inspects, double-click opens editor)
-class ClickableGanttRect : public QGraphicsRectItem {
+// Crisp 3D raised beveled header cell for the 3-tier Gantt timeline header
+class GanttHeaderCellItem : public QGraphicsItem {
 public:
-    ClickableGanttRect(const QRectF& rect,
-                       const QString& artifactId,
-                       std::function<void(const QString&)> onSelect,
-                       std::function<void(const QString&)> onOpen)
-        : QGraphicsRectItem(rect),
+    GanttHeaderCellItem(const QRectF& rect,
+                        const QString& text,
+                        const QFont& font,
+                        const QColor& textColor,
+                        const QColor& fillTop,
+                        const QColor& fillBot,
+                        const QColor& bevelHi,
+                        const QColor& bevelLo)
+        : m_rect(rect),
+          m_text(text),
+          m_font(font),
+          m_textColor(textColor),
+          m_fillTop(fillTop),
+          m_fillBot(fillBot),
+          m_bevelHi(bevelHi),
+          m_bevelLo(bevelLo) {
+        setZValue(10.0);
+    }
+
+    QRectF boundingRect() const override { return m_rect.adjusted(-1.0, -1.0, 1.0, 1.0); }
+
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override {
+        const int x0 = qRound(m_rect.left());
+        const int y0 = qRound(m_rect.top());
+        const int x1 = qRound(m_rect.right());
+        const int y1 = qRound(m_rect.bottom());
+        const QRect r(x0, y0, std::max(1, x1 - x0), std::max(1, y1 - y0));
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, false);
+        p->setRenderHint(QPainter::TextAntialiasing, true);
+        p->setClipRect(r);
+
+        QLinearGradient grad(r.topLeft(), r.bottomLeft());
+        grad.setColorAt(0.0, m_fillTop);
+        grad.setColorAt(1.0, m_fillBot);
+        p->fillRect(r, grad);
+
+        // Classic 3D raised bevel: light top/left, dark bottom/right
+        p->setPen(m_bevelHi);
+        p->drawLine(r.left(), r.top(), r.right() - 1, r.top());
+        p->drawLine(r.left(), r.top(), r.left(), r.bottom() - 1);
+
+        p->setPen(m_bevelLo);
+        p->drawLine(r.left(), r.bottom(), r.right(), r.bottom());
+        p->drawLine(r.right(), r.top(), r.right(), r.bottom());
+
+        if (!m_text.isEmpty() && r.width() >= 6) {
+            p->setFont(m_font);
+            p->setPen(m_textColor);
+            p->drawText(r.adjusted(1, 0, -1, 0), Qt::AlignCenter | Qt::TextSingleLine, m_text);
+        }
+        p->restore();
+    }
+
+private:
+    QRectF m_rect;
+    QString m_text;
+    QFont m_font;
+    QColor m_textColor;
+    QColor m_fillTop;
+    QColor m_fillBot;
+    QColor m_bevelHi;
+    QColor m_bevelLo;
+};
+
+// Crisp framed TODAY (YYYY-MM-DD) marker badge beside the vertical crimson TODAY line
+class GanttTodayBadgeItem : public QGraphicsItem {
+public:
+    GanttTodayBadgeItem(const QRectF& rect,
+                        const QString& text,
+                        const QFont& font,
+                        const QColor& bg,
+                        const QColor& border,
+                        const QColor& fg)
+        : m_rect(rect), m_text(text), m_font(font), m_bg(bg), m_border(border), m_fg(fg) {
+        setZValue(22.0);
+    }
+
+    QRectF boundingRect() const override { return m_rect.adjusted(-1.0, -1.0, 1.0, 1.0); }
+
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override {
+        const QRect r = m_rect.toAlignedRect();
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, false);
+        p->setRenderHint(QPainter::TextAntialiasing, true);
+        p->fillRect(r, m_bg);
+        p->setPen(QPen(m_border, 1));
+        p->drawRect(r.adjusted(0, 0, -1, -1));
+        p->setFont(m_font);
+        p->setPen(m_fg);
+        p->drawText(r.adjusted(4, 0, -4, 0), Qt::AlignCenter | Qt::TextSingleLine, m_text);
+        p->restore();
+    }
+
+private:
+    QRectF m_rect;
+    QString m_text;
+    QFont m_font;
+    QColor m_bg;
+    QColor m_border;
+    QColor m_fg;
+};
+
+// Classic 3D metallic-gradient horizontal task bar (single-click inspects, double-click opens editor)
+class ClickableGanttBar : public QGraphicsItem {
+public:
+    ClickableGanttBar(const QRectF& rect,
+                      int pct,
+                      bool blocked,
+                      bool dark,
+                      const QString& artifactId,
+                      std::function<void(const QString&)> onSelect,
+                      std::function<void(const QString&)> onOpen)
+        : m_rect(rect),
+          m_pct(std::clamp(pct, 0, 100)),
+          m_blocked(blocked),
+          m_dark(dark),
           m_id(artifactId),
           m_onSelect(std::move(onSelect)),
           m_onOpen(std::move(onOpen)) {
         setAcceptHoverEvents(true);
         setCursor(Qt::PointingHandCursor);
+        setZValue(5.0);
+    }
+
+    QRectF boundingRect() const override { return m_rect.adjusted(-1.0, -1.0, 1.0, 1.0); }
+
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override {
+        const QRectF r = m_rect;
+        if (r.width() <= 0.5 || r.height() <= 0.5) return;
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, false);
+
+        // Remaining portion gradient (silver-gray or crimson-red if Blocked)
+        QLinearGradient remGrad(r.topLeft(), r.bottomLeft());
+        if (m_blocked) {
+            remGrad.setColorAt(0.0,  QColor(0xE0, 0x52, 0x52));
+            remGrad.setColorAt(0.48, QColor(0xB4, 0x23, 0x23));
+            remGrad.setColorAt(1.0,  QColor(0x87, 0x14, 0x14));
+        } else if (m_dark) {
+            remGrad.setColorAt(0.0,  QColor(0xC2, 0xC6, 0xCC));
+            remGrad.setColorAt(0.48, QColor(0x98, 0x9E, 0xA8));
+            remGrad.setColorAt(1.0,  QColor(0x74, 0x7A, 0x84));
+        } else {
+            remGrad.setColorAt(0.0,  QColor(0xEC, 0xEC, 0xEC));
+            remGrad.setColorAt(0.48, QColor(0xCE, 0xCE, 0xCE));
+            remGrad.setColorAt(1.0,  QColor(0xB2, 0xB2, 0xB2));
+        }
+        p->fillRect(r, remGrad);
+
+        // Completed progress portion: metallic emerald-green gradient
+        if (m_pct > 0) {
+            const double progW = std::clamp(r.width() * (m_pct / 100.0), 2.0, r.width());
+            const QRectF progRect(r.left(), r.top(), progW, r.height());
+            QLinearGradient doneGrad(progRect.topLeft(), progRect.bottomLeft());
+            doneGrad.setColorAt(0.0,  QColor(0x5B, 0xD3, 0x88));
+            doneGrad.setColorAt(0.48, QColor(0x27, 0x9D, 0x55));
+            doneGrad.setColorAt(1.0,  QColor(0x1B, 0x7D, 0x42));
+            p->fillRect(progRect, doneGrad);
+
+            if (m_pct < 100 && progW < r.width() - 1.5) {
+                p->setPen(QPen(QColor(0x1E, 0x5E, 0x36), 1.0));
+                p->drawLine(QPointF(r.left() + progW, r.top() + 1.0),
+                            QPointF(r.left() + progW, r.bottom() - 1.0));
+            }
+        }
+
+        // Sharp 1px dark outer outline
+        QColor borderCol = m_dark ? QColor(0x1B, 0x1E, 0x24) : QColor(0x3D, 0x42, 0x4B);
+        if (m_blocked && m_pct < 100) {
+            borderCol = QColor(0x5C, 0x10, 0x10);
+        } else if (m_pct >= 100) {
+            borderCol = QColor(0x14, 0x55, 0x2D);
+        }
+        p->setPen(QPen(borderCol, 1.0));
+        p->drawRect(r);
+
+        p->restore();
     }
 
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent* ev) override {
         if (m_onSelect && !m_id.isEmpty()) m_onSelect(m_id);
-        QGraphicsRectItem::mousePressEvent(ev);
+        QGraphicsItem::mousePressEvent(ev);
     }
     void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* ev) override {
         if (m_onOpen && !m_id.isEmpty()) m_onOpen(m_id);
-        QGraphicsRectItem::mouseDoubleClickEvent(ev);
+        QGraphicsItem::mouseDoubleClickEvent(ev);
     }
 
 private:
+    QRectF m_rect;
+    int m_pct = 0;
+    bool m_blocked = false;
+    bool m_dark = false;
     QString m_id;
     std::function<void(const QString&)> m_onSelect;
     std::function<void(const QString&)> m_onOpen;
 };
 
+// Classic MS Project summary bar (thin charcoal/black bar with metallic highlight & downward bracket end-caps)
+class ClickableGanttSummaryBar : public QGraphicsItem {
+public:
+    ClickableGanttSummaryBar(double x1,
+                             double x2,
+                             double cy,
+                             int pct,
+                             bool showProgressOverlay,
+                             bool dark,
+                             const QString& artifactId,
+                             std::function<void(const QString&)> onSelect,
+                             std::function<void(const QString&)> onOpen)
+        : m_x1(x1),
+          m_x2(x2),
+          m_cy(cy),
+          m_pct(std::clamp(pct, 0, 100)),
+          m_showProgressOverlay(showProgressOverlay),
+          m_dark(dark),
+          m_id(artifactId),
+          m_onSelect(std::move(onSelect)),
+          m_onOpen(std::move(onOpen)) {
+        if (!m_id.isEmpty()) {
+            setAcceptHoverEvents(true);
+            setCursor(Qt::PointingHandCursor);
+        }
+        setZValue(6.0);
+    }
+
+    QRectF boundingRect() const override {
+        return QRectF(m_x1 - 2.0, m_cy - 5.0, std::max(6.0, m_x2 - m_x1 + 4.0), 14.0);
+    }
+
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override {
+        const double w = std::max(4.0, m_x2 - m_x1);
+        const double barH = 5.0;
+        const double barY = m_cy - 3.0;
+        const double capW = std::min(6.0, std::max(2.5, w * 0.28));
+        const double capDrop = 4.0;
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, false);
+
+        const QRectF barRect(m_x1, barY, w, barH);
+        QLinearGradient bodyGrad(barRect.topLeft(), barRect.bottomLeft());
+        if (m_dark) {
+            bodyGrad.setColorAt(0.0,  QColor(0x90, 0x97, 0xA3));
+            bodyGrad.setColorAt(0.35, QColor(0x4D, 0x53, 0x5E));
+            bodyGrad.setColorAt(1.0,  QColor(0x28, 0x2C, 0x33));
+        } else {
+            bodyGrad.setColorAt(0.0,  QColor(0x5E, 0x63, 0x6D));
+            bodyGrad.setColorAt(0.35, QColor(0x26, 0x29, 0x2E));
+            bodyGrad.setColorAt(1.0,  QColor(0x12, 0x14, 0x17));
+        }
+        p->fillRect(barRect, bodyGrad);
+
+        // Subtle metallic top highlight line
+        p->setPen(QPen(m_dark ? QColor(0xB8, 0xBF, 0xCC) : QColor(0x88, 0x8F, 0x9A), 1.0));
+        p->drawLine(QPointF(m_x1 + 1.0, barY + 0.5), QPointF(m_x1 + w - 1.0, barY + 0.5));
+
+        if (m_showProgressOverlay && m_pct > 0) {
+            const double progW = std::clamp(w * (m_pct / 100.0), 1.0, w);
+            QLinearGradient pg(m_x1, barY + 1.0, m_x1, barY + barH - 1.0);
+            pg.setColorAt(0.0, QColor(0x5B, 0xD3, 0x88));
+            pg.setColorAt(1.0, QColor(0x1B, 0x7D, 0x42));
+            p->fillRect(QRectF(m_x1 + 1.0, barY + 1.5, std::max(0.0, progW - 2.0), barH - 2.5), pg);
+        }
+
+        const QColor capFill = m_dark ? QColor(0x5C, 0x63, 0x70) : QColor(0x1D, 0x20, 0x25);
+        const QColor capEdge = m_dark ? QColor(0x18, 0x1B, 0x20) : QColor(0x0D, 0x0E, 0x11);
+        p->setPen(QPen(capEdge, 1.0));
+        p->setBrush(capFill);
+
+        // Crisp 1px border around bar
+        p->drawLine(QPointF(m_x1, barY), QPointF(m_x1 + w, barY));
+        p->drawLine(QPointF(m_x1, barY + barH), QPointF(m_x1 + w, barY + barH));
+
+        // Downward-pointing diamond/bracket end-caps at left & right ends
+        p->setRenderHint(QPainter::Antialiasing, true);
+        QPolygonF leftCap;
+        leftCap << QPointF(m_x1, barY)
+                << QPointF(m_x1 + capW, barY)
+                << QPointF(m_x1 + capW, barY + barH)
+                << QPointF(m_x1 + capW * 0.5, barY + barH + capDrop)
+                << QPointF(m_x1, barY + barH);
+        p->drawPolygon(leftCap);
+
+        QPolygonF rightCap;
+        rightCap << QPointF(m_x1 + w - capW, barY)
+                 << QPointF(m_x1 + w, barY)
+                 << QPointF(m_x1 + w, barY + barH)
+                 << QPointF(m_x1 + w - capW * 0.5, barY + barH + capDrop)
+                 << QPointF(m_x1 + w - capW, barY + barH);
+        p->drawPolygon(rightCap);
+
+        p->restore();
+    }
+
+protected:
+    void mousePressEvent(QGraphicsSceneMouseEvent* ev) override {
+        if (m_onSelect && !m_id.isEmpty()) m_onSelect(m_id);
+        QGraphicsItem::mousePressEvent(ev);
+    }
+    void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* ev) override {
+        if (m_onOpen && !m_id.isEmpty()) m_onOpen(m_id);
+        QGraphicsItem::mouseDoubleClickEvent(ev);
+    }
+
+private:
+    double m_x1 = 0.0;
+    double m_x2 = 0.0;
+    double m_cy = 0.0;
+    int m_pct = 0;
+    bool m_showProgressOverlay = false;
+    bool m_dark = false;
+    QString m_id;
+    std::function<void(const QString&)> m_onSelect;
+    std::function<void(const QString&)> m_onOpen;
+};
+
+// Classic 3D beveled deep-blue milestone diamond
 class ClickableGanttDiamond : public QGraphicsPolygonItem {
 public:
-    ClickableGanttDiamond(const QPolygonF& poly,
+    ClickableGanttDiamond(double cx,
+                          double cy,
+                          double radius,
                           const QString& artifactId,
-                          std::function<void(const QString&)> onSelect)
-        : QGraphicsPolygonItem(poly),
+                          std::function<void(const QString&)> onSelect,
+                          std::function<void(const QString&)> onOpen)
+        : QGraphicsPolygonItem(QPolygonF()
+                               << QPointF(cx, cy - radius)
+                               << QPointF(cx + radius, cy)
+                               << QPointF(cx, cy + radius)
+                               << QPointF(cx - radius, cy)),
+          m_cx(cx),
+          m_cy(cy),
+          m_r(radius),
           m_id(artifactId),
-          m_onSelect(std::move(onSelect)) {
+          m_onSelect(std::move(onSelect)),
+          m_onOpen(std::move(onOpen)) {
         setAcceptHoverEvents(true);
         setCursor(Qt::PointingHandCursor);
+        setZValue(7.0);
+    }
+
+    void paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget*) override {
+        const QPointF top(m_cx, m_cy - m_r);
+        const QPointF right(m_cx + m_r, m_cy);
+        const QPointF bottom(m_cx, m_cy + m_r);
+        const QPointF left(m_cx - m_r, m_cy);
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+
+        QLinearGradient grad(QPointF(m_cx - m_r, m_cy - m_r), QPointF(m_cx + m_r, m_cy + m_r));
+        grad.setColorAt(0.0, QColor(0x4E, 0x74, 0xC4));
+        grad.setColorAt(0.5, QColor(0x2B, 0x52, 0xA6));
+        grad.setColorAt(1.0, QColor(0x1D, 0x3A, 0x8A));
+
+        p->setPen(QPen(QColor(0x0F, 0x20, 0x52), 1.1));
+        p->setBrush(grad);
+        p->drawPolygon(polygon());
+
+        // Inner top-left 3D highlight & bottom-right shadow edge
+        p->setPen(QPen(QColor(0x88, 0xAB, 0xEE), 1.0));
+        p->drawLine(QPointF(left.x() + 1.2, left.y()), QPointF(top.x(), top.y() + 1.2));
+        p->drawLine(QPointF(top.x(), top.y() + 1.2), QPointF(right.x() - 1.2, right.y()));
+
+        p->setPen(QPen(QColor(0x11, 0x24, 0x5A), 1.0));
+        p->drawLine(QPointF(right.x() - 1.2, right.y()), QPointF(bottom.x(), bottom.y() - 1.2));
+        p->drawLine(QPointF(bottom.x(), bottom.y() - 1.2), QPointF(left.x() + 1.2, left.y()));
+
+        p->restore();
     }
 
 protected:
@@ -162,10 +507,18 @@ protected:
         if (m_onSelect && !m_id.isEmpty()) m_onSelect(m_id);
         QGraphicsPolygonItem::mousePressEvent(ev);
     }
+    void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* ev) override {
+        if (m_onOpen && !m_id.isEmpty()) m_onOpen(m_id);
+        QGraphicsPolygonItem::mouseDoubleClickEvent(ev);
+    }
 
 private:
+    double m_cx = 0.0;
+    double m_cy = 0.0;
+    double m_r = 6.0;
     QString m_id;
     std::function<void(const QString&)> m_onSelect;
+    std::function<void(const QString&)> m_onOpen;
 };
 
 QColor blendColors(const QColor& a, const QColor& b, double bRatio) {
@@ -237,12 +590,12 @@ protected:
 
         const QPalette pal = palette();
         const QColor baseBg = pal.base().color();
-        QColor outMonthBg = pal.window().color();
-        if (outMonthBg == baseBg) outMonthBg = blendColors(baseBg, pal.mid().color(), 0.14);
-        QColor weekendBg = pal.alternateBase().color();
-        if (weekendBg == baseBg) weekendBg = blendColors(baseBg, pal.mid().color(), 0.06);
-        const QColor gridColor = pal.mid().color();
-        const QColor hdrBg = pal.window().color();
+        const bool dark = baseBg.lightness() < 128;
+        const QColor outMonthBg = dark ? QColor(0x22, 0x24, 0x28) : QColor(0xC8, 0xC8, 0xC8);
+        QColor weekendBg = dark ? blendColors(baseBg, QColor(0, 0, 0), 0.16) : QColor(0xF4, 0xF4, 0xF2);
+        if (weekendBg == baseBg) weekendBg = blendColors(baseBg, pal.mid().color(), 0.08);
+        const QColor gridColor = dark ? QColor(0x1E, 0x21, 0x26) : QColor(0x8E, 0x8E, 0x8A);
+        const QColor hdrBg = dark ? QColor(0x36, 0x3A, 0x40) : QColor(0xDF, 0xDF, 0xDB);
 
         const int w = width();
         const int h = height();
@@ -251,12 +604,12 @@ protected:
         p.fillRect(rect(), baseBg);
 
         if (m_mode == Mode::Month) {
-            paintMonthMode(p, w, h, pal, baseBg, outMonthBg, weekendBg, hdrBg, gridColor);
+            paintMonthMode(p, w, h, pal, dark, baseBg, outMonthBg, weekendBg, gridColor);
         } else if (m_mode == Mode::Week || m_mode == Mode::WorkWeek) {
-            paintWeekMode(p, w, h, pal, baseBg, weekendBg, hdrBg, gridColor,
+            paintWeekMode(p, w, h, pal, dark, baseBg, weekendBg, hdrBg, gridColor,
                           m_mode == Mode::WorkWeek ? 5 : 7);
         } else {
-            paintDayMode(p, w, h, pal, baseBg, hdrBg, gridColor);
+            paintDayMode(p, w, h, pal, dark, baseBg, hdrBg, gridColor);
         }
     }
 
@@ -331,10 +684,157 @@ protected:
     }
 
 private:
+    static void drawBeveledHeaderCell(QPainter& p,
+                                      const QRect& r,
+                                      const QString& text,
+                                      const QFont& font,
+                                      bool dark,
+                                      const QColor& textColor,
+                                      int alignFlags = Qt::AlignCenter,
+                                      int hPad = 4) {
+        if (r.width() <= 2 || r.height() <= 2) return;
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, false);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+
+        const QColor fillCol = dark ? QColor(0x35, 0x39, 0x41) : QColor(0xE0, 0xE0, 0xDC);
+        p.fillRect(r, fillCol);
+
+        const QColor bevelHi = dark ? QColor(0x58, 0x5E, 0x69) : QColor(0xFF, 0xFF, 0xFF);
+        const QColor bevelLo = dark ? QColor(0x1B, 0x1D, 0x22) : QColor(0x94, 0x94, 0x90);
+
+        p.setPen(bevelHi);
+        p.drawLine(r.left(), r.top(), r.right() - 1, r.top());
+        p.drawLine(r.left(), r.top(), r.left(), r.bottom() - 1);
+
+        p.setPen(bevelLo);
+        p.drawLine(r.left(), r.bottom(), r.right(), r.bottom());
+        p.drawLine(r.right(), r.top(), r.right(), r.bottom());
+
+        p.setFont(font);
+        p.setPen(textColor);
+        p.drawText(r.adjusted(hPad, 0, -hPad, 0), alignFlags | Qt::TextSingleLine, text);
+        p.restore();
+    }
+
+    static void drawSemanticEventIcon(QPainter& p, const QRect& iconRect, const CalendarEvent& ev) {
+        const int cx = iconRect.center().x();
+        const int cy = iconRect.center().y();
+
+        p.save();
+        switch (ev.visualKind) {
+        case EventVisualKind::Milestone: {
+            p.setRenderHint(QPainter::Antialiasing, true);
+            QPolygonF dm;
+            dm << QPointF(cx, cy - 4.0)
+               << QPointF(cx + 4.0, cy)
+               << QPointF(cx, cy + 4.0)
+               << QPointF(cx - 4.0, cy);
+            p.setPen(QPen(QColor(0x1C, 0x35, 0x58), 1.0));
+            p.setBrush(QColor(0xFF, 0xFF, 0xFF));
+            p.drawPolygon(dm);
+            break;
+        }
+        case EventVisualKind::Sprint: {
+            p.setRenderHint(QPainter::Antialiasing, false);
+            // Tiny flag: vertical pole + pennant
+            p.setPen(QPen(QColor(0x2B, 0x1C, 0x06), 1.0));
+            p.drawLine(cx - 3, cy - 4, cx - 3, cy + 4);
+            QPolygon pennant;
+            pennant << QPoint(cx - 2, cy - 4)
+                    << QPoint(cx + 4, cy - 2)
+                    << QPoint(cx - 2, cy + 1);
+            p.setBrush(QColor(0xFF, 0xF5, 0xD6));
+            p.drawPolygon(pennant);
+            break;
+        }
+        case EventVisualKind::CriticalTask: {
+            p.setRenderHint(QPainter::Antialiasing, true);
+            QPolygonF dm;
+            dm << QPointF(cx, cy - 4.0)
+               << QPointF(cx + 4.0, cy)
+               << QPointF(cx, cy + 4.0)
+               << QPointF(cx - 4.0, cy);
+            p.setPen(QPen(QColor(0x68, 0x18, 0x18), 1.0));
+            p.setBrush(QColor(0xFF, 0xEB, 0xEB));
+            p.drawPolygon(dm);
+            break;
+        }
+        case EventVisualKind::StandardTask:
+        default: {
+            p.setRenderHint(QPainter::Antialiasing, false);
+            // Tiny crisp tag icon (angled tag with pinhole)
+            QPolygon tag;
+            tag << QPoint(cx - 4, cy - 2)
+                << QPoint(cx - 1, cy - 4)
+                << QPoint(cx + 4, cy - 4)
+                << QPoint(cx + 4, cy + 3)
+                << QPoint(cx - 1, cy + 3)
+                << QPoint(cx - 4, cy + 1);
+            p.setPen(QPen(QColor(0x4E, 0x28, 0x07), 1.0));
+            p.setBrush(QColor(0xFF, 0xF5, 0xE6));
+            p.drawPolygon(tag);
+            p.setPen(QColor(0x4E, 0x28, 0x07));
+            p.drawPoint(cx + 1, cy - 1);
+            break;
+        }
+        }
+        p.restore();
+    }
+
+    static void drawBeveledEventBar(QPainter& p,
+                                    const QRect& rect,
+                                    const CalendarEvent& ev,
+                                    const QFont& font,
+                                    const QFontMetrics& fm,
+                                    const QPalette& pal,
+                                    bool selected) {
+        if (rect.width() <= 4 || rect.height() <= 4) return;
+
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, false);
+
+        // Classic 0px-corner flat solid fill (no gradient)
+        p.fillRect(rect, ev.bgColor);
+
+        // 1px light top/left bevel, 1px dark bottom/right bevel
+        const QColor bevelHi = ev.bevelLight.isValid() ? ev.bevelLight : ev.bgColor.lighter(125);
+        const QColor bevelLo = ev.bevelDark.isValid() ? ev.bevelDark : ev.bgColor.darker(145);
+
+        p.setPen(bevelHi);
+        p.drawLine(rect.left(), rect.top(), rect.right() - 1, rect.top());
+        p.drawLine(rect.left(), rect.top(), rect.left(), rect.bottom() - 1);
+
+        p.setPen(bevelLo);
+        p.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom());
+        p.drawLine(rect.right(), rect.top(), rect.right(), rect.bottom());
+
+        if (selected) {
+            p.setPen(QPen(pal.highlight().color(), 2));
+            p.drawRect(rect.adjusted(1, 1, -1, -1));
+        }
+
+        int textLeft = rect.left() + 4;
+        if (rect.width() >= 22) {
+            const QRect iconRect(rect.left() + 4, rect.top() + (rect.height() - 10) / 2, 10, 10);
+            drawSemanticEventIcon(p, iconRect, ev);
+            textLeft = rect.left() + 17;
+        }
+
+        const int textW = std::max(4, rect.right() - textLeft - 3);
+        const QString elided = fm.elidedText(ev.title, Qt::ElideRight, textW);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        p.setFont(font);
+        p.setPen(ev.textColor);
+        p.drawText(QRect(textLeft, rect.top(), textW, rect.height()),
+                   Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, elided);
+
+        p.restore();
+    }
+
     void paintMonthMode(QPainter& p, int w, int h, const QPalette& pal,
-                        const QColor& baseBg, const QColor& outMonthBg,
-                        const QColor& weekendBg, const QColor& hdrBg,
-                        const QColor& gridColor) {
+                        bool dark, const QColor& baseBg, const QColor& outMonthBg,
+                        const QColor& weekendBg, const QColor& gridColor) {
         constexpr int cols = 7;
         constexpr int rows = 6;
         constexpr int headerH = 24;
@@ -355,24 +855,23 @@ private:
         QFont smallBold = smallFont;
         smallBold.setBold(true);
 
-        // Column header row
-        p.fillRect(0, 0, usableW, headerH, hdrBg);
-        p.setFont(hdrFont);
+        // Classic 3D raised beveled gray day-of-week header cells
         for (int c = 0; c < cols; ++c) {
             const int x0 = (c * usableW) / cols;
             const int x1 = ((c + 1) * usableW) / cols;
-            const QRect hRect(x0, 0, x1 - x0, headerH);
-            p.setPen(pal.text().color());
+            const QRect hRect(x0, 0, std::max(1, x1 - x0), headerH);
             const QString colTitle = (hRect.width() >= 78)
                 ? tr(kDayNamesFull[c])
                 : tr(kDayNamesShort[c]);
-            p.drawText(hRect.adjusted(4, 0, -4, 0), Qt::AlignCenter, colTitle);
+            drawBeveledHeaderCell(p, hRect, colTitle, hdrFont, dark, pal.text().color());
         }
 
         const QDate firstOfMonth(m_anchorDate.year(), m_anchorDate.month(), 1);
         const int offset = firstOfMonth.dayOfWeek() - 1; // Mon=0 .. Sun=6
         const QDate gridStart = firstOfMonth.addDays(-offset);
         const QDate today = QDate::currentDate();
+        const QColor todayCellBg = dark ? QColor(0x36, 0x2A, 0x26) : QColor(0xFD, 0xFB, 0xF0);
+        const QColor todayHdrBg(0x9E, 0x1A, 0x1A);
 
         QRect selectedCellRect;
         bool hasSelectedCell = false;
@@ -401,7 +900,9 @@ private:
                 const bool isSelected = (cellDate == m_anchorDate);
 
                 QColor cellBg = baseBg;
-                if (!inMonth) {
+                if (isToday) {
+                    cellBg = todayCellBg;
+                } else if (!inMonth) {
                     cellBg = outMonthBg;
                 } else if (isWeekend) {
                     cellBg = weekendBg;
@@ -412,14 +913,13 @@ private:
                 const QRect dayHdrRect(cellRect.left() + 1, cellRect.top() + 1,
                                        std::max(1, cellRect.width() - 1), dayHdrH);
                 if (isToday) {
-                    p.fillRect(dayHdrRect, pal.highlight());
-                    p.setPen(pal.highlightedText().color());
+                    p.fillRect(dayHdrRect, todayHdrBg);
+                    p.setPen(QColor(0xFF, 0xFF, 0xFF));
                     p.setFont(smallBold);
                 } else {
-                    QColor numColor = inMonth ? pal.text().color() : pal.placeholderText().color();
-                    if (!inMonth && numColor == cellBg) {
-                        numColor = pal.mid().color().darker(130);
-                    }
+                    const QColor numColor = inMonth
+                        ? pal.text().color()
+                        : (dark ? QColor(0x7B, 0x81, 0x8C) : QColor(0x50, 0x54, 0x5C));
                     p.setPen(numColor);
                     p.setFont((isSelected || cellDate.day() == 1) ? smallBold : smallFont);
                 }
@@ -429,7 +929,7 @@ private:
                     : QString::number(cellDate.day());
                 p.drawText(dayHdrRect.adjusted(5, 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft, dayText);
 
-                // Inline event strips (16px tall, flat 1px border, sharp corners)
+                // Classic 3D raised beveled event bars
                 const QList<CalendarEvent> evs = m_eventsByDate.value(cellDate);
                 if (!evs.isEmpty()) {
                     int ey = cellRect.top() + dayHdrH + 3;
@@ -449,25 +949,12 @@ private:
                         drawCount = std::max(0, std::min(static_cast<int>(evs.size()) - 1, fitWithMore));
                     }
 
-                    p.setFont(itemFont);
                     for (int i = 0; i < drawCount; ++i) {
                         const CalendarEvent& ev = evs[i];
                         const QRect stripRect(cellRect.left() + 2, ey,
                                               std::max(8, cellRect.width() - 4), stripH);
-                        p.fillRect(stripRect, ev.bgColor);
-
                         const bool evSelected = !ev.artifactId.isEmpty() && ev.artifactId == m_selectedArtifactId;
-                        if (evSelected) {
-                            p.setPen(QPen(pal.highlight().color(), 2));
-                            p.drawRect(stripRect.adjusted(1, 1, -1, -1));
-                        }
-
-                        const QString label = ev.title;
-                        const QString elided = itemFm.elidedText(label, Qt::ElideRight,
-                                                                 std::max(4, stripRect.width() - 8));
-                        p.setPen(ev.textColor);
-                        p.drawText(stripRect.adjusted(4, 0, -4, 0),
-                                   Qt::AlignVCenter | Qt::AlignLeft, elided);
+                        drawBeveledEventBar(p, stripRect, ev, itemFont, itemFm, pal, evSelected);
 
                         m_eventHits.append({stripRect, ev});
                         ey += step;
@@ -479,7 +966,7 @@ private:
                                              std::max(8, cellRect.width() - 8),
                                              std::max(10, availBottom - ey));
                         p.setFont(smallBold);
-                        p.setPen(pal.mid().color().darker(150));
+                        p.setPen(dark ? QColor(0xA6, 0xAC, 0xB8) : QColor(0x4E, 0x54, 0x5E));
                         p.drawText(moreRect, Qt::AlignVCenter | Qt::AlignLeft,
                                    tr("+%1 more").arg(remaining));
                     }
@@ -513,13 +1000,15 @@ private:
     }
 
     void paintWeekMode(QPainter& p, int w, int h, const QPalette& pal,
-                       const QColor& baseBg, const QColor& weekendBg,
-                       const QColor& hdrBg, const QColor& gridColor, int cols) {
+                       bool dark, const QColor& baseBg, const QColor& weekendBg,
+                       const QColor& /*hdrBg*/, const QColor& gridColor, int cols) {
         constexpr int headerH = 28;
         const int usableW = w - 1;
         const int usableH = h - 1;
         const QDate weekStart = m_anchorDate.addDays(-(m_anchorDate.dayOfWeek() - 1));
         const QDate today = QDate::currentDate();
+        const QColor todayCellBg = dark ? QColor(0x36, 0x2A, 0x26) : QColor(0xFD, 0xFB, 0xF0);
+        const QColor todayHdrBg(0x9E, 0x1A, 0x1A);
 
         QFont hdrFont = font();
         hdrFont.setBold(true);
@@ -527,8 +1016,6 @@ private:
         smallFont.setPointSizeF(std::max(7.5, smallFont.pointSizeF() - 1.0));
         QFont smallBold = smallFont;
         smallBold.setBold(true);
-        const QFontMetrics smallFm(smallFont);
-        const QFontMetrics boldFm(smallBold);
 
         const QFont itemFont = font();
         const QFontMetrics itemFm(itemFont);
@@ -543,7 +1030,7 @@ private:
             const int x1 = ((c + 1) * usableW) / cols;
             const QDate d = weekStart.addDays(c);
             const QRect colRect(x0, 0, x1 - x0, usableH);
-            const QRect hdrRect(x0, 0, x1 - x0, headerH);
+            const QRect hdrRect(x0, 0, std::max(1, x1 - x0), headerH);
             const QRect bodyRect(x0, headerH, x1 - x0, usableH - headerH);
             m_dayHits.append({colRect, d});
 
@@ -551,15 +1038,19 @@ private:
             const bool isSelected = (d == m_anchorDate);
             const bool isWeekend = (d.dayOfWeek() >= 6);
 
-            p.fillRect(hdrRect, isToday ? pal.highlight().color() : hdrBg);
-            p.setPen(isToday ? pal.highlightedText().color() : pal.text().color());
-            p.setFont(hdrFont);
             const QString hdrText = QLocale::c().toString(d, QStringLiteral("ddd d MMM"));
-            p.drawText(hdrRect.adjusted(4, 0, -4, 0), Qt::AlignCenter, hdrText);
+            if (isToday) {
+                p.fillRect(hdrRect, todayHdrBg);
+                p.setPen(QColor(0xFF, 0xFF, 0xFF));
+                p.setFont(hdrFont);
+                p.drawText(hdrRect.adjusted(4, 0, -4, 0), Qt::AlignCenter, hdrText);
+            } else {
+                drawBeveledHeaderCell(p, hdrRect, hdrText, hdrFont, dark, pal.text().color());
+            }
 
-            p.fillRect(bodyRect, isWeekend ? weekendBg : baseBg);
+            p.fillRect(bodyRect, isToday ? todayCellBg : (isWeekend ? weekendBg : baseBg));
 
-            // Stacked event cards (28px tall, 2 lines: bold ID + Title)
+            // Stacked beveled event bars
             const QList<CalendarEvent> evs = m_eventsByDate.value(d);
             int ey = bodyRect.top() + 4;
             const int availBottom = bodyRect.bottom() - 4;
@@ -580,19 +1071,8 @@ private:
                 const CalendarEvent& ev = evs[i];
                 const QRect cardRect(bodyRect.left() + 2, ey,
                                      std::max(12, bodyRect.width() - 4), cardH);
-                p.fillRect(cardRect, ev.bgColor);
-
                 const bool evSelected = !ev.artifactId.isEmpty() && ev.artifactId == m_selectedArtifactId;
-                if (evSelected) {
-                    p.setPen(QPen(pal.highlight().color(), 2));
-                    p.drawRect(cardRect.adjusted(1, 1, -1, -1));
-                }
-
-                const int textW = std::max(8, cardRect.width() - 8);
-                p.setPen(ev.textColor);
-                p.setFont(itemFont);
-                p.drawText(cardRect.adjusted(4, 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                           itemFm.elidedText(ev.title, Qt::ElideRight, textW));
+                drawBeveledEventBar(p, cardRect, ev, itemFont, itemFm, pal, evSelected);
 
                 m_eventHits.append({cardRect, ev});
                 ey += step;
@@ -601,7 +1081,7 @@ private:
             if (hasOverflow) {
                 const int remaining = static_cast<int>(evs.size()) - drawCount;
                 p.setFont(smallBold);
-                p.setPen(pal.mid().color().darker(150));
+                p.setPen(dark ? QColor(0xA6, 0xAC, 0xB8) : QColor(0x4E, 0x54, 0x5E));
                 p.drawText(QRect(bodyRect.left() + 5, ey, std::max(10, bodyRect.width() - 10), 16),
                            Qt::AlignVCenter | Qt::AlignLeft,
                            tr("+%1 more").arg(remaining));
@@ -613,7 +1093,7 @@ private:
             }
         }
 
-        // Grid lines
+        // Crisp 1px grid lines
         p.setPen(QPen(gridColor, 1));
         for (int c = 0; c <= cols; ++c) {
             const int x = (c * usableW) / cols;
@@ -630,7 +1110,7 @@ private:
     }
 
     void paintDayMode(QPainter& p, int w, int h, const QPalette& pal,
-                      const QColor& baseBg, const QColor& hdrBg,
+                      bool dark, const QColor& baseBg, const QColor& /*hdrBg*/,
                       const QColor& gridColor) {
         constexpr int headerH = 28;
         const int usableW = w - 1;
@@ -641,22 +1121,26 @@ private:
         m_dayHits.append({fullRect, m_anchorDate});
 
         const bool isToday = (m_anchorDate == QDate::currentDate());
+        const QColor todayCellBg = dark ? QColor(0x36, 0x2A, 0x26) : QColor(0xFD, 0xFB, 0xF0);
+        const QColor todayHdrBg(0x9E, 0x1A, 0x1A);
+
         QFont hdrFont = font();
         hdrFont.setBold(true);
         QFont rowBold = font();
         rowBold.setBold(true);
-        QFont smallFont = font();
-        smallFont.setPointSizeF(std::max(8.0, smallFont.pointSizeF() - 0.5));
-        const QFontMetrics boldFm(rowBold);
-        const QFontMetrics smallFm(smallFont);
 
-        p.fillRect(hdrRect, isToday ? pal.highlight().color() : hdrBg);
-        p.setPen(isToday ? pal.highlightedText().color() : pal.text().color());
-        p.setFont(hdrFont);
         const QString hdrText = QLocale::c().toString(m_anchorDate, QStringLiteral("dddd, d MMMM yyyy"));
-        p.drawText(hdrRect.adjusted(10, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft, hdrText);
+        if (isToday) {
+            p.fillRect(hdrRect, todayHdrBg);
+            p.setPen(QColor(0xFF, 0xFF, 0xFF));
+            p.setFont(hdrFont);
+            p.drawText(hdrRect.adjusted(10, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft, hdrText);
+        } else {
+            drawBeveledHeaderCell(p, hdrRect, hdrText, hdrFont, dark, pal.text().color(),
+                                  Qt::AlignVCenter | Qt::AlignLeft, 10);
+        }
 
-        p.fillRect(bodyRect, baseBg);
+        p.fillRect(bodyRect, isToday ? todayCellBg : baseBg);
 
         const QList<CalendarEvent> evs = m_eventsByDate.value(m_anchorDate);
         if (evs.isEmpty()) {
@@ -678,19 +1162,8 @@ private:
                 if (needMoreSpace) break;
                 const CalendarEvent& ev = evs[i];
                 const QRect rowRect(bodyRect.left() + 6, ey, std::max(40, bodyRect.width() - 12), rowH);
-                p.fillRect(rowRect, ev.bgColor);
-
                 const bool evSelected = !ev.artifactId.isEmpty() && ev.artifactId == m_selectedArtifactId;
-                if (evSelected) {
-                    p.setPen(QPen(pal.highlight().color(), 2));
-                    p.drawRect(rowRect.adjusted(1, 1, -1, -1));
-                }
-
-                const int textW = std::max(20, rowRect.width() - 12);
-                p.setPen(ev.textColor);
-                p.setFont(itemFont);
-                p.drawText(rowRect.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                           itemFm.elidedText(ev.title, Qt::ElideRight, textW));
+                drawBeveledEventBar(p, rowRect, ev, itemFont, itemFm, pal, evSelected);
 
                 m_eventHits.append({rowRect, ev});
                 ey += rowH + rowGap;
@@ -699,7 +1172,7 @@ private:
 
             if (drawCount < evs.size()) {
                 p.setFont(rowBold);
-                p.setPen(pal.mid().color().darker(150));
+                p.setPen(dark ? QColor(0xA6, 0xAC, 0xB8) : QColor(0x4E, 0x54, 0x5E));
                 p.drawText(QRect(bodyRect.left() + 8, ey, std::max(40, bodyRect.width() - 16), 16),
                            Qt::AlignVCenter | Qt::AlignLeft,
                            tr("+%1 more").arg(evs.size() - drawCount));
@@ -1042,6 +1515,7 @@ void ScheduleView::setupGanttTab(QWidget* tab) {
 
     auto addScaleBtn = [&](const QString& text, GanttScaleMode mode, bool checked) {
         auto* b = new QPushButton(text, tab);
+        b->setAutoDefault(false);
         b->setCheckable(true);
         b->setChecked(checked);
         m_ganttScaleGroup->addButton(b, static_cast<int>(mode));
@@ -1056,15 +1530,19 @@ void ScheduleView::setupGanttTab(QWidget* tab) {
 
     auto* split = new QSplitter(Qt::Horizontal, tab);
 
-    // Left: Synchronized ConnectedTreeWidget matching TasksView (10 configurable columns)
+    // Left: Synchronized ConnectedTreeWidget matching TasksView (11 configurable columns)
     auto* connTree = new ConnectedTreeWidget(split);
     m_ganttTree = connTree;
     m_ganttTree->setMinimumWidth(440);
-    m_ganttTree->setColumnCount(10);
+    m_ganttTree->setColumnCount(11);
     m_ganttTree->setHeaderLabels({
         tr("ID"), tr("Title / Summary"), tr("Type"), tr("Status"), tr("Priority"),
-        tr("Assignee"), tr("Sprint"), tr("Dates"), tr("%"), tr("Project")
+        tr("Assignee"), tr("Sprint"), tr("Dates"), tr("%"), tr("Project"),
+        tr("Tags")
     });
+    m_ganttTree->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_ganttTree));
+    m_ganttTree->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Priority, m_ganttTree));
+    m_ganttTree->setItemDelegateForColumn(10, new TagPillDelegate(m_ganttTree));
     m_ganttTree->setAlternatingRowColors(AppSettings::alternatingRowColors());
     m_ganttTree->setIndentation(16);
     m_ganttTree->setUniformRowHeights(true);
@@ -1073,13 +1551,14 @@ void ScheduleView::setupGanttTab(QWidget* tab) {
     m_ganttTree->setColumnWidth(0, 110);
     m_ganttTree->setColumnWidth(1, 260);
     m_ganttTree->setColumnWidth(2, 76);
-    m_ganttTree->setColumnWidth(3, 86);
-    m_ganttTree->setColumnWidth(4, 76);
+    m_ganttTree->setColumnWidth(3, 96);
+    m_ganttTree->setColumnWidth(4, 94);
     m_ganttTree->setColumnWidth(5, 96);
     m_ganttTree->setColumnWidth(6, 96);
     m_ganttTree->setColumnWidth(7, 138);
     m_ganttTree->setColumnWidth(8, 44);
     m_ganttTree->setColumnWidth(9, 110);
+    m_ganttTree->setColumnWidth(10, 150);
 
     connTree->setHierarchySettingsKey(QStringLiteral("tasks/hierarchy_column"));
     connTree->applySavedHierarchyColumn();
@@ -1294,7 +1773,7 @@ void ScheduleView::setupCalendarTab(QWidget* tab) {
 
     m_calListTable = new QTableWidget(0, 6, m_calMainStack);
     m_calListTable->setHorizontalHeaderLabels({
-        tr("Date"), tr("Category"), tr("ID"), tr("Title"), tr("Status"), tr("Owner")
+        tr("Date"), tr("Type"), tr("ID"), tr("Title"), tr("Status"), tr("Owner")
     });
     styleCompactTable(m_calListTable);
     m_calListTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1425,6 +1904,25 @@ void ScheduleView::refresh() {
     m_sprints = m_ws->collectSprints(m_projectPath, incSubs);
     m_milestones = m_ws->collectMilestones(m_projectPath, incSubs);
 
+    if (m_filterBar) {
+        QMap<QString, QStringList> suggestions;
+        for (const auto& w : m_items) {
+            suggestions[QStringLiteral("id")].append(w.id);
+            suggestions[QStringLiteral("summary")].append(w.summary);
+            suggestions[QStringLiteral("discipline")].append(w.discipline);
+            suggestions[QStringLiteral("subsystem")].append(w.subsystem);
+            suggestions[QStringLiteral("sprint")].append(w.sprint);
+            suggestions[QStringLiteral("owner")].append(w.owner);
+            suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(w.projectPath));
+            suggestions[QStringLiteral("storyPoints")].append(QString::number(w.storyPoints));
+            suggestions[QStringLiteral("percentComplete")].append(QString::number(w.percentComplete));
+        }
+        suggestions[QStringLiteral("tags")] =
+            TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
+                                                    m_ws->collectAllManualTags());
+        m_filterBar->setAllFieldSuggestions(suggestions);
+    }
+
     rebuildFilteredViews();
 }
 
@@ -1501,6 +1999,17 @@ void ScheduleView::rebuildGantt() {
     const int colIdx = m_filterFieldCombo ? m_filterFieldCombo->currentData().toInt() : -1;
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
     const bool filterActive = (!q.isEmpty() || useCustomFilter);
+    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
+    const LinkTagSummary linkSummary = m_ws ? m_ws->collectLinkTagSummary() : LinkTagSummary{};
+
+    auto badgesForWorkItem = [&](const WorkItem& w) -> QList<TagBadge> {
+        const auto autoTags = AutoTagEngine::evaluateWorkItem(
+            w, tagCfg, linkSummary.linkedIds.contains(w.id), linkSummary.suspectIds.contains(w.id));
+        return AutoTagEngine::mergeTags(w.tags, autoTags);
+    };
+    auto badgesForMilestone = [&](const Milestone& ms) -> QList<TagBadge> {
+        return AutoTagEngine::mergeTags(ms.tags, AutoTagEngine::evaluateMilestone(ms, tagCfg));
+    };
 
     QSet<QString> suspectIds;
     if (useCustomFilter && m_ws && m_ws->isOpen()) {
@@ -1526,6 +2035,7 @@ void ScheduleView::rebuildGantt() {
         case 7: return formatDateRange(w.startDate, w.dueDate);
         case 8: return QStringLiteral("%1%").arg(std::clamp(w.percentComplete, 0, 100));
         case 9: return projLabelFor(w.projectPath);
+        case 10: return AutoTagEngine::toPlainText(badgesForWorkItem(w));
         default: return {};
         }
     };
@@ -1575,7 +2085,7 @@ void ScheduleView::rebuildGantt() {
                 if (key == QLatin1String("project"))         return projLabelFor(w.projectPath);
                 if (key == QLatin1String("storyPoints"))     return QString::number(w.storyPoints);
                 if (key == QLatin1String("percentComplete")) return QString::number(w.percentComplete);
-                if (key == QLatin1String("tags"))            return w.tags.join(QStringLiteral(", "));
+                if (key == QLatin1String("tags"))            return AutoTagEngine::toFilterText(badgesForWorkItem(w));
                 if (key == QLatin1String("hasSuspect"))      return suspectIds.contains(w.id) ? QStringLiteral("true") : QStringLiteral("false");
                 return {};
             });
@@ -1635,7 +2145,6 @@ void ScheduleView::rebuildGantt() {
     }
 
     const int rowHInt = AppSettings::tableRowHeight();
-    const bool colorPrio = AppSettings::tasksColorizePriority();
     const bool boldParents = AppSettings::tasksBoldParents();
     const QFont treeBold = AppSettings::makeBoldFont(m_ganttTree->font());
     const QColor redmineBlue(22, 90, 138);
@@ -1661,6 +2170,7 @@ void ScheduleView::rebuildGantt() {
             case 5: return ms.owner;
             case 7: return ms.targetDate;
             case 9: return pLbl;
+            case 10: return AutoTagEngine::toPlainText(badgesForMilestone(ms));
             default: return {};
             }
         };
@@ -1714,18 +2224,12 @@ void ScheduleView::rebuildGantt() {
         tItem->setText(2, workItemTypeDisplayName(w.workItemType));
         tItem->setText(3, w.status);
         tItem->setText(4, w.priority);
-        if (colorPrio) {
-            const QColor prioBg = priorityCellColor(w.priority);
-            if (prioBg.isValid()) {
-                tItem->setBackground(4, prioBg);
-                tItem->setForeground(4, Qt::black);
-            }
-        }
         tItem->setText(5, w.owner);
         tItem->setText(6, w.sprint);
         tItem->setText(7, formatDateRange(w.startDate, w.dueDate));
         tItem->setText(8, QStringLiteral("%1%").arg(pct));
         tItem->setText(9, projLabelFor(w.projectPath));
+        TagPillDelegate::setBadges(tItem, 10, badgesForWorkItem(w));
 
         if (overdue) {
             tItem->setForeground(0, QBrush(QColor(186, 40, 40)));
@@ -1760,10 +2264,12 @@ void ScheduleView::rebuildGantt() {
         tItem->setText(0, ms.id);
         tItem->setText(1, ms.title);
         tItem->setText(2, tr("Milestone"));
+        tItem->setIcon(2, IconProvider::lifecycle());
         tItem->setText(3, ms.status);
         tItem->setText(5, ms.owner);
         tItem->setText(7, ms.targetDate);
         tItem->setText(9, projLabelFor(ms.projectPath));
+        TagPillDelegate::setBadges(tItem, 10, badgesForMilestone(ms));
 
         const QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, ms.id);
         if (!tip.isEmpty()) {
@@ -1797,6 +2303,7 @@ void ScheduleView::rebuildGantt() {
         tItem->setText(0, sp.id.isEmpty() ? tr("Sprint") : sp.id);
         tItem->setText(1, sp.name);
         tItem->setText(2, tr("Sprint"));
+        tItem->setIcon(2, IconProvider::sprint());
         tItem->setText(3, sp.status);
         tItem->setText(6, sp.name);
         tItem->setText(7, formatDateRange(sp.startDate, sp.endDate));
@@ -1861,6 +2368,8 @@ void ScheduleView::rebuildGantt() {
                     projNode->setIcon(0, IconProvider::project());
                     projNode->setText(0, tr("Project"));
                     projNode->setText(1, projLabelFor(proj));
+                    projNode->setText(2, tr("Project"));
+                    projNode->setIcon(2, IconProvider::project());
                     projNode->setText(9, projLabelFor(proj));
                     projNode->setFont(0, treeBold);
                     projNode->setFont(1, treeBold);
@@ -1985,133 +2494,217 @@ void ScheduleView::redrawGanttCanvas() {
     QFont smallBold = AppSettings::makeBoldFont(smallFont);
     QFont tinyFont = font();
     tinyFont.setPointSizeF(std::max(7.0, smallFont.pointSizeF() - 1.0));
+    QFont tinyBold = AppSettings::makeBoldFont(tinyFont);
 
-    const QColor hdrBg(244, 244, 244);
-    const QColor hdrBorder(204, 204, 204);
-    const QColor redmineBlue(22, 90, 138);
+    const bool dark = pal.base().color().lightness() < 128;
+
+    const QColor hdrTop     = dark ? QColor(0x3D, 0x42, 0x49) : QColor(0xF0, 0xF0, 0xED);
+    const QColor hdrBot     = dark ? QColor(0x2D, 0x31, 0x37) : QColor(0xDC, 0xDC, 0xD8);
+    const QColor hdrBevelHi = dark ? QColor(0x55, 0x5B, 0x64) : QColor(0xFF, 0xFF, 0xFF);
+    const QColor hdrBevelLo = dark ? QColor(0x1B, 0x1D, 0x21) : QColor(0x98, 0x98, 0x94);
+
+    const QColor tier1Navy  = dark ? QColor(0x93, 0xC5, 0xFD) : QColor(0x1E, 0x3A, 0x8A);
+    const QColor tier2Text  = dark ? QColor(0xD1, 0xD5, 0xDB) : QColor(0x26, 0x2A, 0x32);
+    const QColor weekdayTxt = dark ? QColor(0xCB, 0xD5, 0xE1) : QColor(0x33, 0x38, 0x42);
+    const QColor satTxt     = dark ? QColor(0x60, 0xA5, 0xFA) : QColor(0x25, 0x63, 0xEB);
+    const QColor sunTxt     = dark ? QColor(0xF8, 0x71, 0x71) : QColor(0xC6, 0x28, 0x28);
+
     const QColor altRowBg = pal.alternateBase().color();
-    const QColor weekendOverlay(0, 0, 0, 12);
-    const QColor gridDayLine(232, 232, 232);
-    const QColor gridWeekLine(210, 210, 210);
-    const QColor rowDivider(236, 236, 236);
+    // On white (#FFFFFF), alpha 21 black produces exact #EAEAEA
+    const QColor weekendOverlay = dark ? QColor(0, 0, 0, 42) : QColor(0, 0, 0, 21);
+    const QColor gridDayLine    = dark ? QColor(0x34, 0x38, 0x3F) : QColor(0xE2, 0xE2, 0xE2);
+    const QColor gridWeekLine   = dark ? QColor(0x46, 0x4B, 0x54) : QColor(0xC6, 0xC6, 0xC6);
+    const QColor rowDivider     = dark ? QColor(0x36, 0x3A, 0x42) : QColor(0xE4, 0xE4, 0xE4);
+    const QColor labelTextCol   = dark ? QColor(0xD1, 0xD5, 0xDB) : QColor(0x37, 0x41, 0x51);
 
     // 1. Alternating Row Backgrounds & Horizontal Row Dividers (1-to-1 with visible tree rows)
     for (int row = 0; row < totalRows; ++row) {
         const double y = headerH + row * rowH;
         if (altRows && (row % 2 == 1)) {
-            m_ganttScene->addRect(0, y, sceneW, rowH, QPen(Qt::NoPen), QBrush(altRowBg));
+            auto* rowRect = m_ganttScene->addRect(0, y, sceneW, rowH, QPen(Qt::NoPen), QBrush(altRowBg));
+            rowRect->setZValue(0.0);
         }
-        m_ganttScene->addLine(0, y + rowH, sceneW, y + rowH, QPen(rowDivider, 1.0));
+        auto* divLine = m_ganttScene->addLine(0, y + rowH, sceneW, y + rowH, QPen(rowDivider, 1.0));
+        divLine->setZValue(1.5);
     }
 
-    // 2. Semi-Transparent Weekend Overlays & Vertical Gridlines
+    // 2. Weekend Column Shading (#EAEAEA light / subtle dark tint) & Crisp 1px Vertical Gridlines
     for (int d = 0; d <= totalDays; ++d) {
         const QDate cur = minDate.addDays(d);
         const double x = d * dayW;
         const int dow = cur.dayOfWeek();
         if (d < totalDays && (dow == 6 || dow == 7) && m_ganttScale != GanttScaleMode::Quarter) {
-            m_ganttScene->addRect(x, headerH, dayW, sceneH - headerH, QPen(Qt::NoPen), QBrush(weekendOverlay));
+            auto* wknd = m_ganttScene->addRect(x, headerH, dayW, sceneH - headerH,
+                                               QPen(Qt::NoPen), QBrush(weekendOverlay));
+            wknd->setZValue(0.5);
         }
         if (m_ganttScale == GanttScaleMode::Day || m_ganttScale == GanttScaleMode::Week) {
-            m_ganttScene->addLine(x, headerH, x, sceneH,
-                                  QPen(dow == 1 ? gridWeekLine : gridDayLine, 1.0));
+            auto* gl = m_ganttScene->addLine(x, headerH, x, sceneH,
+                                             QPen(dow == 1 ? gridWeekLine : gridDayLine, 1.0));
+            gl->setZValue(1.5);
         } else if (m_ganttScale == GanttScaleMode::Month) {
-            if (dow == 1) m_ganttScene->addLine(x, headerH, x, sceneH, QPen(gridDayLine, 1.0));
+            if (dow == 1) {
+                auto* gl = m_ganttScene->addLine(x, headerH, x, sceneH, QPen(gridWeekLine, 1.0));
+                gl->setZValue(1.5);
+            }
         } else {
-            if (cur.day() == 1) m_ganttScene->addLine(x, headerH, x, sceneH, QPen(gridWeekLine, 1.0));
+            if (cur.day() == 1) {
+                auto* gl = m_ganttScene->addLine(x, headerH, x, sceneH, QPen(gridWeekLine, 1.0));
+                gl->setZValue(1.5);
+            }
         }
     }
 
-    // 3. Redmine 3-Tier Header (Tier 1: YYYY-M, Tier 2: Week# or Day#, Tier 3: M T W T F S S)
-    m_ganttScene->addRect(0, 0, sceneW, headerH, QPen(hdrBorder, 1.0), QBrush(hdrBg));
-    m_ganttScene->addLine(0, tierH, sceneW, tierH, QPen(hdrBorder, 1.0));
-    m_ganttScene->addLine(0, tierH * 2.0, sceneW, tierH * 2.0, QPen(hdrBorder, 1.0));
+    // 3. 3-Tier Classic Beveled Timeline Header
+    auto addHeaderCell = [&](const QRectF& rect, const QString& text, const QFont& f, const QColor& tc) {
+        m_ganttScene->addItem(new GanttHeaderCellItem(
+            rect, text, f, tc, hdrTop, hdrBot, hdrBevelHi, hdrBevelLo));
+    };
 
-    // Tier 1: Year-Month cells
-    int dIdx = 0;
-    while (dIdx < totalDays) {
-        const QDate startM = minDate.addDays(dIdx);
-        int spanDays = 1;
-        while (dIdx + spanDays < totalDays && minDate.addDays(dIdx + spanDays).month() == startM.month()) {
-            ++spanDays;
+    // Tier 1: YYYY-MM (or YYYY / Q# in Quarter scale) in bold navy-blue
+    if (m_ganttScale == GanttScaleMode::Quarter) {
+        int dIdx = 0;
+        while (dIdx < totalDays) {
+            const QDate startQ = minDate.addDays(dIdx);
+            const int qNum = (startQ.month() - 1) / 3 + 1;
+            int spanDays = 1;
+            while (dIdx + spanDays < totalDays) {
+                const QDate nxt = minDate.addDays(dIdx + spanDays);
+                if (nxt.year() != startQ.year() || ((nxt.month() - 1) / 3 + 1) != qNum) break;
+                ++spanDays;
+            }
+            const double x = dIdx * dayW;
+            const double w = spanDays * dayW;
+            const QString qStr = (w >= 54.0)
+                ? QStringLiteral("%1 / Q%2").arg(startQ.year()).arg(qNum)
+                : QString();
+            addHeaderCell(QRectF(x, 0.0, w, tierH), qStr, smallBold, tier1Navy);
+            dIdx += spanDays;
         }
-        const double x = dIdx * dayW;
-        const double w = spanDays * dayW;
-        m_ganttScene->addLine(x, 0, x, tierH, QPen(hdrBorder, 1.0));
-        if (w >= 42.0) {
-            const QString ym = QStringLiteral("%1-%2").arg(startM.year()).arg(startM.month());
-            auto* lbl = m_ganttScene->addText(ym, smallBold);
-            lbl->setDefaultTextColor(redmineBlue);
-            const double tw = lbl->boundingRect().width();
-            lbl->setPos(x + std::max(2.0, (w - tw) * 0.5), -3.0);
+    } else {
+        int dIdx = 0;
+        while (dIdx < totalDays) {
+            const QDate startM = minDate.addDays(dIdx);
+            int spanDays = 1;
+            while (dIdx + spanDays < totalDays) {
+                const QDate nxt = minDate.addDays(dIdx + spanDays);
+                if (nxt.year() != startM.year() || nxt.month() != startM.month()) break;
+                ++spanDays;
+            }
+            const double x = dIdx * dayW;
+            const double w = spanDays * dayW;
+            const QString ym = (w >= 46.0)
+                ? QStringLiteral("%1-%2").arg(startM.year()).arg(startM.month(), 2, 10, QLatin1Char('0'))
+                : QString();
+            addHeaderCell(QRectF(x, 0.0, w, tierH), ym, smallBold, tier1Navy);
+            dIdx += spanDays;
         }
-        dIdx += spanDays;
     }
 
     // Tier 2 & Tier 3
     static const char* kDayLetters[8] = {"", "M", "T", "W", "T", "F", "S", "S"};
-    if (m_ganttScale == GanttScaleMode::Day) {
-        for (int d = 0; d < totalDays; ++d) {
-            const QDate cur = minDate.addDays(d);
-            const double x = d * dayW;
-            const int dow = cur.dayOfWeek();
-            m_ganttScene->addLine(x, tierH, x, headerH, QPen(hdrBorder, 1.0));
-            auto* dLbl = m_ganttScene->addText(QString::number(cur.day()), smallFont);
-            dLbl->setDefaultTextColor(QColor(40, 40, 40));
-            dLbl->setPos(x + std::max(1.0, (dayW - dLbl->boundingRect().width()) * 0.5), tierH - 3.0);
-
-            auto* wLbl = m_ganttScene->addText(QString::fromLatin1(kDayLetters[dow]), smallFont);
-            wLbl->setDefaultTextColor(dow == 6 ? QColor(0, 0, 204) : (dow == 7 ? QColor(204, 0, 0) : QColor(68, 68, 68)));
-            wLbl->setPos(x + std::max(1.0, (dayW - wLbl->boundingRect().width()) * 0.5), tierH * 2.0 - 3.0);
-        }
-    } else if (m_ganttScale == GanttScaleMode::Week) {
-        for (int d = 0; d < totalDays; ++d) {
-            const QDate cur = minDate.addDays(d);
-            const double x = d * dayW;
-            const int dow = cur.dayOfWeek();
-            if (dow == 1) {
-                m_ganttScene->addLine(x, tierH, x, tierH * 2.0, QPen(hdrBorder, 1.0));
-                const int weekNum = cur.weekNumber();
-                auto* wkLbl = m_ganttScene->addText(QString::number(weekNum), smallFont);
-                wkLbl->setDefaultTextColor(QColor(40, 40, 40));
-                wkLbl->setPos(x + std::max(2.0, (dayW * 7.0 - wkLbl->boundingRect().width()) * 0.5), tierH - 3.0);
+    if (m_ganttScale == GanttScaleMode::Day || m_ganttScale == GanttScaleMode::Week) {
+        // Tier 2: ISO week numbers (46, 47, 48, ...) in classic beveled header cells
+        int dIdx = 0;
+        while (dIdx < totalDays) {
+            const QDate startW = minDate.addDays(dIdx);
+            const int wk = startW.weekNumber();
+            int wy = 0;
+            startW.weekNumber(&wy);
+            int spanDays = 1;
+            while (dIdx + spanDays < totalDays) {
+                const QDate nxt = minDate.addDays(dIdx + spanDays);
+                int ny = 0;
+                if (nxt.weekNumber(&ny) != wk || ny != wy) break;
+                ++spanDays;
             }
-            m_ganttScene->addLine(x, tierH * 2.0, x, headerH, QPen(QColor(218, 218, 218), 1.0));
-            auto* wLbl = m_ganttScene->addText(QString::fromLatin1(kDayLetters[dow]), tinyFont);
-            wLbl->setDefaultTextColor(dow == 6 ? QColor(0, 0, 204) : (dow == 7 ? QColor(204, 0, 0) : QColor(80, 80, 80)));
-            wLbl->setPos(x + std::max(0.0, (dayW - wLbl->boundingRect().width()) * 0.5), tierH * 2.0 - 3.0);
+            const double x = dIdx * dayW;
+            const double w = spanDays * dayW;
+            const QString wkStr = (w >= 18.0) ? QString::number(wk) : QString();
+            addHeaderCell(QRectF(x, tierH, w, tierH), wkStr, smallFont, tier2Text);
+            dIdx += spanDays;
+        }
+
+        // Tier 3: Day initials (M T W T F S S) in beveled day cells
+        const QFont& dayFnt = (m_ganttScale == GanttScaleMode::Day) ? smallFont : tinyFont;
+        for (int d = 0; d < totalDays; ++d) {
+            const QDate cur = minDate.addDays(d);
+            const double x = d * dayW;
+            const int dow = cur.dayOfWeek();
+            const QColor dayCol = (dow == 6) ? satTxt : (dow == 7 ? sunTxt : weekdayTxt);
+            addHeaderCell(QRectF(x, tierH * 2.0, dayW, tierH),
+                          QString::fromLatin1(kDayLetters[dow]), dayFnt, dayCol);
         }
     } else if (m_ganttScale == GanttScaleMode::Month) {
-        for (int d = 0; d < totalDays; ++d) {
-            const QDate cur = minDate.addDays(d);
-            const double x = d * dayW;
-            if (cur.dayOfWeek() == 1) {
-                m_ganttScene->addLine(x, tierH, x, headerH, QPen(hdrBorder, 1.0));
-                auto* wkLbl = m_ganttScene->addText(QStringLiteral("W%1").arg(cur.weekNumber()), tinyFont);
-                wkLbl->setDefaultTextColor(QColor(60, 60, 60));
-                wkLbl->setPos(x + 2.0, tierH - 3.0);
-
-                auto* dtLbl = m_ganttScene->addText(QString::number(cur.day()), tinyFont);
-                dtLbl->setDefaultTextColor(QColor(90, 90, 90));
-                dtLbl->setPos(x + 2.0, tierH * 2.0 - 3.0);
+        // Tier 2: ISO week numbers (46, 47, 48, ...), Tier 3: week-start day numbers
+        int dIdx = 0;
+        while (dIdx < totalDays) {
+            const QDate startW = minDate.addDays(dIdx);
+            const int wk = startW.weekNumber();
+            int wy = 0;
+            startW.weekNumber(&wy);
+            int spanDays = 1;
+            while (dIdx + spanDays < totalDays) {
+                const QDate nxt = minDate.addDays(dIdx + spanDays);
+                int ny = 0;
+                if (nxt.weekNumber(&ny) != wk || ny != wy) break;
+                ++spanDays;
             }
+            const double x = dIdx * dayW;
+            const double w = spanDays * dayW;
+            addHeaderCell(QRectF(x, tierH, w, tierH),
+                          w >= 18.0 ? QString::number(wk) : QString(), smallFont, tier2Text);
+            addHeaderCell(QRectF(x, tierH * 2.0, w, tierH),
+                          w >= 18.0 ? QString::number(startW.day()) : QString(), tinyFont, weekdayTxt);
+            dIdx += spanDays;
         }
     } else { // Quarter
-        for (int d = 0; d < totalDays; ++d) {
-            const QDate cur = minDate.addDays(d);
-            const double x = d * dayW;
-            if (d == 0 || cur.day() == 1) {
-                m_ganttScene->addLine(x, tierH, x, headerH, QPen(hdrBorder, 1.0));
-                auto* mLbl = m_ganttScene->addText(QLocale::c().toString(cur, QStringLiteral("MMM")), tinyFont);
-                mLbl->setDefaultTextColor(QColor(50, 50, 50));
-                mLbl->setPos(x + 2.0, tierH - 3.0);
+        // Tier 2: Month abbreviations (Oct, Nov, Dec), Tier 3: ISO week numbers
+        int dIdx = 0;
+        while (dIdx < totalDays) {
+            const QDate startM = minDate.addDays(dIdx);
+            int spanDays = 1;
+            while (dIdx + spanDays < totalDays) {
+                const QDate nxt = minDate.addDays(dIdx + spanDays);
+                if (nxt.year() != startM.year() || nxt.month() != startM.month()) break;
+                ++spanDays;
             }
-            if (cur.dayOfWeek() == 1 && (cur.weekNumber() % 2 == 1)) {
-                auto* wkLbl = m_ganttScene->addText(QStringLiteral("W%1").arg(cur.weekNumber()), tinyFont);
-                wkLbl->setDefaultTextColor(QColor(110, 110, 110));
-                wkLbl->setPos(x + 1.0, tierH * 2.0 - 3.0);
-            }
+            const double x = dIdx * dayW;
+            const double w = spanDays * dayW;
+            addHeaderCell(QRectF(x, tierH, w, tierH),
+                          w >= 26.0 ? QLocale::c().toString(startM, QStringLiteral("MMM")) : QString(),
+                          tinyFont, tier2Text);
+            dIdx += spanDays;
         }
+
+        dIdx = 0;
+        while (dIdx < totalDays) {
+            const QDate startW = minDate.addDays(dIdx);
+            const int wk = startW.weekNumber();
+            int wy = 0;
+            startW.weekNumber(&wy);
+            int spanDays = 1;
+            while (dIdx + spanDays < totalDays) {
+                const QDate nxt = minDate.addDays(dIdx + spanDays);
+                int ny = 0;
+                if (nxt.weekNumber(&ny) != wk || ny != wy) break;
+                ++spanDays;
+            }
+            const double x = dIdx * dayW;
+            const double w = spanDays * dayW;
+            addHeaderCell(QRectF(x, tierH * 2.0, w, tierH),
+                          w >= 16.0 ? QString::number(wk) : QString(), tinyFont, weekdayTxt);
+            dIdx += spanDays;
+        }
+    }
+
+    // Trailing header cap to fill sceneW cleanly past totalDays
+    const double timelineEndX = totalDays * dayW;
+    if (sceneW > timelineEndX + 1.0) {
+        const double tailW = sceneW - timelineEndX;
+        addHeaderCell(QRectF(timelineEndX, 0.0, tailW, tierH), QString(), smallFont, tier1Navy);
+        addHeaderCell(QRectF(timelineEndX, tierH, tailW, tierH), QString(), smallFont, tier2Text);
+        addHeaderCell(QRectF(timelineEndX, tierH * 2.0, tailW, tierH), QString(), tinyFont, weekdayTxt);
     }
 
     QList<GanttMinimapBand> minimapBands;
@@ -2124,18 +2717,34 @@ void ScheduleView::redrawGanttCanvas() {
         }
     }
 
-    // 4. Today Vertical Dashed Red Line
+    // 4. TODAY Marker header (triangle + framed label); vertical line is drawn in step 6 so it
+    //    can render dotted wherever the progress line detaches from TODAY.
     const double todayX = minDate.daysTo(today) * dayW + dayW * 0.5;
+    const QColor todayCrimson(0xB9, 0x1C, 0x1C);
     if (showToday) {
-        auto* todayLine = m_ganttScene->addLine(todayX, headerH, todayX, sceneH,
-                                                QPen(QColor(211, 47, 47), 1.1, Qt::DashLine));
-        todayLine->setZValue(15.0);
+        QPolygonF tri;
+        tri << QPointF(todayX - 5.0, headerH)
+            << QPointF(todayX + 5.0, headerH)
+            << QPointF(todayX, headerH + 6.0);
+        auto* triItem = m_ganttScene->addPolygon(tri, QPen(QColor(0x8E, 0x13, 0x13), 1.0),
+                                                 QBrush(todayCrimson));
+        triItem->setZValue(21.0);
+
+        const QString todayText = QStringLiteral("TODAY (%1)").arg(today.toString(Qt::ISODate));
+        const QFontMetrics todayFm(tinyBold);
+        const double badgeW = todayFm.horizontalAdvance(todayText) + 10.0;
+        const double badgeH = 14.0;
+        const QColor badgeBg = dark ? QColor(0x2B, 0x1B, 0x1B) : QColor(0xFF, 0xFD, 0xF5);
+        const QColor badgeFg = dark ? QColor(0xFC, 0xA5, 0xA5) : QColor(0x99, 0x1B, 0x1B);
+        m_ganttScene->addItem(new GanttTodayBadgeItem(
+            QRectF(todayX + 7.0, headerH + 2.0, badgeW, badgeH),
+            todayText, tinyBold, badgeBg, todayCrimson, badgeFg));
     }
 
     auto onSelect = [this](const QString& id) { emit artifactSelected(id); };
     auto onOpen   = [this](const QString& id) { emit requestOpenArtifactEditor(id); };
 
-    // 5. Render Bars/Diamonds for Visible Rows & Collect Redmine Progress Line Points
+    // 5. Render Classic Precision Bars/Diamonds for Visible Rows
     QMap<QString, QPointF> barEndPoint;
     QMap<QString, QPointF> barStartPoint;
     QList<QPointF> progressPoints;
@@ -2147,6 +2756,14 @@ void ScheduleView::redrawGanttCanvas() {
             || status.compare(QLatin1String("Closed"), Qt::CaseInsensitive) == 0
             || status.compare(QLatin1String("Verified"), Qt::CaseInsensitive) == 0
             || status.compare(QLatin1String("Rejected"), Qt::CaseInsensitive) == 0;
+    };
+
+    auto addRowLabel = [&](const QString& text, double lx, double rowTop, const QColor& col) {
+        auto* lbl = m_ganttScene->addSimpleText(text, smallFont);
+        lbl->setBrush(col);
+        const double ly = rowTop + (rowH - lbl->boundingRect().height()) * 0.5;
+        lbl->setPos(lx, ly);
+        lbl->setZValue(8.0);
     };
 
     for (int row = 0; row < totalRows; ++row) {
@@ -2175,31 +2792,22 @@ void ScheduleView::redrawGanttCanvas() {
             const QDate e = QDate::fromString(sp.endDate, Qt::ISODate);
             if (s.isValid() && e.isValid() && e >= s) {
                 const double x1 = minDate.daysTo(s) * dayW;
-                const double x2 = (minDate.daysTo(e) + 1) * dayW;
+                const double x2 = std::max(x1 + 10.0, (minDate.daysTo(e) + 1) * dayW);
                 const double progX = x1 + (x2 - x1) * (spPct / 100.0);
 
-                // Redmine Version/Sprint thin line + green progress + black diamonds at ends
-                m_ganttScene->addLine(x1, cy, x2, cy, QPen(QColor(150, 150, 150), 1.2));
-                if (spPct > 0) {
-                    m_ganttScene->addRect(x1, cy - 2.0, std::max(2.0, progX - x1), 4.0,
-                                          Qt::NoPen, QBrush(QColor(92, 196, 92)));
-                }
-                auto addBlackDiamond = [&](double dx) {
-                    QPolygonF dm;
-                    dm << QPointF(dx, cy - 4.0) << QPointF(dx + 4.0, cy)
-                       << QPointF(dx, cy + 4.0) << QPointF(dx - 4.0, cy);
-                    m_ganttScene->addPolygon(dm, QPen(QColor(20, 20, 20), 1.0), QBrush(QColor(20, 20, 20)));
-                };
-                addBlackDiamond(x1);
-                addBlackDiamond(x2);
+                auto* spBar = new ClickableGanttSummaryBar(
+                    x1, x2, cy, spPct, false, dark, sp.id, onSelect, onOpen);
+                spBar->setToolTip(tr("Sprint %1 (%2 → %3) — %4%")
+                                      .arg(sp.name, sp.startDate, sp.endDate)
+                                      .arg(spPct));
+                m_ganttScene->addItem(spBar);
 
                 if (showLabels) {
-                    auto* sLbl = m_ganttScene->addText(QStringLiteral("%1 %2%").arg(sp.name).arg(spPct), smallFont);
-                    sLbl->setDefaultTextColor(QColor(70, 70, 70));
-                    sLbl->setPos(x2 + 7.0, y + 1.0);
+                    addRowLabel(QStringLiteral("%1 %2%").arg(sp.name).arg(spPct),
+                                x2 + 7.0, y, labelTextCol);
                 }
 
-                minimapBars.append({x1, x2, row, QColor(92, 196, 92), false});
+                minimapBars.append({x1, x2, row, QColor(0x2B, 0x30, 0x3A), false});
 
                 const bool spDone = (spPct >= 100 || sp.status == QLatin1String("Completed"));
                 if (!spDone && (x1 <= todayX || spPct > 0)) {
@@ -2215,27 +2823,22 @@ void ScheduleView::redrawGanttCanvas() {
             const QDate d = QDate::fromString(ms.targetDate, Qt::ISODate);
             if (d.isValid()) {
                 const double x = minDate.daysTo(d) * dayW + dayW * 0.5;
-                QPolygonF diamond;
-                diamond << QPointF(x, cy - 5.0) << QPointF(x + 5.0, cy)
-                        << QPointF(x, cy + 5.0) << QPointF(x - 5.0, cy);
-                auto* dm = new ClickableGanttDiamond(diamond, ms.id, onSelect);
-                dm->setPen(QPen(QColor(28, 53, 184), 1.2));
-                dm->setBrush(QBrush(QColor(56, 92, 240)));
+                auto* dm = new ClickableGanttDiamond(x, cy, 6.0, ms.id, onSelect, onOpen);
                 dm->setToolTip(tr("Milestone %1 — %2\nTarget Date: %3 | Status: %4")
                                    .arg(ms.id, ms.title, ms.targetDate, ms.status));
                 m_ganttScene->addItem(dm);
-                minimapBars.append({x, x, row, QColor(56, 92, 240), true});
+                minimapBars.append({x, x, row, QColor(0x1D, 0x3A, 0x8A), true});
 
                 if (showLabels) {
-                    auto* mLbl = m_ganttScene->addText(QStringLiteral("%1 — %2").arg(ms.id, ms.title), smallFont);
-                    mLbl->setDefaultTextColor(QColor(60, 60, 60));
-                    mLbl->setPos(x + 8.0, y + 1.0);
+                    addRowLabel(QStringLiteral("%1 — %2").arg(ms.id, ms.title),
+                                x + 9.0, y, labelTextCol);
                 }
+                barStartPoint.insert(ms.id, QPointF(x - 6.0, cy));
+                barEndPoint.insert(ms.id, QPointF(x + 6.0, cy));
             }
             progressPoints.append(QPointF(todayX, cy));
         } else if (kind == RowWorkItem && srcIdx >= 0 && srcIdx < static_cast<int>(m_items.size())) {
             const WorkItem& w = m_items[srcIdx];
-            const bool hasChildren = tItem->data(0, kRoleHasChildren).toBool();
 
             QDate s = QDate::fromString(w.startDate, Qt::ISODate);
             QDate e = QDate::fromString(w.dueDate, Qt::ISODate);
@@ -2249,6 +2852,7 @@ void ScheduleView::redrawGanttCanvas() {
 
             const int pct = std::clamp(w.percentComplete, 0, 100);
             const bool done = isDoneStatus(w.status, pct);
+            const bool isBlocked = (w.status.compare(QLatin1String("Blocked"), Qt::CaseInsensitive) == 0);
             const QString tip = tItem->toolTip(0);
 
             const double x1 = minDate.daysTo(s) * dayW;
@@ -2256,66 +2860,24 @@ void ScheduleView::redrawGanttCanvas() {
             const double wPx = x2 - x1;
             const double progX = x1 + wPx * (pct / 100.0);
 
-            if (hasChildren) {
-                // Classic Redmine Parent/Summary bracket bar (grey bar with downward end-caps + green progress)
-                const double barY = cy - 3.5;
-                const double barH = 6.0;
-                auto* hit = new ClickableGanttRect(QRectF(x1, barY, wPx, barH), w.id, onSelect, onOpen);
-                hit->setPen(QPen(QColor(110, 110, 110), 1.0));
-                hit->setBrush(QBrush(QColor(138, 138, 138)));
-                hit->setToolTip(tip);
-                m_ganttScene->addItem(hit);
+            const double barH = std::clamp(rowH - 10.0, 10.0, 16.0);
+            const double barY = cy - barH * 0.5;
+            auto* taskBar = new ClickableGanttBar(
+                QRectF(x1, barY, wPx, barH), pct, isBlocked, dark, w.id, onSelect, onOpen);
+            taskBar->setToolTip(tip);
+            m_ganttScene->addItem(taskBar);
 
-                if (pct > 0) {
-                    m_ganttScene->addRect(x1 + 1.0, barY + 1.0, std::max(0.0, progX - x1 - 2.0), barH - 2.0,
-                                          Qt::NoPen, QBrush(QColor(78, 194, 78)));
-                }
-                QPolygonF leftCap;
-                leftCap << QPointF(x1, barY + barH) << QPointF(x1 + 5.0, barY + barH) << QPointF(x1, barY + barH + 5.0);
-                m_ganttScene->addPolygon(leftCap, Qt::NoPen, QBrush(QColor(120, 120, 120)));
-
-                QPolygonF rightCap;
-                rightCap << QPointF(x2, barY + barH) << QPointF(x2 - 5.0, barY + barH) << QPointF(x2, barY + barH + 5.0);
-                m_ganttScene->addPolygon(rightCap, Qt::NoPen, QBrush(QColor(120, 120, 120)));
-
-                minimapBars.append({x1, x2, row, QColor(120, 120, 120), false});
-            } else {
-                // Classic Redmine 3-segment thin flat bar: Green (done) | Salmon (late) | Grey (remaining)
-                const double barH = 9.0;
-                const double barY = cy - barH * 0.5;
-
-                auto* baseBar = new ClickableGanttRect(QRectF(x1, barY, wPx, barH), w.id, onSelect, onOpen);
-                baseBar->setPen(QPen(QColor(170, 170, 170), 1.0));
-                baseBar->setBrush(QBrush(QColor(204, 204, 204)));
-                baseBar->setToolTip(tip);
-                m_ganttScene->addItem(baseBar);
-
-                if (!done && todayX > x1 && todayX > progX) {
-                    const double lateStart = std::max(x1, progX);
-                    const double lateEnd = std::min(x2, todayX);
-                    if (lateEnd > lateStart + 0.5) {
-                        m_ganttScene->addRect(lateStart, barY, lateEnd - lateStart, barH,
-                                              QPen(QColor(218, 120, 120), 1.0), QBrush(QColor(246, 166, 166)));
-                    }
-                }
-
-                if (pct > 0) {
-                    const double gW = std::max(2.0, progX - x1);
-                    m_ganttScene->addRect(x1, barY, gW, barH,
-                                          QPen(QColor(78, 174, 78), 1.0), QBrush(QColor(118, 212, 118)));
-                }
-
-                const QColor miniCol = (!done && todayX > progX && todayX > x1)
-                                           ? QColor(224, 110, 110)
-                                           : (pct > 0 ? QColor(102, 196, 102) : QColor(175, 175, 175));
-                minimapBars.append({x1, x2, row, miniCol, false});
-            }
+            const QColor miniCol = (isBlocked && pct < 100)
+                                       ? QColor(0xB4, 0x23, 0x23)
+                                       : (pct > 0 ? QColor(0x27, 0x9D, 0x55) : QColor(0xB2, 0xB2, 0xB2));
+            minimapBars.append({x1, x2, row, miniCol, false});
 
             if (showLabels) {
                 const QString statusTxt = QStringLiteral("%1 %2%").arg(w.status).arg(pct);
-                auto* bLbl = m_ganttScene->addText(statusTxt, smallFont);
-                bLbl->setDefaultTextColor(QColor(112, 112, 112));
-                bLbl->setPos(x2 + 5.0, y + 1.0);
+                const QColor lblCol = isBlocked
+                    ? (dark ? QColor(0xFC, 0xA5, 0xA5) : QColor(0x99, 0x1B, 0x1B))
+                    : labelTextCol;
+                addRowLabel(statusTxt, x2 + 6.0, y, lblCol);
             }
 
             if (done) {
@@ -2333,26 +2895,73 @@ void ScheduleView::redrawGanttCanvas() {
         }
     }
 
-    // 6. Iconic Redmine Solid Red Zig-Zag Progress Line
-    if (showProgressLine && showToday && totalRows > 0) {
-        progressPoints.append(QPointF(todayX, headerH + totalRows * rowH));
-        QPainterPath progPath;
-        progPath.moveTo(progressPoints.first());
-        for (int i = 1; i < static_cast<int>(progressPoints.size()); ++i) {
-            progPath.lineTo(progressPoints[i]);
+    // 6. Vertical TODAY line (dotted where progress line detaches, solid elsewhere)
+    //    + Solid Opaque Crimson Zig-Zag Progress Line matching TODAY color
+    if (showToday) {
+        const QPen solidTodayPen(todayCrimson, 1.5, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
+        const QPen dottedTodayPen(todayCrimson, 1.5, Qt::DotLine, Qt::FlatCap, Qt::MiterJoin);
+
+        if (showProgressLine && totalRows > 0) {
+            progressPoints.append(QPointF(todayX, headerH + totalRows * rowH));
+
+            QPainterPath detachedProgPath;
+            for (int i = 1; i < static_cast<int>(progressPoints.size()); ++i) {
+                const QPointF& p0 = progressPoints[i - 1];
+                const QPointF& p1 = progressPoints[i];
+                const bool detached = (std::abs(p0.x() - todayX) > 0.5 || std::abs(p1.x() - todayX) > 0.5);
+
+                auto* seg = m_ganttScene->addLine(todayX, p0.y(), todayX, p1.y(),
+                                                  detached ? dottedTodayPen : solidTodayPen);
+                seg->setZValue(20.0);
+
+                if (detached) {
+                    detachedProgPath.moveTo(p0);
+                    detachedProgPath.lineTo(p1);
+                }
+            }
+
+            const double lastY = progressPoints.last().y();
+            if (sceneH > lastY + 0.5) {
+                auto* tail = m_ganttScene->addLine(todayX, lastY, todayX, sceneH, solidTodayPen);
+                tail->setZValue(20.0);
+            }
+
+            if (!detachedProgPath.isEmpty()) {
+                auto* progItem = m_ganttScene->addPath(detachedProgPath, solidTodayPen);
+                progItem->setZValue(20.5);
+            }
+        } else {
+            auto* todayLine = m_ganttScene->addLine(todayX, headerH, todayX, sceneH, solidTodayPen);
+            todayLine->setZValue(20.0);
         }
-        auto* progItem = m_ganttScene->addPath(progPath, QPen(QColor(210, 32, 32), 1.6));
-        progItem->setZValue(25.0);
     }
 
-    // 7. Optional Blocking Dependency Arrows (blue orthogonal connectors)
+    // 7. Blocking Dependency Arrows (orthogonal stepped lines: #3A4A7A normal, #B02A2A critical/blocked)
     if (showDeps && m_ws && m_ws->isOpen()) {
-        const QColor depCol(30, 112, 192);
-        const QPen depPen(depCol, 1.1);
+        QMap<QString, bool> criticalOrBlockedById;
+        for (const auto& w : m_items) {
+            const int pct = std::clamp(w.percentComplete, 0, 100);
+            const bool done = isDoneStatus(w.status, pct);
+            const QDate due = QDate::fromString(w.dueDate, Qt::ISODate);
+            const bool overdue = (!done && due.isValid() && due < today);
+            const bool isCrit = (w.status.compare(QLatin1String("Blocked"), Qt::CaseInsensitive) == 0)
+                || w.priority.startsWith(QLatin1String("P1"))
+                || overdue;
+            criticalOrBlockedById.insert(w.id, isCrit);
+        }
+
+        const QColor normalDepCol = dark ? QColor(0x7A, 0x96, 0xD6) : QColor(0x3A, 0x4A, 0x7A);
+        const QColor critDepCol   = dark ? QColor(0xE0, 0x52, 0x52) : QColor(0xB0, 0x2A, 0x2A);
+
         for (const auto& w : m_items) {
             if (!barEndPoint.contains(w.id)) continue;
             for (const auto& l : m_ws->index().outgoingLinks(w.id)) {
                 if (l.relation == QLatin1String("blocks") && barStartPoint.contains(l.targetId)) {
+                    const bool isCritDep = criticalOrBlockedById.value(w.id, false)
+                        || criticalOrBlockedById.value(l.targetId, false);
+                    const QColor depCol = isCritDep ? critDepCol : normalDepCol;
+                    const QPen depPen(depCol, 1.2, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin);
+
                     const QPointF p1 = barEndPoint[w.id];
                     const QPointF p2 = barStartPoint[l.targetId];
                     const double midX = p1.x() + 8.0;
@@ -2361,22 +2970,22 @@ void ScheduleView::redrawGanttCanvas() {
                     if (p2.x() >= midX + 6.0) {
                         path.lineTo(midX, p1.y());
                         path.lineTo(midX, p2.y());
-                        path.lineTo(p2.x() - 4.0, p2.y());
+                        path.lineTo(p2.x() - 5.0, p2.y());
                     } else {
                         const double midY = (p1.y() + p2.y()) * 0.5;
                         path.lineTo(midX, p1.y());
                         path.lineTo(midX, midY);
                         path.lineTo(p2.x() - 10.0, midY);
                         path.lineTo(p2.x() - 10.0, p2.y());
-                        path.lineTo(p2.x() - 4.0, p2.y());
+                        path.lineTo(p2.x() - 5.0, p2.y());
                     }
                     auto* depItem = m_ganttScene->addPath(path, depPen);
                     depItem->setZValue(18.0);
 
                     QPolygonF head;
                     head << p2
-                         << QPointF(p2.x() - 5.0, p2.y() - 3.0)
-                         << QPointF(p2.x() - 5.0, p2.y() + 3.0);
+                         << QPointF(p2.x() - 6.0, p2.y() - 3.5)
+                         << QPointF(p2.x() - 6.0, p2.y() + 3.5);
                     auto* headItem = m_ganttScene->addPolygon(head, QPen(depCol, 1.0), QBrush(depCol));
                     headItem->setZValue(18.0);
                 }
@@ -2471,6 +3080,17 @@ void ScheduleView::rebuildCalendar() {
     const bool includeWi = (m_calCategory == CalendarCategory::All || m_calCategory == CalendarCategory::WorkItems);
     const bool includeSp = (m_calCategory == CalendarCategory::All || m_calCategory == CalendarCategory::Sprints);
 
+    const QPalette calPal = palette();
+    const auto applyCalendarTone = [&](CalendarEvent& ev, SemanticTone tone) {
+        const SemanticStyle st = semanticStyle(tone, calPal);
+        ev.bgColor       = st.bg;
+        ev.bgBottomColor = st.bg;
+        ev.bevelLight    = st.bevelLight;
+        ev.bevelDark     = st.bevelDark;
+        ev.borderColor   = st.bevelDark;
+        ev.textColor     = st.fg;
+    };
+
     if (includeMs) {
         for (const auto& ms : m_milestones) {
             const QDate d = QDate::fromString(ms.targetDate, Qt::ISODate);
@@ -2481,6 +3101,7 @@ void ScheduleView::rebuildCalendar() {
             ev.displayId = ms.id;
             ev.title = ms.title;
             ev.category = tr("Milestone");
+            ev.icon = IconProvider::lifecycle();
             ev.status = ms.status;
             ev.owner = ms.owner;
             QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, ms.id);
@@ -2489,9 +3110,8 @@ void ScheduleView::rebuildCalendar() {
                           .arg(ms.id, ms.title, ms.targetDate, ms.status);
             }
             ev.tooltipHtml = tip;
-            ev.bgColor = QColor(187, 222, 251);        // Flat pastel blue (matching table palette)
-            ev.borderColor = ev.bgColor;
-            ev.textColor = QColor(Qt::black);
+            ev.visualKind = EventVisualKind::Milestone;
+            applyCalendarTone(ev, SemanticTone::SteelBlue);
             ev.sortOrder = 0;
             events.append(ev);
         }
@@ -2507,12 +3127,12 @@ void ScheduleView::rebuildCalendar() {
                 ev.displayId = kindLabel;
                 ev.title = QStringLiteral("%1: %2").arg(kindLabel, sp.name);
                 ev.category = kindLabel;
+                ev.icon = IconProvider::sprint();
                 ev.status = sp.status;
                 ev.tooltipHtml = tr("<b>%1: %2</b><br>%3 → %4 | Status: %5")
                                      .arg(kindLabel, sp.name, sp.startDate, sp.endDate, sp.status);
-                ev.bgColor = QColor(255, 224, 130);    // Same soft amber as table cells
-                ev.borderColor = ev.bgColor;
-                ev.textColor = QColor(Qt::black);
+                ev.visualKind = EventVisualKind::Sprint;
+                applyCalendarTone(ev, SemanticTone::Yellow);
                 ev.sortOrder = 1;
                 events.append(ev);
             };
@@ -2522,10 +3142,27 @@ void ScheduleView::rebuildCalendar() {
     }
 
     if (includeWi) {
+        const QDate today = QDate::currentDate();
         for (const auto& w : m_filteredItems) {
             QDate d = QDate::fromString(w.dueDate, Qt::ISODate);
             if (!d.isValid()) d = QDate::fromString(w.startDate, Qt::ISODate);
             if (!d.isValid()) continue;
+
+            const int pct = std::clamp(w.percentComplete, 0, 100);
+            const bool done = pct >= 100
+                || w.status.compare(QLatin1String("Done"), Qt::CaseInsensitive) == 0
+                || w.status.compare(QLatin1String("Closed"), Qt::CaseInsensitive) == 0
+                || w.status.compare(QLatin1String("Verified"), Qt::CaseInsensitive) == 0
+                || w.status.compare(QLatin1String("Rejected"), Qt::CaseInsensitive) == 0
+                || w.status.compare(QLatin1String("Resolved"), Qt::CaseInsensitive) == 0;
+            const QDate due = QDate::fromString(w.dueDate, Qt::ISODate);
+            const bool overdue = (!done && due.isValid() && due < today);
+            const bool isBlocked = (w.status.compare(QLatin1String("Blocked"), Qt::CaseInsensitive) == 0);
+            const bool isCriticalTask = w.priority.startsWith(QLatin1String("P1"))
+                || w.workItemType == QLatin1String("Defect")
+                || w.workItemType == QLatin1String("Bug")
+                || isBlocked
+                || overdue;
 
             CalendarEvent ev;
             ev.date = d;
@@ -2533,6 +3170,7 @@ void ScheduleView::rebuildCalendar() {
             ev.displayId = w.id;
             ev.title = w.summary;
             ev.category = workItemTypeDisplayName(w.workItemType);
+            ev.icon = IconProvider::workItemType(w.workItemType);
             ev.status = w.status;
             ev.owner = w.owner;
             QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id);
@@ -2542,19 +3180,16 @@ void ScheduleView::rebuildCalendar() {
             }
             ev.tooltipHtml = tip;
 
-            if (w.priority.startsWith(QLatin1String("P1")) ||
-                w.workItemType == QLatin1String("Defect") ||
-                w.workItemType == QLatin1String("Bug")) {
-                ev.bgColor = QColor(255, 179, 179);    // Same soft red as P1-Critical
-            } else if (w.priority.startsWith(QLatin1String("P2"))) {
-                ev.bgColor = QColor(255, 204, 153);    // Same soft orange as P2-High
-            } else if (w.priority.startsWith(QLatin1String("P3"))) {
-                ev.bgColor = QColor(255, 224, 130);    // Same soft amber as P3-Medium
+            if (isCriticalTask) {
+                ev.visualKind = EventVisualKind::CriticalTask;
+                applyCalendarTone(ev, SemanticTone::Crimson);
+            } else if (done) {
+                ev.visualKind = EventVisualKind::StandardTask;
+                applyCalendarTone(ev, SemanticTone::MintGreen);
             } else {
-                ev.bgColor = QColor(200, 230, 201);    // Same soft green as P4-Low
+                ev.visualKind = EventVisualKind::StandardTask;
+                applyCalendarTone(ev, SemanticTone::Amber);
             }
-            ev.borderColor = ev.bgColor;
-            ev.textColor = QColor(Qt::black);
             ev.sortOrder = 2;
             events.append(ev);
         }
@@ -2600,7 +3235,7 @@ void ScheduleView::rebuildCalendar() {
             dateIt->setData(kRoleItemId, ev.artifactId);
             dateIt->setData(kRoleEventDate, ev.date);
 
-            auto* catIt = new QTableWidgetItem(ev.category);
+            auto* catIt = new QTableWidgetItem(ev.icon, ev.category);
             catIt->setBackground(ev.bgColor);
             catIt->setForeground(ev.textColor);
 

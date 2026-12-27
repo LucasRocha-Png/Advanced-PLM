@@ -3,6 +3,7 @@
 #include "ui/common/IconProvider.h"
 
 #include <QComboBox>
+#include <QCompleter>
 #include <QDialog>
 #include <QEvent>
 #include <QFrame>
@@ -13,13 +14,17 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QStringListModel>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
 
 namespace plm {
@@ -37,6 +42,26 @@ QString defaultOperatorForKind(FilterFieldDef::Kind kind) {
     case FilterFieldDef::Kind::Bool:   return QStringLiteral("is_true");
     }
     return QStringLiteral("contains");
+}
+
+QStringList normalizeSuggestions(const QStringList& suggestions) {
+    QStringList cleaned;
+    QSet<QString> seen;
+    cleaned.reserve(suggestions.size());
+    seen.reserve(suggestions.size());
+    for (const QString& raw : suggestions) {
+        const QString t = raw.trimmed();
+        if (t.isEmpty()) continue;
+        const QString lower = t.toLower();
+        if (seen.contains(lower)) continue;
+        seen.insert(lower);
+        cleaned.append(t);
+    }
+    std::sort(cleaned.begin(), cleaned.end(), [](const QString& a, const QString& b) {
+        const int cmp = a.compare(b, Qt::CaseInsensitive);
+        return cmp != 0 ? (cmp < 0) : (a < b);
+    });
+    return cleaned;
 }
 
 } // namespace
@@ -428,6 +453,13 @@ void CustomFilterBar::addConditionRow(const FilterCondition& initial) {
     row->valueEdit->setMinimumWidth(180);
     row->valueEdit->setPlaceholderText(tr("Value..."));
 
+    row->valueDropBtn = new QToolButton(row->container);
+    row->valueDropBtn->setText(QStringLiteral("\u25BE"));
+    row->valueDropBtn->setFixedWidth(24);
+    row->valueDropBtn->setAutoRaise(true);
+    row->valueDropBtn->setToolTip(tr("Show suggestions"));
+    row->valueDropBtn->setVisible(false);
+
     row->valueCombo = new QComboBox(row->container);
     row->valueCombo->setMinimumWidth(180);
 
@@ -440,6 +472,7 @@ void CustomFilterBar::addConditionRow(const FilterCondition& initial) {
     lay->addWidget(row->fieldCombo);
     lay->addWidget(row->opCombo);
     lay->addWidget(row->valueEdit, 1);
+    lay->addWidget(row->valueDropBtn);
     lay->addWidget(row->valueCombo, 1);
     lay->addWidget(row->removeBtn);
 
@@ -467,6 +500,19 @@ void CustomFilterBar::addConditionRow(const FilterCondition& initial) {
     });
     connect(row->valueEdit, &QLineEdit::textChanged, this, [this]() {
         rebuildActiveConditionsAndNotify(true);
+    });
+    connect(row->valueDropBtn, &QToolButton::clicked, this, [row]() {
+        if (!row || !row->valueCompleter || !row->valueEdit || !row->valueDropBtn) return;
+        if (row->valueEdit->completer() != row->valueCompleter) return;
+        QAbstractItemView* popup = row->valueCompleter->popup();
+        if (popup && popup->isVisible()) {
+            popup->hide();
+            return;
+        }
+        row->valueEdit->setFocus();
+        row->valueCompleter->setCompletionPrefix(QString());
+        const int width = std::max(row->valueEdit->width() + row->valueDropBtn->width(), 220);
+        row->valueCompleter->complete(QRect(0, 0, width, row->valueEdit->height()));
     });
     connect(row->valueCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
         rebuildActiveConditionsAndNotify(true);
@@ -558,6 +604,83 @@ void CustomFilterBar::syncRowWidgetsForFieldAndOp(ConditionRow* row,
             row->valueEdit->setPlaceholderText(tr("Value..."));
         }
         row->valueEdit->setText(desiredValue);
+    }
+
+    syncRowSuggestions(row);
+}
+
+void CustomFilterBar::syncRowSuggestions(ConditionRow* row) {
+    if (!row || !row->valueEdit || !row->valueDropBtn || !row->fieldCombo || !row->opCombo) return;
+    const QString fieldKey = row->fieldCombo->currentData().toString();
+    const FilterFieldDef* field = findField(fieldKey);
+    const FilterFieldDef::Kind kind = field ? field->kind : FilterFieldDef::Kind::Text;
+    const QString activeOp = row->opCombo->currentData().toString();
+    const bool showSuggestions = (kind == FilterFieldDef::Kind::Text || kind == FilterFieldDef::Kind::Number)
+                              && operatorRequiresValue(activeOp)
+                              && !row->valueEdit->isHidden();
+    const QStringList suggestions = showSuggestions
+        ? m_fieldSuggestions.value(fieldKey)
+        : QStringList{};
+
+    if (!suggestions.isEmpty()) {
+        if (!row->valueCompleter) {
+            auto* model = new QStringListModel(suggestions, row->container);
+            row->valueCompleter = new QCompleter(model, row->container);
+            row->valueCompleter->setCompletionMode(QCompleter::PopupCompletion);
+            row->valueCompleter->setCaseSensitivity(Qt::CaseInsensitive);
+            row->valueCompleter->setFilterMode(Qt::MatchContains);
+            row->valueCompleter->setMaxVisibleItems(10);
+            if (QAbstractItemView* popup = row->valueCompleter->popup()) {
+                popup->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+                popup->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+                if (auto* lv = qobject_cast<QListView*>(popup)) {
+                    lv->setUniformItemSizes(true);
+                }
+            }
+        } else if (auto* model = qobject_cast<QStringListModel*>(row->valueCompleter->model())) {
+            model->setStringList(suggestions);
+        } else {
+            row->valueCompleter->setModel(new QStringListModel(suggestions, row->valueCompleter));
+        }
+        if (row->valueEdit->completer() != row->valueCompleter) {
+            row->valueEdit->setCompleter(row->valueCompleter);
+        }
+        row->valueDropBtn->setVisible(true);
+    } else {
+        if (row->valueCompleter && row->valueCompleter->popup()) {
+            row->valueCompleter->popup()->hide();
+        }
+        row->valueDropBtn->setVisible(false);
+        if (row->valueEdit->completer()) {
+            row->valueEdit->setCompleter(nullptr);
+        }
+    }
+}
+
+void CustomFilterBar::setFieldSuggestions(const QString& fieldKey, const QStringList& suggestions) {
+    const QStringList cleaned = normalizeSuggestions(suggestions);
+    if (cleaned.isEmpty()) {
+        m_fieldSuggestions.remove(fieldKey);
+    } else {
+        m_fieldSuggestions.insert(fieldKey, cleaned);
+    }
+    for (ConditionRow* row : m_rows) {
+        if (row && row->fieldCombo && row->fieldCombo->currentData().toString() == fieldKey) {
+            syncRowSuggestions(row);
+        }
+    }
+}
+
+void CustomFilterBar::setAllFieldSuggestions(const QMap<QString, QStringList>& suggestionsByField) {
+    m_fieldSuggestions.clear();
+    for (auto it = suggestionsByField.cbegin(); it != suggestionsByField.cend(); ++it) {
+        const QStringList cleaned = normalizeSuggestions(it.value());
+        if (!cleaned.isEmpty()) {
+            m_fieldSuggestions.insert(it.key(), cleaned);
+        }
+    }
+    for (ConditionRow* row : m_rows) {
+        syncRowSuggestions(row);
     }
 }
 

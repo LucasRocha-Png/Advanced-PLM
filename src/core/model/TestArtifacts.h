@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -100,6 +101,7 @@ struct TestCase {
     QString createdAt;
     QString updatedAt;
     QStringList tags;
+    QMap<QString, QString> typeFields; // Execution-method-specific attributes (Manual, Automated, HIL/Bench, Track/Field)
     QList<ArtifactLink> links;
     QList<AttachmentRef> attachments;
 

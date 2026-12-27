@@ -337,11 +337,11 @@ private slots:
         auto* pageStack = dlg.findChild<QStackedWidget*>();
         QVERIFY(catList != nullptr);
         QVERIFY(pageStack != nullptr);
-        QCOMPARE(catList->count(), 7);
-        QCOMPARE(pageStack->count(), 7);
+        QCOMPARE(catList->count(), 8);
+        QCOMPARE(pageStack->count(), 8);
 
-        // Switch through all 7 categories
-        for (int i = 0; i < 7; ++i) {
+        // Switch through all 8 categories
+        for (int i = 0; i < 8; ++i) {
             catList->setCurrentRow(i);
             QCOMPARE(pageStack->currentIndex(), i);
         }
@@ -657,8 +657,8 @@ private slots:
             }
         }
         QVERIFY(reqFieldCombo != nullptr);
-        // Default visible columns in RequirementsView: 0..4 => 1 ("All Visible") + 5 = 6 items
-        QCOMPARE(reqFieldCombo->count(), 6);
+        // Default visible columns in RequirementsView: 0..4 + Type (10) + Tags (11) => 1 ("All Visible") + 7 = 8 items
+        QCOMPARE(reqFieldCombo->count(), 8);
         QCOMPARE(reqFieldCombo->itemData(0).toInt(), -1);
         QVERIFY(reqFieldCombo->findData(9) < 0); // Safety (col 9) is hidden by default
 
@@ -699,9 +699,9 @@ private slots:
             }
         }
         QVERIFY(testsFieldCombo != nullptr);
-        testsTabs->setCurrentIndex(0); // Test Cases: All Visible + 5 default visible cols
+        testsTabs->setCurrentIndex(0); // Test Cases: All Visible + 7 default visible cols (incl. Type & Tags)
         QApplication::processEvents();
-        QCOMPARE(testsFieldCombo->count(), 6);
+        QCOMPARE(testsFieldCombo->count(), 8);
         testsTabs->setCurrentIndex(1); // Run Tests: All Visible + 3 cols on m_execTree
         QApplication::processEvents();
         QCOMPARE(testsFieldCombo->count(), 4);
@@ -1221,8 +1221,10 @@ private slots:
 
         auto* fmeaTree = fmeaView->findChild<QTreeWidget*>();
         QVERIFY(fmeaTree != nullptr);
-        QCOMPARE(fmeaTree->columnCount(), 12);
+        QCOMPARE(fmeaTree->columnCount(), 14);
         QCOMPARE(fmeaTree->headerItem()->text(11), QStringLiteral("Mitigated By"));
+        QCOMPARE(fmeaTree->headerItem()->text(12), QStringLiteral("Type"));
+        QCOMPARE(fmeaTree->headerItem()->text(13), QStringLiteral("Tags"));
 
         auto findRowById = [&](const QString& targetId) -> QTreeWidgetItem* {
             QTreeWidgetItem* found = nullptr;
@@ -1280,8 +1282,12 @@ private slots:
         emit reqLinkLabel->linkActivated(QStringLiteral("plm:///PUMP-REQ-001"));
         QApplication::processEvents();
         QCOMPARE(centralTabs->count(), tabsBefore + 1);
-        QVERIFY2(centralTabs->tabText(centralTabs->currentIndex()).contains(QStringLiteral("PUMP-REQ-001")),
-                 qPrintable(centralTabs->tabText(centralTabs->currentIndex())));
+        const int openedIdx = centralTabs->currentIndex();
+        QVERIFY2(centralTabs->tabToolTip(openedIdx).contains(QStringLiteral("PUMP-REQ-001")),
+                 qPrintable(centralTabs->tabToolTip(openedIdx)));
+        QVERIFY2(!centralTabs->tabText(openedIdx).contains(QStringLiteral("PUMP-REQ-001")),
+                 qPrintable(centralTabs->tabText(openedIdx)));
+        QVERIFY(!centralTabs->tabIcon(openedIdx).isNull());
 
         // Search box matches the Mitigated By column text (e.g. module title)
         auto* fmeaFilterEdit = fmeaView->findChild<QLineEdit*>();
@@ -1440,6 +1446,280 @@ private slots:
         }
 
         AppSettings::resetToDefaults();
+    }
+
+    void artifactTypeSpecificEditorsAndInspector() {
+        QStandardPaths::setTestModeEnabled(true);
+        AppSettings::resetToDefaults();
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+
+        WorkspaceService ws;
+        auto rootCfg = makeDefaultProjectConfig(QStringLiteral("Schema Validation"), QStringLiteral("SCH"), QStringLiteral("generic"));
+        QVERIFY(ws.createWorkspace(tmp.path(), rootCfg, false, QStringLiteral("evt_dvt_pvt")));
+
+        // Seed all 6 distinct Work Item types
+        WorkItem epic;
+        epic.id = QStringLiteral("SCH-EPIC-001");
+        epic.workItemType = QStringLiteral("Epic");
+        epic.summary = QStringLiteral("Next-Gen HV Architecture");
+        epic.sponsor = QStringLiteral("VP Engineering");
+        epic.businessCase = QStringLiteral("Cut pack mass by 10%");
+        QVERIFY(ws.saveWorkItem(QString(), epic));
+
+        WorkItem feat;
+        feat.id = QStringLiteral("SCH-FEAT-001");
+        feat.workItemType = QStringLiteral("Feature");
+        feat.parentId = epic.id;
+        feat.summary = QStringLiteral("Active Thermal Derating");
+        feat.benefitHypothesis = QStringLiteral("Prevent thermal shutdown during endurance");
+        QVERIFY(ws.saveWorkItem(QString(), feat));
+
+        WorkItem story;
+        story.id = QStringLiteral("SCH-STORY-001");
+        story.workItemType = QStringLiteral("Story");
+        story.parentId = feat.id;
+        story.summary = QStringLiteral("Show thermal derating gauge");
+        story.userRole = QStringLiteral("Track Driver");
+        story.userBenefit = QStringLiteral("driver adapts pace early");
+        story.storyPoints = 5;
+        QVERIFY(ws.saveWorkItem(QString(), story));
+
+        WorkItem task;
+        task.id = QStringLiteral("SCH-TASK-001");
+        task.workItemType = QStringLiteral("Task");
+        task.parentId = story.id;
+        task.summary = QStringLiteral("Run coldplate CFD");
+        task.activityType = QStringLiteral("Analysis / Simulation");
+        task.deliverable = QStringLiteral("CFD Report v1");
+        QVERIFY(ws.saveWorkItem(QString(), task));
+
+        WorkItem defect;
+        defect.id = QStringLiteral("SCH-DEF-001");
+        defect.workItemType = QStringLiteral("Defect");
+        defect.summary = QStringLiteral("Contactor chatter at 17V");
+        defect.severity = QStringLiteral("Critical");
+        defect.foundIn = QStringLiteral("PCB Rev A / FW 0.4");
+        defect.detectionPhase = QStringLiteral("Bench / HIL");
+        defect.workaround = QStringLiteral("Maintain auxiliary rail above 20V");
+        QVERIFY(ws.saveWorkItem(QString(), defect));
+
+        WorkItem cr;
+        cr.id = QStringLiteral("SCH-CR-001");
+        cr.workItemType = QStringLiteral("ChangeRequest");
+        cr.summary = QStringLiteral("ECO-01: Upgrade HV Busbar");
+        cr.changeClass = QStringLiteral("Class I - Major (Form/Fit/Function/Safety)");
+        cr.affectedBaseline = QStringLiteral("BL-CDR-2026");
+        cr.costImpact = QStringLiteral("+$28/pack");
+        cr.ccbDecision = QStringLiteral("Approved");
+        QVERIFY(ws.saveWorkItem(QString(), cr));
+
+        // Seed Requirement (Heading, Safety, Interface)
+        Requirement heading;
+        heading.id = QStringLiteral("SCH-SEC-001");
+        heading.itemKind = QStringLiteral("Heading");
+        heading.title = QStringLiteral("1. Safety Architecture");
+        QVERIFY(ws.saveRequirement(QString(), heading));
+
+        Requirement safetyReq;
+        safetyReq.id = QStringLiteral("SCH-REQ-001");
+        safetyReq.reqType = QStringLiteral("Safety");
+        safetyReq.title = QStringLiteral("IMD Cutoff");
+        safetyReq.statement = QStringLiteral("System SHALL open AIRs < 100 ms.");
+        safetyReq.typeFields.insert(QStringLiteral("safe_state"), QStringLiteral("All AIRs open"));
+        QVERIFY(ws.saveRequirement(QString(), safetyReq));
+
+        Requirement ifReq;
+        ifReq.id = QStringLiteral("SCH-REQ-002");
+        ifReq.reqType = QStringLiteral("Interface");
+        ifReq.title = QStringLiteral("BMS-VCU CAN Link");
+        ifReq.statement = QStringLiteral("BMS SHALL transmit 0x301 at 100 Hz.");
+        ifReq.typeFields.insert(QStringLiteral("connected_peers"), QStringLiteral("BMS <-> VCU"));
+        QVERIFY(ws.saveRequirement(QString(), ifReq));
+
+        // Seed DFMEA & PFMEA worksheets + items
+        FmeaAnalysis dfmeaWs;
+        dfmeaWs.id = QStringLiteral("SCH-FMEA-001");
+        dfmeaWs.title = QStringLiteral("Inverter Design FMEA");
+        dfmeaWs.fmeaType = QStringLiteral("DFMEA");
+        QVERIFY(ws.saveFmeaAnalysis(QString(), dfmeaWs));
+
+        FmeaAnalysis pfmeaWs;
+        pfmeaWs.id = QStringLiteral("SCH-FMEA-002");
+        pfmeaWs.title = QStringLiteral("Pack Assembly PFMEA");
+        pfmeaWs.fmeaType = QStringLiteral("PFMEA");
+        QVERIFY(ws.saveFmeaAnalysis(QString(), pfmeaWs));
+
+        FmeaItem fmDesign;
+        fmDesign.id = QStringLiteral("SCH-FM-001");
+        fmDesign.analysisId = dfmeaWs.id;
+        fmDesign.itemComponent = QStringLiteral("IGBT Module");
+        fmDesign.functionDesc = QStringLiteral("Switch phase current");
+        fmDesign.failureMode = QStringLiteral("Gate short");
+        fmDesign.failureCause = QStringLiteral("Overvoltage spike");
+        QVERIFY(ws.saveFmeaItem(QString(), fmDesign));
+
+        FmeaItem fmProcess;
+        fmProcess.id = QStringLiteral("SCH-FM-002");
+        fmProcess.analysisId = pfmeaWs.id;
+        fmProcess.itemComponent = QStringLiteral("Op 30 Busbar Torque");
+        fmProcess.functionDesc = QStringLiteral("Torque bolt to 12 Nm");
+        fmProcess.failureMode = QStringLiteral("Under-torqued joint");
+        fmProcess.failureCause = QStringLiteral("Uncalibrated tool");
+        fmProcess.typeFields.insert(QStringLiteral("four_m_category"), QStringLiteral("Machine"));
+        QVERIFY(ws.saveFmeaItem(QString(), fmProcess));
+
+        // Seed Automated vs Track/Field Test Cases
+        TestCase tcAuto;
+        tcAuto.id = QStringLiteral("SCH-TC-001");
+        tcAuto.title = QStringLiteral("CI Watchdog Unit Test");
+        tcAuto.executionType = QStringLiteral("Automated");
+        tcAuto.typeFields.insert(QStringLiteral("script_path"), QStringLiteral("tests/test_wd.py"));
+        tcAuto.steps.append({1, QStringLiteral("Run pytest"), {}, QStringLiteral("Exit code 0")});
+        QVERIFY(ws.saveTestCase(QString(), tcAuto));
+
+        TestCase tcTrack;
+        tcTrack.id = QStringLiteral("SCH-TC-002");
+        tcTrack.title = QStringLiteral("Skidpad Thermal Soak");
+        tcTrack.executionType = QStringLiteral("Track/Field");
+        tcTrack.typeFields.insert(QStringLiteral("test_venue"), QStringLiteral("East Proving Ground"));
+        tcTrack.steps.append({1, QStringLiteral("Run 10 laps"), {}, QStringLiteral("Coolant < 65 C")});
+        QVERIFY(ws.saveTestCase(QString(), tcTrack));
+
+        // 1. Verify all 6 WorkItem editors have unique primary tabs, unique visible tabs, and unique visible boxes
+        auto checkWorkItemEditor = [&](const QString& id,
+                                       bool expectEpicBox,
+                                       bool expectFeatBox,
+                                       bool expectStoryBox,
+                                       bool expectCrSolBox,
+                                       bool expectWsjfBox,
+                                       bool expectDefectTab,
+                                       bool expectCrTab) -> QString {
+            ArtifactEditorWidget ed(&ws, id, false);
+            ed.show();
+            QApplication::processEvents();
+            auto* tabs = ed.findChild<QTabWidget*>();
+            Q_ASSERT(tabs != nullptr);
+
+            auto* epicBox  = ed.findChild<QGroupBox*>(QStringLiteral("WorkItemEpicBusinessCaseBox"));
+            auto* featBox  = ed.findChild<QGroupBox*>(QStringLiteral("WorkItemFeatureBenefitBox"));
+            auto* storyBox = ed.findChild<QGroupBox*>(QStringLiteral("WorkItemUserStoryBox"));
+            auto* crSolBox = ed.findChild<QGroupBox*>(QStringLiteral("WorkItemChangeSolutionBox"));
+            auto* wsjfBox  = ed.findChild<QGroupBox*>(QStringLiteral("WorkItemWsjfBox"));
+            auto* defTab   = ed.findChild<QWidget*>(QStringLiteral("WorkItemDefectCapaTab"));
+            auto* crTab    = ed.findChild<QWidget*>(QStringLiteral("WorkItemChangeControlTab"));
+
+            Q_ASSERT(epicBox && featBox && storyBox && crSolBox && wsjfBox && defTab && crTab);
+            if (!epicBox->isHidden() != expectEpicBox) qFatal("Epic box visibility mismatch for %s", qPrintable(id));
+            if (!featBox->isHidden() != expectFeatBox) qFatal("Feature box visibility mismatch for %s", qPrintable(id));
+            if (!storyBox->isHidden() != expectStoryBox) qFatal("Story box visibility mismatch for %s", qPrintable(id));
+            if (!crSolBox->isHidden() != expectCrSolBox) qFatal("CR Solution box visibility mismatch for %s", qPrintable(id));
+            if (!wsjfBox->isHidden() != expectWsjfBox) qFatal("WSJF box visibility mismatch for %s", qPrintable(id));
+            if (tabs->isTabVisible(tabs->indexOf(defTab)) != expectDefectTab) qFatal("Defect tab visibility mismatch for %s", qPrintable(id));
+            if (tabs->isTabVisible(tabs->indexOf(crTab)) != expectCrTab) qFatal("CR tab visibility mismatch for %s", qPrintable(id));
+            return tabs->tabText(0);
+        };
+
+        QSet<QString> primaryTabTitles;
+        primaryTabTitles.insert(checkWorkItemEditor(epic.id,   true,  false, false, false, true,  false, false));
+        primaryTabTitles.insert(checkWorkItemEditor(feat.id,   false, true,  false, false, true,  false, false));
+        primaryTabTitles.insert(checkWorkItemEditor(story.id,  false, false, true,  false, false, false, false));
+        primaryTabTitles.insert(checkWorkItemEditor(task.id,   false, false, false, false, false, false, false));
+        primaryTabTitles.insert(checkWorkItemEditor(defect.id, false, false, false, false, false, true,  false));
+        primaryTabTitles.insert(checkWorkItemEditor(cr.id,     false, false, false, true,  false, false, true));
+        QCOMPARE(primaryTabTitles.size(), 6); // Every single Work Item type has its own unique primary tab!
+
+        // 2. Verify Heading hides Verification tab & Category attributes; Safety vs Interface Requirements differ
+        {
+            ArtifactEditorWidget edHd(&ws, heading.id, false);
+            edHd.show();
+            QApplication::processEvents();
+            auto* tabs = edHd.findChild<QTabWidget*>();
+            QVERIFY(tabs != nullptr);
+            QVERIFY(!tabs->isTabVisible(1)); // Verification & Thresholds tab hidden for headings
+            auto* dynBox = edHd.findChild<QGroupBox*>(QStringLiteral("RequirementCategoryFieldsBox"));
+            QVERIFY(dynBox != nullptr && dynBox->isHidden());
+
+            ArtifactEditorWidget edSafe(&ws, safetyReq.id, false);
+            edSafe.show();
+            QApplication::processEvents();
+            QVERIFY(edSafe.findChild<QWidget*>(QStringLiteral("DynField_safe_state")) != nullptr);
+            QVERIFY(edSafe.findChild<QWidget*>(QStringLiteral("DynField_connected_peers")) == nullptr);
+
+            ArtifactEditorWidget edIf(&ws, ifReq.id, false);
+            edIf.show();
+            QApplication::processEvents();
+            QVERIFY(edIf.findChild<QWidget*>(QStringLiteral("DynField_connected_peers")) != nullptr);
+            QVERIFY(edIf.findChild<QWidget*>(QStringLiteral("DynField_safe_state")) == nullptr);
+        }
+
+        // 3. Verify DFMEA vs PFMEA editors render distinct methodology fields
+        {
+            ArtifactEditorWidget edDf(&ws, fmDesign.id, false);
+            edDf.show();
+            QApplication::processEvents();
+            QVERIFY(edDf.findChild<QWidget*>(QStringLiteral("DynField_part_drawing_ref")) != nullptr);
+            QVERIFY(edDf.findChild<QWidget*>(QStringLiteral("DynField_four_m_category")) == nullptr);
+
+            ArtifactEditorWidget edPf(&ws, fmProcess.id, false);
+            edPf.show();
+            QApplication::processEvents();
+            QVERIFY(edPf.findChild<QWidget*>(QStringLiteral("DynField_four_m_category")) != nullptr);
+            QVERIFY(edPf.findChild<QWidget*>(QStringLiteral("DynField_part_drawing_ref")) == nullptr);
+        }
+
+        // 4. Verify Automated vs Track/Field TestCase editors render distinct execution fields & persist edits
+        {
+            ArtifactEditorWidget edAuto(&ws, tcAuto.id, false);
+            edAuto.show();
+            QApplication::processEvents();
+            auto* scriptField = edAuto.findChild<QLineEdit*>(QStringLiteral("DynField_script_path"));
+            QVERIFY(scriptField != nullptr);
+            QCOMPARE(scriptField->text(), QStringLiteral("tests/test_wd.py"));
+            QVERIFY(edAuto.findChild<QWidget*>(QStringLiteral("DynField_test_venue")) == nullptr);
+
+            // Edit and save via Edit -> Save buttons
+            edAuto.setEditMode(true);
+            scriptField->setText(QStringLiteral("tests/test_wd_v2.py"));
+            for (auto* btn : edAuto.findChildren<QPushButton*>()) {
+                if (btn->text().contains(QStringLiteral("Save"))) {
+                    btn->click();
+                    break;
+                }
+            }
+            QApplication::processEvents();
+            const auto reloaded = ws.findTestCaseById(tcAuto.id);
+            QVERIFY(reloaded.has_value());
+            QCOMPARE(reloaded->typeFields.value(QStringLiteral("script_path")), QStringLiteral("tests/test_wd_v2.py"));
+
+            ArtifactEditorWidget edTrack(&ws, tcTrack.id, false);
+            edTrack.show();
+            QApplication::processEvents();
+            QVERIFY(edTrack.findChild<QWidget*>(QStringLiteral("DynField_test_venue")) != nullptr);
+            QVERIFY(edTrack.findChild<QWidget*>(QStringLiteral("DynField_script_path")) == nullptr);
+        }
+
+        // 5. Verify MainWindow + ArtifactInspectorDock displays type-specific rows for ChangeRequest & Epic
+        MainWindow win;
+        win.openWorkspacePath(tmp.path());
+        QApplication::processEvents();
+        auto* inspector = win.findChild<QDockWidget*>(QStringLiteral("ArtifactInspectorDock"));
+        QVERIFY(inspector != nullptr);
+        auto* tasksView = win.findChild<TasksView*>();
+        QVERIFY(tasksView != nullptr);
+
+        emit tasksView->artifactSelected(cr.id);
+        QApplication::processEvents();
+        QString crInspectorText;
+        for (auto* lbl : inspector->findChildren<QLabel*>()) crInspectorText += lbl->text() + QLatin1Char(' ');
+        QVERIFY(crInspectorText.contains(QStringLiteral("Approved")));
+        QVERIFY(crInspectorText.contains(QStringLiteral("+$28/pack")));
+
+        emit tasksView->artifactSelected(epic.id);
+        QApplication::processEvents();
+        QString epicInspectorText;
+        for (auto* lbl : inspector->findChildren<QLabel*>()) epicInspectorText += lbl->text() + QLatin1Char(' ');
+        QVERIFY(epicInspectorText.contains(QStringLiteral("VP Engineering")));
     }
 };
 
