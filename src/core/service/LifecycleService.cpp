@@ -3,6 +3,8 @@
 #include "core/storage/RepositoryManager.h"
 
 #include <QCoreApplication>
+#include <QDate>
+#include <QHash>
 #include <QMap>
 
 namespace plm {
@@ -11,7 +13,9 @@ QStringList LifecycleService::availableTemplates() {
     return {
         QStringLiteral("nasa_se"),
         QStringLiteral("fsae"),
-        QStringLiteral("evt_dvt_pvt")
+        QStringLiteral("evt_dvt_pvt"),
+        QStringLiteral("v_model"),
+        QStringLiteral("custom")
     };
 }
 
@@ -163,6 +167,138 @@ QList<LifecyclePhase> LifecycleService::createTemplatePhases(const QString& temp
         };
     }
 
+    if (templateName == QLatin1String("v_model")) {
+        // ISO 26262 / ARP4754 7-phase V-Model (Left leg: Decomposition -> Bottom: Build -> Right leg: V&V)
+        return {
+            makePhase(QStringLiteral("phase-v1"), QStringLiteral("V1"), trCore("Item Definition & Concept"), 0,
+                      trCore("Define system boundaries, operational scenarios, hazard analysis & risk assessment (HARA/FHA), and top-level safety goals."),
+                      trCore("Capture operational concept, stakeholders, and safety goals in Wiki and initial Requirement Specifications."),
+                      {trCore("Document Item Definition in Wiki"), trCore("Identify top-level Safety Goals")},
+                      QStringLiteral("G1"), trCore("Concept & Safety Goals Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("entry"), trCore("System scope, interfaces, and regulatory standards identified"), false, {}, {}, {}},
+                          {QStringLiteral("CHK-2"), QStringLiteral("exit"), trCore("Hazard analysis and top-level safety/functional goals approved"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("wiki.pages_min"), trCore("Documentation pages in Wiki (>= 1)"), 1}
+                      }),
+            makePhase(QStringLiteral("phase-v2"), QStringLiteral("V2"), trCore("System Requirements & Architecture"), 1,
+                      trCore("Decompose stakeholder and safety goals into verifiable System Requirements (SyRS) and logical architecture."),
+                      trCore("Assign ASIL/SIL safety levels, verification methods, and link system requirements to high-level system tests."),
+                      {trCore("Approve System Requirements"), trCore("Freeze System Requirements Baseline")},
+                      QStringLiteral("G2"), trCore("System Requirements & Architecture Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("System Requirements (SyRS) baselined with bidirectional traceability"), false, {}, {}, {}},
+                          {QStringLiteral("CHK-2"), QStringLiteral("exit"), trCore("System architectural interfaces (ICD) defined and agreed"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("requirements.approved_min"), trCore("Approved requirements (>= 1)"), 1}
+                      }),
+            makePhase(QStringLiteral("phase-v3"), QStringLiteral("V3"), trCore("Subsystem & HW/SW Design"), 2,
+                      trCore("Allocate requirements to hardware and software subsystems, complete Design FMEA, and author verification test cases."),
+                      trCore("Perform DFMEA/SFMEA for safety-critical elements and verify test coverage against allocated requirements."),
+                      {trCore("Complete Design FMEA"), trCore("Author Subsystem Test Cases")},
+                      QStringLiteral("G3"), trCore("Detailed Design & Safety Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("Hardware and software architectural designs reviewed against requirements"), false, {}, {}, {}},
+                          {QStringLiteral("CHK-2"), QStringLiteral("exit"), trCore("DFMEA high Action Priority items mitigated with assigned actions"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("fmea.high_ap_mitigated"), trCore("High-priority FMEA items without mitigation (0 recommended)"), 0},
+                          {QStringLiteral("R-2"), QStringLiteral("coverage.req_to_test_pct"), trCore("Requirements covered by Test Cases (>= 50%)"), 50}
+                      }),
+            makePhase(QStringLiteral("phase-v4"), QStringLiteral("V4"), trCore("Implementation & Unit Build"), 3,
+                      trCore("Implement hardware schematics/PCBs, mechanical parts, and firmware/software modules; freeze design baseline."),
+                      trCore("Clear all suspect links before freezing the implementation baseline and releasing units for verification."),
+                      {trCore("Clear Suspect Links"), trCore("Freeze Implementation Baseline")},
+                      QStringLiteral("G4"), trCore("Implementation & Design Freeze Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("All implementation artifacts under configuration control"), false, {}, {}, {}},
+                          {QStringLiteral("CHK-2"), QStringLiteral("exit"), trCore("Unit and integration test procedures reviewed and approved"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("links.suspect_max"), trCore("Pending suspect links (0 recommended)"), 0},
+                          {QStringLiteral("R-2"), QStringLiteral("coverage.req_to_test_pct"), trCore("Requirements covered by Test Cases (>= 80%)"), 80}
+                      }),
+            makePhase(QStringLiteral("phase-v5"), QStringLiteral("V5"), trCore("Component & Unit Verification"), 4,
+                      trCore("Verify implemented hardware components and software units against detailed design specifications."),
+                      trCore("Execute unit and bench test plans, record objective measurements, and file defects for any failures."),
+                      {trCore("Execute Component/Unit Test Plans"), trCore("Log and triage verification defects")},
+                      QStringLiteral("G5"), trCore("Unit Verification Gate"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("Unit/component test executions recorded with evidence attached"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("tests.executed_min"), trCore("Recorded test executions (>= 1)"), 1}
+                      }),
+            makePhase(QStringLiteral("phase-v6"), QStringLiteral("V6"), trCore("System Integration & Qualification"), 5,
+                      trCore("Integrate verified subsystems and execute system-level integration and qualification tests against SyRS."),
+                      trCore("Confirm zero open critical/blocker defects and full end-to-end requirement verification coverage."),
+                      {trCore("Execute System Qualification Test Plan"), trCore("Close critical/blocker defects")},
+                      QStringLiteral("G6"), trCore("Integration & Qualification Gate"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("System integration tests executed on representative hardware/software build"), false, {}, {}, {}},
+                          {QStringLiteral("CHK-2"), QStringLiteral("exit"), trCore("All critical and safety-related defects resolved and re-verified"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("tests.executed_min"), trCore("Recorded test executions (>= 1)"), 1},
+                          {QStringLiteral("R-2"), QStringLiteral("tasks.open_blocker_bugs_max"), trCore("Open critical/blocker defects (0 recommended)"), 0}
+                      }),
+            makePhase(QStringLiteral("phase-v7"), QStringLiteral("V7"), trCore("Safety Validation & Production Release"), 6,
+                      trCore("Validate system against top-level safety goals and operational needs, compile the safety case, and authorize release."),
+                      trCore("Verify zero suspect links, archive the Release Baseline, and record sign-off minutes in the Wiki."),
+                      {trCore("Compile Safety Case & Traceability Report"), trCore("Freeze Release Baseline")},
+                      QStringLiteral("G7"), trCore("Release & Safety Case Sign-Off"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("Traceability matrix complete with zero unresolved suspect links"), false, {}, {}, {}},
+                          {QStringLiteral("CHK-2"), QStringLiteral("exit"), trCore("Safety validation report and release baseline archived"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("links.suspect_max"), trCore("Pending suspect links (0 recommended)"), 0},
+                          {QStringLiteral("R-2"), QStringLiteral("tasks.open_blocker_bugs_max"), trCore("Open critical/blocker defects (0 recommended)"), 0}
+                      })
+        };
+    }
+
+    if (templateName == QLatin1String("custom")) {
+        // Minimal 3-phase editable starter lifecycle
+        return {
+            makePhase(QStringLiteral("phase-custom-1"), QStringLiteral("Stage 1"), trCore("Initiation & Scope"), 0,
+                      trCore("Establish project scope, initial documentation, and core requirements."),
+                      trCore("Tailor this phase's checklist, objective, and readiness criteria to match your team's workflow."),
+                      {trCore("Document project overview and scope"), trCore("Define initial requirements")},
+                      QStringLiteral("Gate 1"), trCore("Scope & Kickoff Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("Project scope and key milestones agreed"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("wiki.pages_min"), trCore("Documentation pages in Wiki (>= 1)"), 1}
+                      }),
+            makePhase(QStringLiteral("phase-custom-2"), QStringLiteral("Stage 2"), trCore("Design & Execution"), 1,
+                      trCore("Execute engineering design, risk mitigation, and iterative build work."),
+                      trCore("Track tasks across sprints, refine requirements, and capture risks in FMEA."),
+                      {trCore("Approve key requirements"), trCore("Review open risks and tasks")},
+                      QStringLiteral("Gate 2"), trCore("Design & Readiness Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("Core design artifacts reviewed and ready for verification"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("requirements.approved_min"), trCore("Approved requirements (>= 1)"), 1}
+                      }),
+            makePhase(QStringLiteral("phase-custom-3"), QStringLiteral("Stage 3"), trCore("Verification & Release"), 2,
+                      trCore("Verify deliverables against requirements, close critical issues, and archive release baseline."),
+                      trCore("Run verification tests, resolve blocker defects, and freeze a final baseline."),
+                      {trCore("Execute verification tests"), trCore("Freeze Release Baseline")},
+                      QStringLiteral("Gate 3"), trCore("Release & Closeout Review"),
+                      {
+                          {QStringLiteral("CHK-1"), QStringLiteral("exit"), trCore("Verification evidence complete and release baseline frozen"), false, {}, {}, {}}
+                      },
+                      {
+                          {QStringLiteral("R-1"), QStringLiteral("tasks.open_blocker_bugs_max"), trCore("Open critical/blocker defects (0 recommended)"), 0}
+                      })
+        };
+    }
+
     // Default: 7-Phase Systems Engineering Lifecycle
     return {
         makePhase(QStringLiteral("phase-pre-a"), QStringLiteral("Pre-A"), trCore("Concept Studies"), 0,
@@ -301,6 +437,199 @@ QList<ReadinessResult> LifecycleService::evaluateReadiness(const LifecyclePhase&
     return out;
 }
 
+QString LifecycleService::generateGateMinutesMarkdown(const LifecyclePhase& phase,
+                                                      const QList<ReadinessResult>& readiness,
+                                                      const SqliteIndex& index,
+                                                      const QString& projectPath) {
+    auto escPipe = [](QString s) {
+        s.replace(QLatin1Char('|'), QStringLiteral("\\|"));
+        s.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        return s.trimmed();
+    };
+
+    const QString gateCode = phase.gateReview.gateCode.isEmpty() ? phase.code : phase.gateReview.gateCode;
+    const QString gateTitle = phase.gateReview.title.isEmpty() ? phase.name : phase.gateReview.title;
+    const QString reviewDate = phase.gateReview.reviewDate.isEmpty()
+        ? QDate::currentDate().toString(Qt::ISODate)
+        : phase.gateReview.reviewDate;
+    const QString reviewers = phase.gateReview.reviewers.isEmpty()
+        ? QStringLiteral("TBD")
+        : phase.gateReview.reviewers.join(QStringLiteral(", "));
+    const QString scopeLabel = projectPath.isEmpty() ? QStringLiteral("Root Workspace") : projectPath;
+
+    QString md;
+    md += QStringLiteral("# Gate Review Minutes: %1 — %2\n\n").arg(gateCode, gateTitle);
+
+    // Gate metadata table
+    md += QStringLiteral("## Gate Metadata\n\n");
+    md += QStringLiteral("| Field | Value |\n");
+    md += QStringLiteral("| --- | --- |\n");
+    md += QStringLiteral("| **Phase** | %1 — %2 (`%3`) |\n").arg(escPipe(phase.code), escPipe(phase.name), escPipe(phase.id));
+    md += QStringLiteral("| **Gate** | %1 — %2 |\n").arg(escPipe(gateCode), escPipe(gateTitle));
+    md += QStringLiteral("| **Status** | %1 |\n").arg(escPipe(phase.gateReview.status));
+    md += QStringLiteral("| **Review Date** | %1 |\n").arg(escPipe(reviewDate));
+    md += QStringLiteral("| **Reviewers** | %1 |\n").arg(escPipe(reviewers));
+    md += QStringLiteral("| **Scope** | `%1` |\n").arg(escPipe(scopeLabel));
+    md += QStringLiteral("| **Generated At** | %1 |\n\n").arg(RepositoryManager::currentIsoTimestamp());
+
+    if (!phase.objective.isEmpty()) {
+        md += QStringLiteral("## Phase Objective\n\n%1\n\n").arg(phase.objective);
+    }
+
+    // Readiness checklist table
+    md += QStringLiteral("## Readiness Evaluation\n\n");
+    if (readiness.isEmpty()) {
+        md += QStringLiteral("_No automated readiness rules configured for this phase._\n\n");
+    } else {
+        int metCount = 0;
+        for (const auto& r : readiness) {
+            if (r.met) ++metCount;
+        }
+        md += QStringLiteral("Passed **%1 / %2** readiness checks.\n\n").arg(metCount).arg(readiness.size());
+        md += QStringLiteral("| Rule | Metric | Actual | Threshold | Result | Detail |\n");
+        md += QStringLiteral("| --- | --- | ---: | ---: | --- | --- |\n");
+        for (const auto& r : readiness) {
+            md += QStringLiteral("| %1 | `%2` | %3 | %4 | %5 | %6 |\n")
+                      .arg(escPipe(r.label.isEmpty() ? r.ruleId : r.label),
+                           escPipe(r.metric))
+                      .arg(r.actualValue)
+                      .arg(r.threshold)
+                      .arg(r.met ? QStringLiteral("PASS") : QStringLiteral("FAIL"),
+                           escPipe(r.detail));
+        }
+        md += QLatin1Char('\n');
+    }
+
+    // Entry / Exit Checklist table
+    md += QStringLiteral("## Phase Checklist\n\n");
+    if (phase.checklist.isEmpty()) {
+        md += QStringLiteral("_No checklist items defined for this phase._\n\n");
+    } else {
+        md += QStringLiteral("| ID | Category | Item | Done | Owner | Evidence | Notes |\n");
+        md += QStringLiteral("| --- | --- | --- | --- | --- | --- | --- |\n");
+        for (const auto& item : phase.checklist) {
+            const QString evidence = item.evidenceArtifactId.trimmed().isEmpty()
+                ? QStringLiteral("—")
+                : QStringLiteral("[[%1]]").arg(item.evidenceArtifactId.trimmed());
+            md += QStringLiteral("| %1 | %2 | %3 | %4 | %5 | %6 | %7 |\n")
+                      .arg(escPipe(item.id),
+                           escPipe(item.category),
+                           escPipe(item.text),
+                           item.checked ? QStringLiteral("[x]") : QStringLiteral("[ ]"),
+                           escPipe(item.owner.isEmpty() ? QStringLiteral("—") : item.owner),
+                           evidence,
+                           escPipe(item.notes.isEmpty() ? QStringLiteral("—") : item.notes));
+        }
+        md += QLatin1Char('\n');
+    }
+
+    // Live Requirement / Test / FMEA summary from SqliteIndex
+    const int reqTotal = index.countArtifactsByTypeAndStatus(projectPath, ArtifactType::Requirement);
+    const int reqApproved = index.countArtifactsByTypeAndStatus(
+        projectPath, ArtifactType::Requirement,
+        {QStringLiteral("Approved"), QStringLiteral("Implemented"), QStringLiteral("Verified")});
+    const int reqCoveragePct = index.requirementTestCoveragePercent(projectPath);
+
+    const int tcTotal = index.countArtifactsByTypeAndStatus(projectPath, ArtifactType::TestCase);
+    const int texExecuted = index.countArtifactsByTypeAndStatus(
+        projectPath, ArtifactType::TestExecution,
+        {QStringLiteral("Pass"), QStringLiteral("Fail"), QStringLiteral("Blocked"), QStringLiteral("ConditionalPass")});
+    const int texPassed = index.countArtifactsByTypeAndStatus(
+        projectPath, ArtifactType::TestExecution, {QStringLiteral("Pass")});
+    const int texFailed = index.countArtifactsByTypeAndStatus(
+        projectPath, ArtifactType::TestExecution, {QStringLiteral("Fail")});
+
+    const int fmeaTotal = index.countArtifactsByTypeAndStatus(projectPath, ArtifactType::FmeaItem);
+    const int fmeaHighUnmitigated = index.countUnmitigatedHighApFmea(projectPath);
+    const int fmeaMitTotal = index.countArtifactsByTypeAndStatus(projectPath, ArtifactType::FmeaMitigation);
+    const int fmeaMitVerified = index.countArtifactsByTypeAndStatus(
+        projectPath, ArtifactType::FmeaMitigation, {QStringLiteral("Verified")});
+    const int openBlockerBugs = index.countOpenBlockerBugs(projectPath);
+    const int suspectLinks = index.totalSuspectLinkCount();
+
+    md += QStringLiteral("## Live Engineering Summary\n\n");
+    md += QStringLiteral("| Domain | Metric | Value |\n");
+    md += QStringLiteral("| --- | --- | --- |\n");
+    md += QStringLiteral("| **Requirements** | Approved / Total | %1 / %2 |\n").arg(reqApproved).arg(reqTotal);
+    md += QStringLiteral("| **Requirements** | Test Case Coverage | %1% |\n").arg(reqCoveragePct);
+    md += QStringLiteral("| **Verification & Testing** | Test Cases | %1 |\n").arg(tcTotal);
+    md += QStringLiteral("| **Verification & Testing** | Executions (Pass / Fail / Total) | %1 / %2 / %3 |\n")
+              .arg(texPassed).arg(texFailed).arg(texExecuted);
+    md += QStringLiteral("| **Risk / FMEA** | Unmitigated High-AP / Total FMEA Items | %1 / %2 |\n")
+              .arg(fmeaHighUnmitigated).arg(fmeaTotal);
+    md += QStringLiteral("| **Risk / FMEA** | Verified / Total FMEA Mitigations | %1 / %2 |\n")
+              .arg(fmeaMitVerified).arg(fmeaMitTotal);
+    md += QStringLiteral("| **Quality & Traceability** | Open Critical/Blocker Defects | %1 |\n").arg(openBlockerBugs);
+    md += QStringLiteral("| **Quality & Traceability** | Pending Suspect Links | %1 |\n\n").arg(suspectLinks);
+
+    // Key referenced artifacts with [[ID]] links
+    const auto allArts = index.allArtifacts();
+    QList<IndexedArtifactSummary> scopedArts;
+    const QString subPrefix = projectPath.isEmpty() ? QString() : (projectPath + QLatin1Char('/'));
+    for (const auto& a : allArts) {
+        if (!projectPath.isEmpty() && a.projectPath != projectPath && !a.projectPath.startsWith(subPrefix)) {
+            continue;
+        }
+        if (a.type == ArtifactType::Requirement ||
+            a.type == ArtifactType::TestCase ||
+            a.type == ArtifactType::FmeaItem ||
+            a.type == ArtifactType::FmeaMitigation ||
+            a.type == ArtifactType::WorkItem) {
+            scopedArts.append(a);
+        }
+    }
+
+    if (!scopedArts.isEmpty()) {
+        md += QStringLiteral("## Referenced Engineering Artifacts\n\n");
+        const int maxPerSection = 15;
+        auto emitArtifactSection = [&](const QString& heading, ArtifactType type) {
+            QStringList lines;
+            int count = 0;
+            for (const auto& a : scopedArts) {
+                if (a.type != type) continue;
+                ++count;
+                if (lines.size() < maxPerSection) {
+                    lines.append(QStringLiteral("- [[%1]] — %2 (`%3`, v%4)")
+                                     .arg(a.id, a.title, a.status, a.version));
+                }
+            }
+            if (!lines.isEmpty()) {
+                md += QStringLiteral("### %1 (%2)\n\n").arg(heading).arg(count);
+                md += lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+                if (count > maxPerSection) {
+                    md += QStringLiteral("- _...and %1 more_\n").arg(count - maxPerSection);
+                }
+                md += QLatin1Char('\n');
+            }
+        };
+        emitArtifactSection(QStringLiteral("Requirements"), ArtifactType::Requirement);
+        emitArtifactSection(QStringLiteral("Test Cases"), ArtifactType::TestCase);
+        emitArtifactSection(QStringLiteral("FMEA Items"), ArtifactType::FmeaItem);
+        emitArtifactSection(QStringLiteral("FMEA Mitigations"), ArtifactType::FmeaMitigation);
+        emitArtifactSection(QStringLiteral("Work Items"), ArtifactType::WorkItem);
+    }
+
+    // Suspect links callout with [[ID]] links if any exist
+    const auto allSuspect = index.allSuspectLinks();
+    if (!allSuspect.isEmpty()) {
+        md += QStringLiteral("## Pending Suspect Links\n\n");
+        for (const auto& lk : allSuspect) {
+            md += QStringLiteral("- [[%1]] `%2` [[%3]] (recorded v%4 -> current v%5)\n")
+                      .arg(lk.sourceId, lk.relation, lk.targetId, lk.recordedVersion, lk.currentTargetVersion);
+        }
+        md += QLatin1Char('\n');
+    }
+
+    md += QStringLiteral("## Decision, Waivers & Action Items\n\n");
+    if (!phase.gateReview.waiverNotes.trimmed().isEmpty()) {
+        md += QStringLiteral("**Waiver Notes:** %1\n\n").arg(phase.gateReview.waiverNotes.trimmed());
+    }
+    md += QStringLiteral("- **Gate Decision:** %1\n").arg(phase.gateReview.status);
+    md += QStringLiteral("- **Follow-up Actions:** _Record owner, due date, and linked `[[TASK-ID]]` items._\n");
+
+    return md;
+}
+
 Baseline LifecycleService::createBaselineSnapshot(const QString& id,
                                                   const QString& name,
                                                   const QString& description,
@@ -308,7 +637,8 @@ Baseline LifecycleService::createBaselineSnapshot(const QString& id,
                                                   const QString& phaseId,
                                                   const QString& milestoneId,
                                                   const SqliteIndex& index,
-                                                  const QString& projectPathFilter) {
+                                                  const QString& projectPathFilter,
+                                                  bool includeSubprojects) {
     Baseline bl;
     bl.id = id;
     bl.name = name;
@@ -318,14 +648,36 @@ Baseline LifecycleService::createBaselineSnapshot(const QString& id,
     bl.phaseId = phaseId;
     bl.milestoneId = milestoneId;
 
+    // Precompute link counts per artifact (both outgoing and incoming links)
+    QHash<QString, int> linkCounts;
+    for (const auto& lk : index.allLinks()) {
+        if (!lk.sourceId.isEmpty()) {
+            linkCounts[lk.sourceId] += 1;
+        }
+        if (!lk.targetId.isEmpty() && lk.targetId != lk.sourceId) {
+            linkCounts[lk.targetId] += 1;
+        }
+    }
+
     const auto arts = index.allArtifacts();
+    const QString subPrefix = projectPathFilter.isEmpty()
+        ? QString()
+        : (projectPathFilter + QLatin1Char('/'));
+
     for (const auto& a : arts) {
         if (a.type == ArtifactType::Baseline || a.type == ArtifactType::Milestone) continue;
-        if (!projectPathFilter.isEmpty() &&
-            a.projectPath != projectPathFilter &&
-            !a.projectPath.startsWith(projectPathFilter + QLatin1Char('/'))) {
-            continue;
+        if (includeSubprojects) {
+            if (!projectPathFilter.isEmpty() &&
+                a.projectPath != projectPathFilter &&
+                !a.projectPath.startsWith(subPrefix)) {
+                continue;
+            }
+        } else {
+            if (a.projectPath != projectPathFilter) {
+                continue;
+            }
         }
+
         BaselineEntry e;
         e.artifactId = a.id;
         e.projectPath = a.projectPath;
@@ -334,6 +686,9 @@ Baseline LifecycleService::createBaselineSnapshot(const QString& id,
         e.version = a.version;
         e.status = a.status;
         e.contentSha256 = a.contentHash;
+        e.priority = a.priority;
+        e.owner = a.owner;
+        e.linkCount = linkCounts.value(a.id, 0);
         bl.entries.append(e);
     }
     return bl;
@@ -363,7 +718,16 @@ BaselineDiff LifecycleService::diffBaselines(const Baseline& base, const Baselin
         } else {
             const auto& oldE = baseMap.value(it.key());
             const auto& newE = it.value();
-            if (oldE.version != newE.version || oldE.contentSha256 != newE.contentSha256 || oldE.status != newE.status) {
+            QStringList changed;
+            if (oldE.title != newE.title)                 changed.append(QStringLiteral("title"));
+            if (oldE.status != newE.status)               changed.append(QStringLiteral("status"));
+            if (oldE.version != newE.version)             changed.append(QStringLiteral("version"));
+            if (oldE.priority != newE.priority)           changed.append(QStringLiteral("priority"));
+            if (oldE.owner != newE.owner)                 changed.append(QStringLiteral("owner"));
+            if (oldE.contentSha256 != newE.contentSha256) changed.append(QStringLiteral("contentHash"));
+            if (oldE.linkCount != newE.linkCount)         changed.append(QStringLiteral("linkCount"));
+
+            if (!changed.isEmpty()) {
                 BaselineDiffItem item;
                 item.artifactId = it.key();
                 item.artifactType = newE.artifactType;
@@ -373,6 +737,7 @@ BaselineDiff LifecycleService::diffBaselines(const Baseline& base, const Baselin
                 item.newVersion = newE.version;
                 item.oldStatus = oldE.status;
                 item.newStatus = newE.status;
+                item.changedFields = changed;
                 diff.items.append(item);
             } else {
                 ++diff.unchangedCount;
@@ -397,11 +762,12 @@ BaselineDiff LifecycleService::diffBaselines(const Baseline& base, const Baselin
 
 BaselineDiff LifecycleService::diffBaselineAgainstCurrent(const Baseline& base,
                                                           const SqliteIndex& index,
-                                                          const QString& projectPathFilter) {
+                                                          const QString& projectPathFilter,
+                                                          bool includeSubprojects) {
     Baseline current = createBaselineSnapshot(
         QStringLiteral("CURRENT"),
         QCoreApplication::translate("plm::Core", "Current State"),
-        {}, {}, {}, {}, index, projectPathFilter);
+        {}, {}, {}, {}, index, projectPathFilter, includeSubprojects);
     return diffBaselines(base, current);
 }
 

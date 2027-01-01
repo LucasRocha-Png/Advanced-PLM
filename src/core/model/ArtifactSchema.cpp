@@ -1,4 +1,5 @@
 #include "ArtifactSchema.h"
+#include "FmeaArtifacts.h"
 
 #include <QCoreApplication>
 
@@ -39,7 +40,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
             t,
             QStringLiteral("EPIC"),
             QCoreApplication::translate("plm::Core", "Epic"),
-            QCoreApplication::translate("plm::Core", "Strategic multi-cycle engineering initiative (SAFe / Polarion Portfolio Epic). Capture the business case, scope boundaries, WSJF value score, and MVP exit indicators."),
+            QCoreApplication::translate("plm::Core", "Strategic multi-cycle engineering initiative. Capture the business case, scope boundaries, WSJF value score, and MVP exit indicators."),
             QCoreApplication::translate("plm::Core", "Overview && Business Case"),
             QCoreApplication::translate("plm::Core", "Epic Title *:"),
             QCoreApplication::translate("plm::Core", "e.g., Next-Gen 600V High-Voltage Battery Architecture"),
@@ -68,7 +69,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
             t,
             QStringLiteral("FEAT"),
             QCoreApplication::translate("plm::Core", "Feature"),
-            QCoreApplication::translate("plm::Core", "Deliverable system capability scoped to a development cycle (Polarion / Codebeamer Feature). Define the benefit hypothesis, stakeholders, WSJF rank, and integration acceptance criteria."),
+            QCoreApplication::translate("plm::Core", "Deliverable system capability scoped to a development cycle. Define the benefit hypothesis, stakeholders, WSJF rank, and integration acceptance criteria."),
             QCoreApplication::translate("plm::Core", "Overview && Capability"),
             QCoreApplication::translate("plm::Core", "Feature Name *:"),
             QCoreApplication::translate("plm::Core", "e.g., Active Cell Balancing with Thermal Derating"),
@@ -97,7 +98,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
             t,
             QStringLiteral("STORY"),
             QCoreApplication::translate("plm::Core", "Story"),
-            QCoreApplication::translate("plm::Core", "Sprint-sized vertical slice of user or engineering value (Jira / IBM EWM User Story). Frame the persona, expected value, story points, and testable acceptance criteria."),
+            QCoreApplication::translate("plm::Core", "Sprint-sized vertical slice of user or engineering value. Frame the persona, expected value, story points, and testable acceptance criteria."),
             QCoreApplication::translate("plm::Core", "User Story && Context"),
             QCoreApplication::translate("plm::Core", "Story Title *:"),
             QCoreApplication::translate("plm::Core", "e.g., Display real-time cell voltage imbalance warning on dashboard"),
@@ -127,7 +128,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
             t,
             QStringLiteral("DEF"),
             QCoreApplication::translate("plm::Core", "Defect"),
-            QCoreApplication::translate("plm::Core", "Hardware, firmware, or test non-conformance (IBM EWM / Polarion Defect & 8D CAPA). Record detection build, severity, reproducibility, reproduction steps, root cause, and permanent corrective action."),
+            QCoreApplication::translate("plm::Core", "Hardware, firmware, or test non-conformance. Record detection build, severity, reproducibility, reproduction steps, root cause, and permanent corrective action."),
             QCoreApplication::translate("plm::Core", "Defect Triage && Detection"),
             QCoreApplication::translate("plm::Core", "Defect Summary *:"),
             QCoreApplication::translate("plm::Core", "e.g., Precharge contactor chatters below 18V auxiliary bus"),
@@ -158,7 +159,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
             t,
             QStringLiteral("CR"),
             QCoreApplication::translate("plm::Core", "Change Request"),
-            QCoreApplication::translate("plm::Core", "Formal Engineering Change Request / Order (Windchill ECR/ECO / Arena PLM). Document change class, justification, proposed solution, multi-discipline impact assessment, and CCB disposition."),
+            QCoreApplication::translate("plm::Core", "Formal Engineering Change Request / Order. Document change class, justification, proposed solution, multi-discipline impact assessment, and CCB disposition."),
             QCoreApplication::translate("plm::Core", "Change Request && Justification"),
             QCoreApplication::translate("plm::Core", "Change Title *:"),
             QCoreApplication::translate("plm::Core", "e.g., ECO-014: Upgrade HV Busbar from 2mm to 3mm Cu-ETP"),
@@ -190,7 +191,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
         QStringLiteral("Task"),
         QStringLiteral("TASK"),
         QCoreApplication::translate("plm::Core", "Task"),
-        QCoreApplication::translate("plm::Core", "Actionable engineering execution unit (IBM EWM / Polarion Task). Specify the engineering activity, concrete deliverable, reviewer, effort hours, and completion checklist."),
+        QCoreApplication::translate("plm::Core", "Actionable engineering execution unit. Specify the engineering activity, concrete deliverable, reviewer, effort hours, and completion checklist."),
         QCoreApplication::translate("plm::Core", "Task Scope && Deliverable"),
         QCoreApplication::translate("plm::Core", "Task Summary *:"),
         QCoreApplication::translate("plm::Core", "e.g., Run thermal FEA simulation on inverter coldplate Rev B"),
@@ -221,6 +222,8 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode) {
 QString requirementCategoryGuidance(const QString& reqType) {
     if (reqType == QLatin1String("Safety"))
         return QCoreApplication::translate("plm::Core", "Safety Requirement (ISO 26262 / IEC 61508): Define the required safe state, fault tolerance time interval (FTTI), and associated hazard.");
+    if (reqType == QLatin1String("Security"))
+        return QCoreApplication::translate("plm::Core", "Security / Cybersecurity Requirement (ISO/SAE 21434 / IEC 62443): Define the threat scenario, Cybersecurity Assurance Level (CAL), and protective security control.");
     if (reqType == QLatin1String("Regulatory"))
         return QCoreApplication::translate("plm::Core", "Regulatory / Compliance Requirement: Capture governing standard, jurisdiction, and mandatory compliance evidence format.");
     if (reqType == QLatin1String("Performance"))
@@ -248,6 +251,20 @@ QList<ArtifactFieldDef> requirementCategoryFields(const QString& reqType) {
             {QStringLiteral("hazard_ref"), QCoreApplication::translate("plm::Core", "Hazard / Malfunction Ref:"), SchemaFieldKind::LineEdit,
              QCoreApplication::translate("plm::Core", "e.g., HAZ-04 Thermal Runaway / Unintended Acceleration"), {},
              QCoreApplication::translate("plm::Core", "Reference to HARA / FMEA hazard mitigated by this requirement.")}
+        };
+    }
+    if (reqType == QLatin1String("Security")) {
+        return {
+            {QStringLiteral("threat_scenario"), QCoreApplication::translate("plm::Core", "Threat / Attack Scenario:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g. Spoofed CAN-FD frame or unauthorized diagnostic write"), {},
+             QCoreApplication::translate("plm::Core", "Cybersecurity threat, attack vector, or misuse scenario mitigated by this requirement.")},
+            {QStringLiteral("cal_level"), QCoreApplication::translate("plm::Core", "Cybersecurity Assurance Level (CAL):"), SchemaFieldKind::ComboBox,
+             {}, {QStringLiteral("N/A"), QStringLiteral("CAL-1"), QStringLiteral("CAL-2"),
+                  QStringLiteral("CAL-3"), QStringLiteral("CAL-4")},
+             QCoreApplication::translate("plm::Core", "ISO/SAE 21434 Cybersecurity Assurance Level assigned to this requirement.")},
+            {QStringLiteral("security_control"), QCoreApplication::translate("plm::Core", "Security Control / Mechanism:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g. SecOC MAC verification, secure boot, TLS 1.3"), {},
+             QCoreApplication::translate("plm::Core", "Cryptographic, authentication, isolation, or access-control mechanism enforcing the requirement.")}
         };
     }
     if (reqType == QLatin1String("Regulatory")) {
@@ -347,9 +364,80 @@ QList<ArtifactFieldDef> requirementCategoryFields(const QString& reqType) {
 }
 
 // ---------------------------------------------------------------------------
-// FMEA Type Profiles (AIAG-VDA 2019: DFMEA / PFMEA / SFMEA)
+// FMEA Type Profiles (DFMEA / PFMEA / SFMEA / UFMEA / SWFMEA)
 // ---------------------------------------------------------------------------
 FmeaTypeProfile fmeaTypeProfile(const QString& fmeaType) {
+    if (fmeaType == QLatin1String("UFMEA")) {
+        return {
+            QStringLiteral("UFMEA"),
+            QCoreApplication::translate("plm::Core", "UFMEA (IEC 62366 / ISO 14971): Analyze use errors, reasonably foreseeable misuse, and HMI/ergonomic failure chains (Perception -> Cognition -> Action)."),
+            QCoreApplication::translate("plm::Core", "User Task / Interface *:"),
+            QCoreApplication::translate("plm::Core", "e.g. Emergency Stop Activation, Battery Pack Connector Plug-In"),
+            QCoreApplication::translate("plm::Core", "Intended Use / User Action *:"),
+            QCoreApplication::translate("plm::Core", "e.g. Operator disconnects HV interlock safely within 5 seconds"),
+            QCoreApplication::translate("plm::Core", "e.g. Operator presses wrong button, inserts connector reversed, or skips verification step"),
+            QCoreApplication::translate("plm::Core", "Immediate Use Error Effect:"),
+            QCoreApplication::translate("plm::Core", "Immediate incorrect interaction, delayed action, or operator confusion"),
+            QCoreApplication::translate("plm::Core", "System / Safety Hazard:"),
+            QCoreApplication::translate("plm::Core", "Hazardous system state, energized circuit exposure, or unintended mode activation"),
+            QCoreApplication::translate("plm::Core", "User / Bystander Harm:"),
+            QCoreApplication::translate("plm::Core", "Injury, electric shock, burn, delayed rescue, or property damage"),
+            QCoreApplication::translate("plm::Core", "e.g. Ambiguous label, poor contrast in low light, non-keyed connector, cognitive overload"),
+            QCoreApplication::translate("plm::Core", "e.g. Perception slip, mode confusion, sequence omission, habit intrusion"),
+            {
+                {QStringLiteral("user_profile"), QCoreApplication::translate("plm::Core", "User / Operator Profile:"), SchemaFieldKind::LineEdit,
+                 QCoreApplication::translate("plm::Core", "e.g. Pit crew technician, Driver, Maintenance engineer"), {},
+                 QCoreApplication::translate("plm::Core", "Intended user group, training level, or operator persona.")},
+                {QStringLiteral("use_error_category"), QCoreApplication::translate("plm::Core", "Use Error Category (PCA):"), SchemaFieldKind::ComboBox,
+                 {}, {QStringLiteral("Perception"), QStringLiteral("Cognition"), QStringLiteral("Action"),
+                      QStringLiteral("Foreseeable Misuse"), QStringLiteral("Omission / Sequence Error")},
+                 QCoreApplication::translate("plm::Core", "IEC 62366 / ISO 14971 use-error classification (Perception, Cognition, Action, or misuse).")},
+                {QStringLiteral("use_environment"), QCoreApplication::translate("plm::Core", "Use Environment / Stressors:"), SchemaFieldKind::LineEdit,
+                 QCoreApplication::translate("plm::Core", "e.g. Low light, wet conditions, high noise, emergency stress"), {},
+                 QCoreApplication::translate("plm::Core", "Physical environment and situational stressors during task execution.")},
+                {QStringLiteral("hmi_control_if"), QCoreApplication::translate("plm::Core", "HMI / Physical Guard / IFU:"), SchemaFieldKind::LineEdit,
+                 QCoreApplication::translate("plm::Core", "e.g. Keyed connector, status LED, warning label, interlock screen"), {},
+                 QCoreApplication::translate("plm::Core", "Human-machine interface cue, mechanical poka-yoke guard, or instructions for use (IFU).")}
+            }
+        };
+    }
+
+    if (fmeaType == QLatin1String("SWFMEA")) {
+        return {
+            QStringLiteral("SWFMEA"),
+            QCoreApplication::translate("plm::Core", "SWFMEA (IEC 61508 / ISO 26262): Analyze software/firmware modules, timing, concurrency, memory, and communication failure modes."),
+            QCoreApplication::translate("plm::Core", "Software Module / Task *:"),
+            QCoreApplication::translate("plm::Core", "e.g. BMS CAN-FD State Machine, Watchdog ISR, Torque Vectoring Controller"),
+            QCoreApplication::translate("plm::Core", "Software Function / Contract *:"),
+            QCoreApplication::translate("plm::Core", "e.g. Compute cell over-voltage trip and assert shutdown within 10 ms"),
+            QCoreApplication::translate("plm::Core", "e.g. Deadlock, stale CAN frame accepted, integer overflow, missed 10 ms deadline"),
+            QCoreApplication::translate("plm::Core", "Module / Task Effect:"),
+            QCoreApplication::translate("plm::Core", "Corrupted state, missed deadline, unhandled exception, or hung task"),
+            QCoreApplication::translate("plm::Core", "System / Bus Effect:"),
+            QCoreApplication::translate("plm::Core", "Stale bus telemetry, erroneous actuator command, or ECU watchdog reset"),
+            QCoreApplication::translate("plm::Core", "Vehicle / Operator Effect:"),
+            QCoreApplication::translate("plm::Core", "Loss of propulsion, limp-home derating, false warning, or safety hazard"),
+            QCoreApplication::translate("plm::Core", "e.g. Unprotected shared buffer, missing bounds check, priority inversion, uninitialized variable"),
+            QCoreApplication::translate("plm::Core", "e.g. Race condition, stack overflow, watchdog starvation, bit-flip / CRC bypass"),
+            {
+                {QStringLiteral("sw_module"), QCoreApplication::translate("plm::Core", "Source File / Binary / ECU:"), SchemaFieldKind::LineEdit,
+                 QCoreApplication::translate("plm::Core", "e.g. bms_monitor.cpp / BMS_MCU_v2.4"), {},
+                 QCoreApplication::translate("plm::Core", "Source file, firmware component, binary, or target ECU hosting this software module.")},
+                {QStringLiteral("sw_fault_type"), QCoreApplication::translate("plm::Core", "Software Fault Class:"), SchemaFieldKind::ComboBox,
+                 {}, {QStringLiteral("Logic / Algorithm"), QStringLiteral("Timing / Deadline Miss"),
+                      QStringLiteral("Concurrency / Race"), QStringLiteral("Memory / Overflow"),
+                      QStringLiteral("Communication / Protocol"), QStringLiteral("Configuration / Calibration")},
+                 QCoreApplication::translate("plm::Core", "Software/firmware fault taxonomy category.")},
+                {QStringLiteral("integrity_level"), QCoreApplication::translate("plm::Core", "Safety Integrity Level:"), SchemaFieldKind::ComboBox,
+                 {}, {QStringLiteral("N/A"), QStringLiteral("QM"),
+                      QStringLiteral("ASIL-A"), QStringLiteral("ASIL-B"), QStringLiteral("ASIL-C"), QStringLiteral("ASIL-D"),
+                      QStringLiteral("SIL-1"), QStringLiteral("SIL-2"), QStringLiteral("SIL-3"), QStringLiteral("SIL-4"),
+                      QStringLiteral("DAL-A"), QStringLiteral("DAL-B"), QStringLiteral("DAL-C"), QStringLiteral("DAL-D")},
+                 QCoreApplication::translate("plm::Core", "Assigned functional safety integrity level (ISO 26262 ASIL, IEC 61508 SIL, or DO-178C DAL).")}
+            }
+        };
+    }
+
     if (fmeaType == QLatin1String("PFMEA")) {
         return {
             QStringLiteral("PFMEA"),
@@ -450,6 +538,10 @@ FmeaTypeProfile fmeaTypeProfile(const QString& fmeaType) {
 QString testCaseExecutionGuidance(const QString& execType) {
     if (execType == QLatin1String("Automated"))
         return QCoreApplication::translate("plm::Core", "Automated Script / CI Verification: Link the exact test script/target, test runner framework, and CI trigger cadence.");
+    if (execType == QLatin1String("SIL"))
+        return QCoreApplication::translate("plm::Core", "Software-in-the-Loop (SIL) Verification: Specify the compiled target binary/build, host simulation environment, and fault-injection scenarios.");
+    if (execType == QLatin1String("MIL"))
+        return QCoreApplication::translate("plm::Core", "Model-in-the-Loop (MIL) Verification: Specify the plant/controller model revision, simulation toolchain, and numerical solver/time-step configuration.");
     if (execType == QLatin1String("HIL/Bench"))
         return QCoreApplication::translate("plm::Core", "Laboratory Bench / HIL Verification: Define the test rig profile, calibrated instruments, stimulus limits, and DAQ/telemetry channels.");
     if (execType == QLatin1String("Track/Field"))
@@ -472,6 +564,32 @@ QList<ArtifactFieldDef> testCaseExecutionFields(const QString& execType) {
              {}, {QStringLiteral("Every Pull Request (CI)"), QStringLiteral("Nightly Build"),
                   QStringLiteral("Release Candidate Gate"), QStringLiteral("On-Demand Bench Trigger")},
              QCoreApplication::translate("plm::Core", "When this automated test runs in the engineering pipeline.")}
+        };
+    }
+    if (execType == QLatin1String("SIL")) {
+        return {
+            {QStringLiteral("sil_binary"), QCoreApplication::translate("plm::Core", "Compiled Binary / Build:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g., build/sil/vcu_firmware_v2.4.elf"), {},
+             QCoreApplication::translate("plm::Core", "Compiled software binary, shared library, or container build executed in SIL.")},
+            {QStringLiteral("sim_environment"), QCoreApplication::translate("plm::Core", "Simulation Environment:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g., Linux x86_64 Docker / QEMU ARM Cortex-M7 / FMI 2.0"), {},
+             QCoreApplication::translate("plm::Core", "Host runtime, target emulator, or co-simulation environment running the SIL binary.")},
+            {QStringLiteral("fault_injection"), QCoreApplication::translate("plm::Core", "Fault Injection / Scenarios:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g., CAN bus-off, sensor stuck-high, 50 ms frame drop"), {},
+             QCoreApplication::translate("plm::Core", "Fault-injection profiles or corner-case scenarios exercised during SIL testing.")}
+        };
+    }
+    if (execType == QLatin1String("MIL")) {
+        return {
+            {QStringLiteral("model_ref"), QCoreApplication::translate("plm::Core", "Model / Plant Version:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g., models/bms_thermal_plant_v3.2.slx @ git:a1b2c3d"), {},
+             QCoreApplication::translate("plm::Core", "Plant and controller model reference, version, or source revision.")},
+            {QStringLiteral("sim_tool"), QCoreApplication::translate("plm::Core", "Simulation Tool:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g., MATLAB/Simulink R2025a / Modelica / Amesim"), {},
+             QCoreApplication::translate("plm::Core", "Modeling and simulation toolchain executing the MIL scenario.")},
+            {QStringLiteral("solver_config"), QCoreApplication::translate("plm::Core", "Solver / Time Step:"), SchemaFieldKind::LineEdit,
+             QCoreApplication::translate("plm::Core", "e.g., Fixed-step ode4 (Runge-Kutta), dt = 1 ms"), {},
+             QCoreApplication::translate("plm::Core", "Numerical solver type, step size, and tolerance settings.")}
         };
     }
     if (execType == QLatin1String("HIL/Bench")) {
@@ -534,8 +652,8 @@ QString requirementTypeFieldLabel(const QString& reqType, const QString& key) {
     // Search across all categories in case reqType changed
     const QStringList allCats = {
         QStringLiteral("Functional"), QStringLiteral("NonFunctional"), QStringLiteral("Safety"),
-        QStringLiteral("Regulatory"), QStringLiteral("Performance"), QStringLiteral("Interface"),
-        QStringLiteral("Environmental"), QStringLiteral("Manufacturing")
+        QStringLiteral("Security"), QStringLiteral("Regulatory"), QStringLiteral("Performance"),
+        QStringLiteral("Interface"), QStringLiteral("Environmental"), QStringLiteral("Manufacturing")
     };
     for (const QString& cat : allCats) {
         const auto cDefs = requirementCategoryFields(cat);
@@ -547,8 +665,7 @@ QString requirementTypeFieldLabel(const QString& reqType, const QString& key) {
 }
 
 QString fmeaTypeFieldLabel(const QString& key) {
-    const QStringList allTypes = {QStringLiteral("DFMEA"), QStringLiteral("PFMEA"), QStringLiteral("SFMEA")};
-    for (const QString& t : allTypes) {
+    for (const QString& t : fmeaTypes()) {
         const auto prof = fmeaTypeProfile(t);
         for (const auto& d : prof.extraFields) {
             if (d.key == key) return schemaFieldLabel(prof.extraFields, key);
@@ -564,6 +681,7 @@ QString testCaseTypeFieldLabel(const QString& execType, const QString& key) {
     }
     const QStringList allExec = {
         QStringLiteral("Manual"), QStringLiteral("Automated"),
+        QStringLiteral("SIL"), QStringLiteral("MIL"),
         QStringLiteral("HIL/Bench"), QStringLiteral("Track/Field")
     };
     for (const QString& ex : allExec) {

@@ -45,6 +45,12 @@ inline QString projectTemplateDisplayName(const QString& key) {
     if (key == QLatin1String("fsae")) {
         return QCoreApplication::translate("plm::Core", "Vehicle & Competition Engineering (Concept, Design Freeze, Build & Track Validation)");
     }
+    if (key == QLatin1String("v_model")) {
+        return QCoreApplication::translate("plm::Core", "V-Model Systems & Safety Engineering (ISO 26262 / ARP4754 — 7 Phases)");
+    }
+    if (key == QLatin1String("custom")) {
+        return QCoreApplication::translate("plm::Core", "Custom Lifecycle (Editable 3-Stage Starter)");
+    }
     return QCoreApplication::translate("plm::Core", "Hardware & Software Product Development (Concept, Prototype, Validation & Production)");
 }
 
@@ -62,6 +68,19 @@ inline QString projectTemplateExplanation(const QString& key) {
             "Recommended for vehicle, robotics, and competition engineering teams. Pre-configures subsystems "
             "(Chassis, Powertrain, Electronics, Controls, Aerodynamics) and guides the season from Rules & Concept "
             "through Design Freeze, Manufacturing, Bench/Track Testing, Inspection, and Post-Season Review.");
+    }
+    if (key == QLatin1String("v_model")) {
+        return QCoreApplication::translate(
+            "plm::Core",
+            "Recommended for safety-critical automotive, aerospace, and medical systems (ISO 26262 / ARP4754). "
+            "Pairs decomposition phases on the left leg (Concept -> System Req -> Detailed Design) with matching "
+            "verification and validation stages on the right leg (Unit Verification -> System Integration -> Safety Validation).");
+    }
+    if (key == QLatin1String("custom")) {
+        return QCoreApplication::translate(
+            "plm::Core",
+            "Minimal 3-phase starter lifecycle (Initiation -> Execution -> Release) designed to be tailored "
+            "to your organization's custom phases, checklists, and gate criteria.");
     }
     return QCoreApplication::translate(
         "plm::Core",

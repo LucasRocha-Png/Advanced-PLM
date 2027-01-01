@@ -5,16 +5,11 @@
 
 #include <QWidget>
 
-class QCalendarWidget;
 class QCheckBox;
 class QComboBox;
-class QGraphicsScene;
-class QGraphicsView;
-class QLabel;
 class QLineEdit;
-class QListWidget;
-class QProgressBar;
-class QTabWidget;
+class QPushButton;
+class QStackedWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -23,6 +18,7 @@ namespace plm {
 class WorkspaceService;
 class ConfigurableColumnsHelper;
 class CustomFilterBar;
+class KanbanBoardWidget;
 
 class TasksView : public QWidget {
     Q_OBJECT
@@ -31,9 +27,23 @@ public:
     explicit TasksView(WorkspaceService* workspace, QWidget* parent = nullptr);
 
     void setProject(const QString& projectRelPath);
+    void setIncludeSubprojects(bool include);
+    void setGlobalScopeManaged(bool managed);
     void selectArtifact(const QString& id);
-    void showSprintsTab();
+    int currentPageIndex() const;
+    void setPage(int index);
+    void showTreePage();
+    void showKanbanPage();
     void refresh();
+    void scheduleRefresh();
+
+    // OutlineDock bridge APIs
+    void clearOutlineFilter();
+    void filterBySprintFromOutline(const QString& sprintName);
+    void filterByEpicFromOutline(const QString& epicId);
+    void promptNewWorkItemFromOutline();
+    void promptNewChildWorkItemFromOutline(const QString& parentId);
+    void deleteWorkItemFromOutline(const QString& itemId);
 
 signals:
     void artifactSelected(const QString& artifactId);
@@ -41,22 +51,20 @@ signals:
     void requestOpenNewArtifactEditor(const QString& artifactId);
 
 private:
-    void setupSprintsTab(QWidget* tab);
     void setupTreeTab(QWidget* tab);
     void setupKanbanTab(QWidget* tab);
 
     void syncFilterFieldCombo();
+    void updateToolbarState();
     void rebuildAllViews();
-    void rebuildSprintsView();
     void rebuildTreeView(const QList<WorkItem>& filtered);
-    void rebuildKanbanView(const QList<WorkItem>& filtered);
-    void loadKanbanVisibleColumns();
-    void saveKanbanVisibleColumns() const;
-    void showKanbanColumnsMenu(const QPoint& globalPos);
 
-    void promptNewWorkItem(const QString& defaultParentId = {}, const QString& defaultSprint = {});
-    void promptNewSprint();
-    void editSelectedSprint();
+    void promptNewWorkItem(const QString& defaultParentId = {},
+                           const QString& defaultSprint = {},
+                           const QString& defaultStatus = {},
+                           const QString& defaultOwner = {},
+                           const QString& defaultPriority = {},
+                           const QString& defaultType = {});
     void deleteWorkItemById(const QString& id);
     void assignItemToSprint(const QString& id, const QString& sprintName);
     void changeItemStatus(const QString& id, const QString& status);
@@ -64,11 +72,14 @@ private:
 
     WorkspaceService* m_ws = nullptr;
     QString m_projectPath;
+    bool m_refreshPending = false;
     QList<WorkItem> m_items;
     QList<WorkItem> m_filteredItems;
     QList<Sprint> m_sprints;
     QList<Milestone> m_milestones;
     QString m_currentId;
+    QString m_outlineSprintFilter;
+    QString m_outlineEpicFilter;
 
     // Calm top bar
     CustomFilterBar* m_filterBar = nullptr;
@@ -76,22 +87,16 @@ private:
     QComboBox* m_filterFieldCombo = nullptr;
     QCheckBox* m_includeSubsCheck = nullptr;
     QCheckBox* m_flatListCheck = nullptr;
-    QTabWidget* m_planTabs = nullptr;
+    QWidget* m_expandBar = nullptr;
+    QPushButton* m_btnCols = nullptr;
+    QStackedWidget* m_planPages = nullptr;
     ConfigurableColumnsHelper* m_colHelper = nullptr;
 
-    // Tab 0: Sprints & Backlog
-    QComboBox* m_activeSprintCombo = nullptr;
-    QLabel* m_sprintInfoLabel = nullptr;
-    QProgressBar* m_sprintCapBar = nullptr;
-    QListWidget* m_backlogList = nullptr;
-    QListWidget* m_sprintItemsList = nullptr;
-
-    // Tab 1: Work Breakdown Tree
+    // Tab 0: Work Breakdown Tree
     QTreeWidget* m_tree = nullptr;
 
-    // Tab 2: Kanban
-    QWidget* m_kanbanContainer = nullptr;
-    QStringList m_kanbanVisibleCols;
+    // Tab 1: Kanban
+    KanbanBoardWidget* m_kanbanBoard = nullptr;
 };
 
 } // namespace plm

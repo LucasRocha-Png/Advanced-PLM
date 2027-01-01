@@ -241,20 +241,16 @@ QList<TagBadge> AutoTagEngine::evaluateFmeaItem(const FmeaItem& f,
     QList<TagBadge> out;
     if (!cfg.enabled) return out;
 
-    const bool open = !eqIgnoreCase(f.actionStatus, "Completed")
-                   && !eqIgnoreCase(f.actionStatus, "Verified");
+    const bool open = !eqIgnoreCase(f.riskStatus, "Mitigated")
+                   && !eqIgnoreCase(f.riskStatus, "Accepted");
 
-    if (open) {
-        evaluateDueDates(out, f.targetDate, cfg, today);
-    }
-
-    const QString ap = f.actionPriority();
-    const int rpn = f.rpn();
-    if (cfg.highRisk && open && (eqIgnoreCase(ap, "High") || rpn >= 100)) {
+    if (cfg.highRisk && f.isHighRiskOpen()) {
+        const QString ap = f.effectiveActionPriority();
+        const int rpn = f.hasPostEvaluation() ? f.postRpn() : f.rpn();
         out.append(makeAutoBadge(
             "high_risk",
             trEngine("High Risk"),
-            trEngine("Open FMEA action has %1 Action Priority (RPN %2).").arg(ap).arg(rpn),
+            trEngine("Open FMEA failure mode has %1 Action Priority (RPN %2).").arg(ap).arg(rpn),
             "risk"));
     }
 
@@ -266,7 +262,44 @@ QList<TagBadge> AutoTagEngine::evaluateFmeaItem(const FmeaItem& f,
             "suspect"));
     }
 
-    if (cfg.unassigned && open && f.actionOwner.trimmed().isEmpty()) {
+    if (open) {
+        evaluateStale(out, f.updatedAt, f.createdAt, cfg, today);
+    }
+
+    return out;
+}
+
+QList<TagBadge> AutoTagEngine::evaluateFmeaMitigation(const FmeaMitigation& m,
+                                                      const AutoTagConfig& cfg,
+                                                      bool hasAnyLink,
+                                                      bool hasSuspectLink,
+                                                      const QDate& today) {
+    QList<TagBadge> out;
+    if (!cfg.enabled) return out;
+
+    const bool open = !m.isClosed();
+
+    if (open) {
+        evaluateDueDates(out, m.targetDate, cfg, today);
+    }
+
+    if (cfg.suspectLink && hasSuspectLink) {
+        out.append(makeAutoBadge(
+            "suspect_link",
+            trEngine("Suspect Link"),
+            trEngine("Linked failure mode or verification artifact changed since last review."),
+            "suspect"));
+    }
+
+    if (cfg.untraced && open && !hasAnyLink && m.links.isEmpty()) {
+        out.append(makeAutoBadge(
+            "untraced",
+            trEngine("Untraced"),
+            trEngine("FMEA mitigation has no traceability links to failure modes, tasks, or test cases."),
+            "untraced"));
+    }
+
+    if (cfg.unassigned && open && m.owner.trimmed().isEmpty()) {
         out.append(makeAutoBadge(
             "unassigned",
             trEngine("Unassigned"),
@@ -275,7 +308,7 @@ QList<TagBadge> AutoTagEngine::evaluateFmeaItem(const FmeaItem& f,
     }
 
     if (open) {
-        evaluateStale(out, f.updatedAt, f.createdAt, cfg, today);
+        evaluateStale(out, m.updatedAt, m.createdAt, cfg, today);
     }
 
     return out;

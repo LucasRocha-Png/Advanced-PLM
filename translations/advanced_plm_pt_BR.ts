@@ -125,13 +125,13 @@
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="124" />
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="130" />
             <source>Mitigates (FMEA / Risk)</source>
-            <translation type="unfinished" />
+            <translation>Mitiga (FMEA / Risco)</translation>
         </message>
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="125" />
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="129" />
             <source>Mitigated By</source>
-            <translation type="unfinished" />
+            <translation>Mitigado Por</translation>
         </message>
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="134" />
@@ -1520,7 +1520,7 @@
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="262" />
             <source>Show in FMEA</source>
-            <translation type="unfinished" />
+            <translation>Mostrar no FMEA</translation>
         </message>
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="268" />
@@ -2032,7 +2032,7 @@
         </message>
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="1165" />
-            <source>Structural Section Heading (DOORS Next / Polarion LiveDoc): Organizes child requirements into numbered chapters without carrying normative verification criteria.</source>
+            <source>Structural Section Heading: Organizes child requirements into numbered chapters without carrying normative verification criteria.</source>
             <translation type="unfinished" />
         </message>
         <message>
@@ -2172,7 +2172,7 @@
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="1420" />
             <source>Component / Subsystem *:</source>
-            <translation type="unfinished" />
+            <translation>Componente / Subsistema *:</translation>
         </message>
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="1421" />
@@ -2420,7 +2420,7 @@
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="3053" />
             <source>Type</source>
-            <translation type="unfinished">Tipo</translation>
+            <translation>Tipo</translation>
         </message>
         <message>
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="3053" />
@@ -2544,6 +2544,484 @@
             <location filename="../src/ui/editors/ArtifactEditorWidget.cpp" line="1513" />
             <source>Tags:</source>
             <translation>Tags:</translation>
+        </message>
+        <message>
+            <source>Linked Mitigations</source>
+            <translation>Mitigações Vinculadas</translation>
+        </message>
+        <message>
+            <source>Mitigations are managed as independent traceable artifacts (can mitigate multiple failure modes and link to implementation tasks &amp; verification tests). Double-click a row to open.</source>
+            <translation>As mitigações são gerenciadas como artefatos rastreáveis independentes (podem mitigar múltiplos modos de falha e vincular-se a tarefas de implementação e testes de verificação). Clique duas vezes em uma linha para abrir.</translation>
+        </message>
+        <message>
+            <source>+ New Mitigation Action...</source>
+            <translation>+ Nova Ação de Mitigação...</translation>
+        </message>
+        <message>
+            <source>Title</source>
+            <translation>Título</translation>
+        </message>
+        <message>
+            <source>Owner</source>
+            <translation>Responsável</translation>
+        </message>
+        <message>
+            <source>Target Date</source>
+            <translation>Data Alvo</translation>
+        </message>
+        <message>
+            <source>Residual Risk Re-evaluation</source>
+            <translation>Reavaliação de Risco Residual</translation>
+        </message>
+        <message>
+            <source>Residual risk evaluation rationale, verification summary, or ALARP acceptance justification...</source>
+            <translation>Justificativa da avaliação de risco residual, resumo de verificação ou aceitação ALARP...</translation>
+        </message>
+        <message>
+            <source>Risk Status:</source>
+            <translation>Status de Risco:</translation>
+        </message>
+        <message>
+            <source>Residual Risk / Acceptance Notes:</source>
+            <translation>Notas de Risco Residual / Aceitação:</translation>
+        </message>
+        <message>
+            <source>Risk Rating &amp;&amp; Residual Risk</source>
+            <translation>Classificação de Risco &amp;&amp; Risco Residual</translation>
+        </message>
+        <message>
+            <source>New Mitigation Action for %1</source>
+            <translation>Nova Ação de Mitigação para %1</translation>
+        </message>
+        <message>
+            <source>Mitigate %1: %2</source>
+            <translation>Mitigar %1: %2</translation>
+        </message>
+        <message>
+            <source>Describe the design, process, or verification action to reduce risk...</source>
+            <translation>Descreva a ação de projeto, processo ou verificação para reduzir o risco...</translation>
+        </message>
+        <message>
+            <source>Mitigation Type:</source>
+            <translation>Tipo de Mitigação:</translation>
+        </message>
+        <message>
+            <source>Control Strategy:</source>
+            <translation>Estratégia de Controle:</translation>
+        </message>
+        <message>
+            <source>Target Date:</source>
+            <translation>Data Alvo:</translation>
+        </message>
+        <message>
+            <source>Recommended Action *:</source>
+            <translation>Ação Recomendada *:</translation>
+        </message>
+        <message>
+            <source>Missing Title</source>
+            <translation>Título Obrigatório</translation>
+        </message>
+        <message>
+            <source>Please enter a title for the mitigation action.</source>
+            <translation>Por favor, informe um título para a ação de mitigação.</translation>
+        </message>
+        <message>
+            <source>Missing Action</source>
+            <translation>Ação Obrigatória</translation>
+        </message>
+        <message>
+            <source>Please enter the recommended mitigation action.</source>
+            <translation>Por favor, informe a ação de mitigação recomendada.</translation>
+        </message>
+        <message>
+            <source>Create Mitigation Failed</source>
+            <translation>Falha ao Criar Mitigação</translation>
+        </message>
+        <message>
+            <source>Could not save mitigation %1 to disk.</source>
+            <translation>Não foi possível salvar a mitigação %1 em disco.</translation>
+        </message>
+        <message>
+            <source>Define a traceable risk mitigation action. Link it to one or more Failure Modes ('mitigates'), implementation Tasks ('implemented_by'), and verification Test Cases ('verified_by').</source>
+            <translation>Defina uma ação rastreável de mitigação de risco. Vincule-a a um ou mais Modos de Falha ('mitigates'), Tarefas de implementação ('implemented_by') e Casos de Teste de verificação ('verified_by').</translation>
+        </message>
+        <message>
+            <source>Recommended Action Plan</source>
+            <translation>Plano de Ação Recomendado</translation>
+        </message>
+        <message>
+            <source>Specify the engineering design change, safeguard, process control, or test action required to reduce risk...</source>
+            <translation>Especifique a alteração de projeto de engenharia, salvaguarda, controle de processo ou ação de teste necessária para reduzir o risco...</translation>
+        </message>
+        <message>
+            <source>Implementation &amp;&amp; Verification</source>
+            <translation>Implementação &amp;&amp; Verificação</translation>
+        </message>
+        <message>
+            <source>Record concrete design changes, ECOs, PRs, or process updates implemented...</source>
+            <translation>Registre alterações concretas de projeto, ECOs, PRs ou atualizações de processo implementadas...</translation>
+        </message>
+        <message>
+            <source>Summarize test execution evidence, inspection sign-off, or effectiveness verification...</source>
+            <translation>Resuma evidências de execução de testes, aprovação em inspeção ou verificação de eficácia...</translation>
+        </message>
+        <message>
+            <source>Actions Taken &amp;&amp; Evidence:</source>
+            <translation>Ações Tomadas &amp;&amp; Evidências:</translation>
+        </message>
+        <message>
+            <source>Actual Completion Date:</source>
+            <translation>Data Real de Conclusão:</translation>
+        </message>
+        <message>
+            <source>Verification Notes:</source>
+            <translation>Notas de Verificação:</translation>
+        </message>
+        <message>
+            <source>Mitigation Plan &amp;&amp; Verification</source>
+            <translation>Plano de Mitigação &amp;&amp; Verificação</translation>
+        </message>
+        <message>
+            <source>Mitigation Title is required.</source>
+            <translation>O título da mitigação é obrigatório.</translation>
+        </message>
+        <message>
+            <source>Recommended Action is required.</source>
+            <translation>A ação recomendada é obrigatória.</translation>
+        </message>
+        <message>
+            <source>FMEA Type *:</source>
+            <translation>Tipo FMEA *:</translation>
+        </message>
+        <message>
+            <source>FMEA Suite:</source>
+            <translation>Suíte FMEA:</translation>
+        </message>
+        <message>
+            <source>(Unassigned FMEA Suite)</source>
+            <translation>(Suíte FMEA Não Atribuída)</translation>
+        </message>
+        <message>
+            <source>Requirement Suite:</source>
+            <translation>Suíte de Requisitos:</translation>
+        </message>
+        <message>
+            <source>(Unassigned Requirement Suite)</source>
+            <translation>(Suíte de Requisitos Não Atribuída)</translation>
+        </message>
+        <message>
+            <source>Mitigates (FMEA / Risk)</source>
+            <translation>Mitiga (FMEA / Risco)</translation>
+        </message>
+        <message>
+            <source>Analyzed By (FMEA)</source>
+            <translation>Analisado Por (FMEA)</translation>
+        </message>
+        <message>
+            <source>#</source>
+            <translation>#</translation>
+        </message>
+        <message>
+            <source>%1
+Click to choose evidence file to open</source>
+            <translation>%1
+Clique para escolher o arquivo de evidência para abrir</translation>
+        </message>
+        <message>
+            <source>%1
+Click to choose which evidence file to open</source>
+            <translation>%1
+Clique para escolher qual arquivo de evidência abrir</translation>
+        </message>
+        <message>
+            <source>%1
+Click to open evidence file</source>
+            <translation>%1
+Clique para abrir o arquivo de evidência</translation>
+        </message>
+        <message>
+            <source>%1 files ▾</source>
+            <translation>%1 arquivos ▾</translation>
+        </message>
+        <message>
+            <source>%1 min</source>
+            <translation>%1 min</translation>
+        </message>
+        <message>
+            <source>'%1' has unsaved changes. Do you want to save them before closing?</source>
+            <translation>'%1' possui alterações não salvas. Deseja salvá-las antes de fechar?</translation>
+        </message>
+        <message>
+            <source>(Broken link target)</source>
+            <translation>(Destino de link quebrado)</translation>
+        </message>
+        <message>
+            <source>(No final comment recorded)</source>
+            <translation>(Nenhum comentário final registrado)</translation>
+        </message>
+        <message>
+            <source>(Unspecified)</source>
+            <translation>(Não especificado)</translation>
+        </message>
+        <message>
+            <source>+ Link Affected Artifact...</source>
+            <translation>+ Vincular Artefato Afetado...</translation>
+        </message>
+        <message>
+            <source>+ New Corrective Action Task...</source>
+            <translation>+ Nova Tarefa de Ação Corretiva...</translation>
+        </message>
+        <message>
+            <source>Action</source>
+            <translation>Ação</translation>
+        </message>
+        <message>
+            <source>Action Details:</source>
+            <translation>Detalhes da Ação:</translation>
+        </message>
+        <message>
+            <source>Actual Result</source>
+            <translation>Resultado Obtido</translation>
+        </message>
+        <message>
+            <source>Affected Artifacts</source>
+            <translation>Artefatos Afetados</translation>
+        </message>
+        <message>
+            <source>Artifact '%1' could not be cloned.</source>
+            <translation>Não foi possível clonar o artefato '%1'.</translation>
+        </message>
+        <message>
+            <source>Artifacts impacted by this engineering change (linked via 'affects'). Double-click any item to open it.</source>
+            <translation>Artefatos impactados por esta mudança de engenharia (vinculados via 'affects'). Dê duplo clique em qualquer item para abri-lo.</translation>
+        </message>
+        <message>
+            <source>Build Details</source>
+            <translation>Detalhes do Build</translation>
+        </message>
+        <message>
+            <source>Build Name is required.</source>
+            <translation>O Nome do Build é obrigatório.</translation>
+        </message>
+        <message>
+            <source>Build Notes &amp;&amp; Configuration Summary</source>
+            <translation>Notas do Build &amp;&amp; Resumo de Configuração</translation>
+        </message>
+        <message>
+            <source>Build: %1</source>
+            <translation>Build: %1</translation>
+        </message>
+        <message>
+            <source>CAPA for %1: %2</source>
+            <translation>CAPA para %1: %2</translation>
+        </message>
+        <message>
+            <source>Change Order Kind:</source>
+            <translation>Tipo de Mudança:</translation>
+        </message>
+        <message>
+            <source>Change Stage</source>
+            <translation>Estágio da Mudança</translation>
+        </message>
+        <message>
+            <source>Changelog, known issues, hardware rework notes, calibration configuration...</source>
+            <translation>Changelog, problemas conhecidos, notas de retrabalho de hardware, configuração de calibração...</translation>
+        </message>
+        <message>
+            <source>Click to inspect step results, evidence, and comments for %1</source>
+            <translation>Clique para inspecionar resultados por passo, evidências e comentários de %1</translation>
+        </message>
+        <message>
+            <source>Clone</source>
+            <translation>Clonar</translation>
+        </message>
+        <message>
+            <source>Clone Artifact</source>
+            <translation>Clonar Artefato</translation>
+        </message>
+        <message>
+            <source>Comment</source>
+            <translation>Comentário</translation>
+        </message>
+        <message>
+            <source>Comment Save Failed</source>
+            <translation>Falha ao Salvar Comentário</translation>
+        </message>
+        <message>
+            <source>Could not save task %1 to disk.</source>
+            <translation>Não foi possível salvar a tarefa %1 no disco.</translation>
+        </message>
+        <message>
+            <source>Create Corrective Action Failed</source>
+            <translation>Falha ao Criar Ação Corretiva</translation>
+        </message>
+        <message>
+            <source>Create a copy of this artifact and open it in a new tab</source>
+            <translation>Criar uma cópia deste artefato e abri-la em uma nova aba</translation>
+        </message>
+        <message>
+            <source>Describe the permanent corrective / preventive action to resolve this defect...</source>
+            <translation>Descreva a ação corretiva / preventiva permanente para resolver este defeito...</translation>
+        </message>
+        <message>
+            <source>Discard Unsaved Changes</source>
+            <translation>Descartar Alterações Não Salvas</translation>
+        </message>
+        <message>
+            <source>Discard unsaved changes to %1?</source>
+            <translation>Descartar alterações não salvas em %1?</translation>
+        </message>
+        <message>
+            <source>Evidence</source>
+            <translation>Evidência</translation>
+        </message>
+        <message>
+            <source>Failed to save %1 to disk.</source>
+            <translation>Falha ao salvar %1 no disco.</translation>
+        </message>
+        <message>
+            <source>Failed to save %1 to disk. Check file permissions and disk space.</source>
+            <translation>Falha ao salvar %1 no disco. Verifique as permissões de arquivo e o espaço em disco.</translation>
+        </message>
+        <message>
+            <source>Failed to save comment to %1 on disk.</source>
+            <translation>Falha ao salvar comentário em %1 no disco.</translation>
+        </message>
+        <message>
+            <source>Final Comment</source>
+            <translation>Comentário Final</translation>
+        </message>
+        <message>
+            <source>Final Execution Comment:</source>
+            <translation>Comentário Final da Execução:</translation>
+        </message>
+        <message>
+            <source>Firmware / SW Rev:</source>
+            <translation>Rev. de Firmware / SW:</translation>
+        </message>
+        <message>
+            <source>First-class Test Build configuration shared across Test Plans and Test Executions. Link verified Test Cases or impacted Change Requests in Traceability.</source>
+            <translation>Configuração de Build de Teste de primeira classe compartilhada entre Planos de Teste e Execuções de Teste. Vincule Casos de Teste verificados ou Solicitações de Mudança impactadas em Rastreabilidade.</translation>
+        </message>
+        <message>
+            <source>Hardware Rev:</source>
+            <translation>Rev. de Hardware:</translation>
+        </message>
+        <message>
+            <source>Lifecycle Phase:</source>
+            <translation>Fase do Ciclo de Vida:</translation>
+        </message>
+        <message>
+            <source>Linked Corrective Actions (CAPA)</source>
+            <translation>Ações Corretivas Vinculadas (CAPA)</translation>
+        </message>
+        <message>
+            <source>Measured</source>
+            <translation>Medido</translation>
+        </message>
+        <message>
+            <source>Missing Summary</source>
+            <translation>Resumo Ausente</translation>
+        </message>
+        <message>
+            <source>Name *:</source>
+            <translation>Nome *:</translation>
+        </message>
+        <message>
+            <source>New Corrective Action Task for %1</source>
+            <translation>Nova Tarefa de Ação Corretiva para %1</translation>
+        </message>
+        <message>
+            <source>No executions recorded for this test case yet.</source>
+            <translation>Nenhuma execução registrada para este caso de teste ainda.</translation>
+        </message>
+        <message>
+            <source>Open All (%1)</source>
+            <translation>Abrir Todos (%1)</translation>
+        </message>
+        <message>
+            <source>Open Evidence (%1)...</source>
+            <translation>Abrir Evidências (%1)...</translation>
+        </message>
+        <message>
+            <source>Open Evidence File</source>
+            <translation>Abrir Arquivo de Evidência</translation>
+        </message>
+        <message>
+            <source>Overall</source>
+            <translation>Geral</translation>
+        </message>
+        <message>
+            <source>Plan: %1</source>
+            <translation>Plano: %1</translation>
+        </message>
+        <message>
+            <source>Please enter a summary for the corrective action task.</source>
+            <translation>Informe um resumo para a tarefa de ação corretiva.</translation>
+        </message>
+        <message>
+            <source>Release Date:</source>
+            <translation>Data de Liberação:</translation>
+        </message>
+        <message>
+            <source>Save Failed</source>
+            <translation>Falha ao Salvar</translation>
+        </message>
+        <message>
+            <source>Select an execution above to inspect step results, evidence, and comments.</source>
+            <translation>Selecione uma execução acima para inspecionar resultados por passo, evidências e comentários.</translation>
+        </message>
+        <message>
+            <source>Specification Level:</source>
+            <translation>Nível de Especificação:</translation>
+        </message>
+        <message>
+            <source>Step %1</source>
+            <translation>Passo %1</translation>
+        </message>
+        <message>
+            <source>Task Summary *:</source>
+            <translation>Resumo da Tarefa *:</translation>
+        </message>
+        <message>
+            <source>Test Build Details</source>
+            <translation>Detalhes do Build de Teste</translation>
+        </message>
+        <message>
+            <source>Tester: %1</source>
+            <translation>Testador: %1</translation>
+        </message>
+        <message>
+            <source>Unit: %1</source>
+            <translation>Unidade: %1</translation>
+        </message>
+        <message>
+            <source>Unsaved Changes</source>
+            <translation>Alterações Não Salvas</translation>
+        </message>
+        <message>
+            <source>Verdict</source>
+            <translation>Veredito</translation>
+        </message>
+        <message>
+            <source>View Execution Details</source>
+            <translation>Ver Detalhes da Execução</translation>
+        </message>
+        <message>
+            <source>Work items linked via incoming 'resolves' or outgoing 'implemented_by' to track permanent corrective action execution.</source>
+            <translation>Itens de trabalho vinculados via 'resolves' (entrada) ou 'implemented_by' (saída) para rastrear a execução de ações corretivas permanentes.</translation>
+        </message>
+        <message>
+            <source>e.g., PCB-Rev-B2 / Chassis-v3</source>
+            <translation>ex.: PCB-Rev-B2 / Chassi-v3</translation>
+        </message>
+        <message>
+            <source>e.g., Proto Rev B / FW v2.1.0-rc3</source>
+            <translation>ex.: Proto Rev B / FW v2.1.0-rc3</translation>
+        </message>
+        <message>
+            <source>e.g., v2.1.0-rc3 (git sha)</source>
+            <translation>ex.: v2.1.0-rc3 (git sha)</translation>
         </message>
     </context>
     <context>
@@ -3264,6 +3742,648 @@ Review dependent item '%3' (%4), then select this row and click 'Clear Suspect'.
             <source>Tags:</source>
             <translation>Tags:</translation>
         </message>
+        <message>
+            <source>%1 items  ·  %2 tests  ·  %3 risks  ·  %4 mitigations</source>
+            <translation>%1 itens  ·  %2 testes  ·  %3 riscos  ·  %4 mitigações</translation>
+        </message>
+        <message>
+            <source>Mitigations:</source>
+            <translation>Mitigações:</translation>
+        </message>
+        <message>
+            <source>%1 total  ·  %2 active  ·  %3 verified</source>
+            <translation>%1 total  ·  %2 ativas  ·  %3 verificadas</translation>
+        </message>
+        <message>
+            <source>Risk Status:</source>
+            <translation>Status de Risco:</translation>
+        </message>
+        <message>
+            <source>Residual Risk:</source>
+            <translation>Risco Residual:</translation>
+        </message>
+        <message>
+            <source>Linked Mitigations:</source>
+            <translation>Mitigações Vinculadas:</translation>
+        </message>
+        <message>
+            <source>%1 (%2)</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>Residual Risk Notes:</source>
+            <translation>Notas de Risco Residual:</translation>
+        </message>
+        <message>
+            <source>Failure Mode &amp;&amp; Cause:</source>
+            <translation>Modo de Falha &amp;&amp; Causa:</translation>
+        </message>
+        <message>
+            <source>Mitigation Type:</source>
+            <translation>Tipo de Mitigação:</translation>
+        </message>
+        <message>
+            <source>Control Strategy:</source>
+            <translation>Estratégia de Controle:</translation>
+        </message>
+        <message>
+            <source>Target Date:</source>
+            <translation>Data Alvo:</translation>
+        </message>
+        <message>
+            <source>Completion Date:</source>
+            <translation>Data de Conclusão:</translation>
+        </message>
+        <message>
+            <source>Mitigates:</source>
+            <translation>Mitiga:</translation>
+        </message>
+        <message>
+            <source>None linked</source>
+            <translation>Nenhuma vinculada</translation>
+        </message>
+        <message>
+            <source>Recommended Action:
+%1</source>
+            <translation>Ação Recomendada:
+%1</translation>
+        </message>
+        <message>
+            <source>Actions Taken:
+%1</source>
+            <translation>Ações Tomadas:
+%1</translation>
+        </message>
+        <message>
+            <source>Verification Notes:
+%1</source>
+            <translation>Notas de Verificação:
+%1</translation>
+        </message>
+        <message>
+            <source>Mitigation Plan &amp;&amp; Verification:</source>
+            <translation>Plano de Mitigação &amp;&amp; Verificação:</translation>
+        </message>
+        <message>
+            <source>(No action details recorded)</source>
+            <translation>(Nenhum detalhe de ação registrado)</translation>
+        </message>
+        <message>
+            <source>Requirement Suite:</source>
+            <translation>Suíte de Requisitos:</translation>
+        </message>
+        <message>
+            <source>Test Suite</source>
+            <translation>Suíte de Testes</translation>
+        </message>
+        <message>
+            <source>Sub-Suites:</source>
+            <translation>Subsuítes:</translation>
+        </message>
+        <message>
+            <source>Parent Suite:</source>
+            <translation>Suíte Pai:</translation>
+        </message>
+        <message>
+            <source>Test Cases in Suite (%1)</source>
+            <translation>Casos de Teste na Suíte (%1)</translation>
+        </message>
+        <message>
+            <source>No test cases in this suite</source>
+            <translation>Nenhum caso de teste nesta suíte</translation>
+        </message>
+        <message>
+            <source>FMEA Type:</source>
+            <translation>Tipo FMEA:</translation>
+        </message>
+        <message>
+            <source>FMEA Suite:</source>
+            <translation>Suíte FMEA:</translation>
+        </message>
+        <message>
+            <source>FMEA</source>
+            <translation>FMEA</translation>
+        </message>
+        <message>
+            <source>Work / Tests / FMEA:</source>
+            <translation>Trabalho / Testes / FMEA:</translation>
+        </message>
+        <message>
+            <source> — reviewed %1 by %2</source>
+            <translation> — revisado em %1 por %2</translation>
+        </message>
+        <message>
+            <source>#</source>
+            <translation>#</translation>
+        </message>
+        <message>
+            <source>%1 (%2% — %3/%4 done)</source>
+            <translation>%1 (%2% — %3/%4 concluídos)</translation>
+        </message>
+        <message>
+            <source>%1 / %2 complete</source>
+            <translation>%1 / %2 concluídos</translation>
+        </message>
+        <message>
+            <source>%1 approved  ·  %2 draft</source>
+            <translation>%1 aprovados  ·  %2 rascunhos</translation>
+        </message>
+        <message>
+            <source>%1 cases  ·  %2 plans</source>
+            <translation>%1 casos  ·  %2 planos</translation>
+        </message>
+        <message>
+            <source>%1 h</source>
+            <translation>%1 h</translation>
+        </message>
+        <message>
+            <source>%1 high  ·  %2 med  ·  %3 low</source>
+            <translation>%1 alto  ·  %2 médio  ·  %3 baixo</translation>
+        </message>
+        <message>
+            <source>%1 items  ·  %2 milestones</source>
+            <translation>%1 itens  ·  %2 milestones</translation>
+        </message>
+        <message>
+            <source>%1 min</source>
+            <translation>%1 min</translation>
+        </message>
+        <message>
+            <source>%1 nodes  ·  %2 links</source>
+            <translation>%1 nós  ·  %2 links</translation>
+        </message>
+        <message>
+            <source>%1 open  ·  %2 blocked  ·  %3 done</source>
+            <translation>%1 abertos  ·  %2 bloqueados  ·  %3 concluídos</translation>
+        </message>
+        <message>
+            <source>%1 pass  ·  %2 fail  ·  %3 blocked</source>
+            <translation>%1 aprov.  ·  %2 falha  ·  %3 bloq.</translation>
+        </message>
+        <message>
+            <source>%1 references  ·  %2 backlinks</source>
+            <translation>%1 referências  ·  %2 backlinks</translation>
+        </message>
+        <message>
+            <source>%1%</source>
+            <translation>%1%</translation>
+        </message>
+        <message>
+            <source>%1% (%2 / %3)</source>
+            <translation>%1% (%2 / %3)</translation>
+        </message>
+        <message>
+            <source>(No build notes)</source>
+            <translation>(Sem notas do build)</translation>
+        </message>
+        <message>
+            <source>(No final comment)</source>
+            <translation>(Sem comentário final)</translation>
+        </message>
+        <message>
+            <source>(No sprint goal)</source>
+            <translation>(Sem objetivo de sprint)</translation>
+        </message>
+        <message>
+            <source>(None)</source>
+            <translation>(Nenhum)</translation>
+        </message>
+        <message>
+            <source>Action</source>
+            <translation>Ação</translation>
+        </message>
+        <message>
+            <source>Action Priority:</source>
+            <translation>Prioridade de Ação (AP):</translation>
+        </message>
+        <message>
+            <source>Active Page:</source>
+            <translation>Página Ativa:</translation>
+        </message>
+        <message>
+            <source>Active Phase:</source>
+            <translation>Fase Ativa:</translation>
+        </message>
+        <message>
+            <source>Active Sprint:</source>
+            <translation>Sprint Ativa:</translation>
+        </message>
+        <message>
+            <source>Actual: %1</source>
+            <translation>Obtido: %1</translation>
+        </message>
+        <message>
+            <source>Approved / Draft:</source>
+            <translation>Aprovados / Rascunho:</translation>
+        </message>
+        <message>
+            <source>BROKEN — target artifact not found in workspace</source>
+            <translation>QUEBRADO — artefato de destino não encontrado no workspace</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>Voltar</translation>
+        </message>
+        <message>
+            <source>Backlink from %1 — double-click to open</source>
+            <translation>Backlink de %1 — duplo clique para abrir</translation>
+        </message>
+        <message>
+            <source>Baselines</source>
+            <translation>Baselines</translation>
+        </message>
+        <message>
+            <source>Baselines:</source>
+            <translation>Baselines:</translation>
+        </message>
+        <message>
+            <source>Broken Links:</source>
+            <translation>Links Quebrados:</translation>
+        </message>
+        <message>
+            <source>Build Notes:</source>
+            <translation>Notas do Build:</translation>
+        </message>
+        <message>
+            <source>Build:</source>
+            <translation>Build:</translation>
+        </message>
+        <message>
+            <source>Calendar</source>
+            <translation>Calendário</translation>
+        </message>
+        <message>
+            <source>Cannot compute diff for a broken link.</source>
+            <translation>Não é possível calcular o diff para um link quebrado.</translation>
+        </message>
+        <message>
+            <source>Capacity:</source>
+            <translation>Capacidade:</translation>
+        </message>
+        <message>
+            <source>Change Order Kind:</source>
+            <translation>Tipo de Mudança:</translation>
+        </message>
+        <message>
+            <source>Checklist:</source>
+            <translation>Checklist:</translation>
+        </message>
+        <message>
+            <source>Comment: %1</source>
+            <translation>Comentário: %1</translation>
+        </message>
+        <message>
+            <source>Disabled</source>
+            <translation>Desativado</translation>
+        </message>
+        <message>
+            <source>Double-click to open %1</source>
+            <translation>Duplo clique para abrir %1</translation>
+        </message>
+        <message>
+            <source>Duration:</source>
+            <translation>Duração:</translation>
+        </message>
+        <message>
+            <source>Edge Overview</source>
+            <translation>Visão Geral da Conexão</translation>
+        </message>
+        <message>
+            <source>Environment:</source>
+            <translation>Ambiente:</translation>
+        </message>
+        <message>
+            <source>Evidence: %1</source>
+            <translation>Evidência: %1</translation>
+        </message>
+        <message>
+            <source>Executed At:</source>
+            <translation>Executado em:</translation>
+        </message>
+        <message>
+            <source>Expected Result</source>
+            <translation>Resultado Esperado</translation>
+        </message>
+        <message>
+            <source>Failure Modes:</source>
+            <translation>Modos de Falha:</translation>
+        </message>
+        <message>
+            <source>Final Comment:</source>
+            <translation>Comentário Final:</translation>
+        </message>
+        <message>
+            <source>Firmware / SW Rev:</source>
+            <translation>Rev. de Firmware / SW:</translation>
+        </message>
+        <message>
+            <source>Gantt Timeline</source>
+            <translation>Cronograma Gantt</translation>
+        </message>
+        <message>
+            <source>Gate Code:</source>
+            <translation>Código do Portão:</translation>
+        </message>
+        <message>
+            <source>Gate Status:</source>
+            <translation>Status do Portão:</translation>
+        </message>
+        <message>
+            <source>Hardware Rev:</source>
+            <translation>Rev. de Hardware:</translation>
+        </message>
+        <message>
+            <source>Kanban Board</source>
+            <translation>Quadro Kanban</translation>
+        </message>
+        <message>
+            <source>Last Result</source>
+            <translation>Último Resultado</translation>
+        </message>
+        <message>
+            <source>Latest Results:</source>
+            <translation>Últimos Resultados:</translation>
+        </message>
+        <message>
+            <source>Lifecycle &amp; Gates</source>
+            <translation>Ciclo de Vida e Portões</translation>
+        </message>
+        <message>
+            <source>Lifecycle Guide:</source>
+            <translation>Guia de Ciclo de Vida:</translation>
+        </message>
+        <message>
+            <source>Links:</source>
+            <translation>Links:</translation>
+        </message>
+        <message>
+            <source>Mark Suspect Link Reviewed</source>
+            <translation>Marcar Link Suspeito como Revisado</translation>
+        </message>
+        <message>
+            <source>Max RPN:</source>
+            <translation>RPN Máximo:</translation>
+        </message>
+        <message>
+            <source>Measured: %1</source>
+            <translation>Medido: %1</translation>
+        </message>
+        <message>
+            <source>Methodology:</source>
+            <translation>Metodologia:</translation>
+        </message>
+        <message>
+            <source>Milestone Type:</source>
+            <translation>Tipo de Milestone:</translation>
+        </message>
+        <message>
+            <source>Milestones</source>
+            <translation>Milestones</translation>
+        </message>
+        <message>
+            <source>No Project Open</source>
+            <translation>Nenhum Projeto Aberto</translation>
+        </message>
+        <message>
+            <source>No step results recorded</source>
+            <translation>Nenhum resultado de passo registrado</translation>
+        </message>
+        <message>
+            <source>No test steps defined</source>
+            <translation>Nenhum passo de teste definido</translation>
+        </message>
+        <message>
+            <source>No unreviewed changes on target artifact.</source>
+            <translation>Nenhuma alteração pendente de revisão no artefato de destino.</translation>
+        </message>
+        <message>
+            <source>Nodes / Links:</source>
+            <translation>Nós / Links:</translation>
+        </message>
+        <message>
+            <source>None</source>
+            <translation>Nenhum</translation>
+        </message>
+        <message>
+            <source>Not Run:</source>
+            <translation>Não Executado:</translation>
+        </message>
+        <message>
+            <source>OK (verified at %1)</source>
+            <translation>OK (verificado em %1)</translation>
+        </message>
+        <message>
+            <source>Open High-AP:</source>
+            <translation>Alta AP em Aberto:</translation>
+        </message>
+        <message>
+            <source>Open Source</source>
+            <translation>Abrir Origem</translation>
+        </message>
+        <message>
+            <source>Open Target</source>
+            <translation>Abrir Destino</translation>
+        </message>
+        <message>
+            <source>Open or create a project to inspect artifacts.</source>
+            <translation>Abra ou crie um projeto para inspecionar artefatos.</translation>
+        </message>
+        <message>
+            <source>Open the artifact editor to review suspect links or manage broken links.</source>
+            <translation>Abra o editor de artefatos para revisar links suspeitos ou gerenciar links quebrados.</translation>
+        </message>
+        <message>
+            <source>Orphan Nodes:</source>
+            <translation>Nós Órfãos:</translation>
+        </message>
+        <message>
+            <source>Overdue:</source>
+            <translation>Atrasados:</translation>
+        </message>
+        <message>
+            <source>Page Overview</source>
+            <translation>Visão Geral da Página</translation>
+        </message>
+        <message>
+            <source>Pass Rate:</source>
+            <translation>Taxa de Aprovação:</translation>
+        </message>
+        <message>
+            <source>Pass: %1 · Fail: %2 · Blocked: %3 · Not Run: %4</source>
+            <translation>Aprovado: %1 · Falhou: %2 · Bloqueado: %3 · Não Executado: %4</translation>
+        </message>
+        <message>
+            <source>Phase:</source>
+            <translation>Fase:</translation>
+        </message>
+        <message>
+            <source>Preconditions:</source>
+            <translation>Pré-condições:</translation>
+        </message>
+        <message>
+            <source>Preview:</source>
+            <translation>Prévia:</translation>
+        </message>
+        <message>
+            <source>Project Home</source>
+            <translation>Início do Projeto</translation>
+        </message>
+        <message>
+            <source>Project Pages:</source>
+            <translation>Páginas do Projeto:</translation>
+        </message>
+        <message>
+            <source>Referenced artifact (%1) — double-click to open</source>
+            <translation>Artefato referenciado (%1) — duplo clique para abrir</translation>
+        </message>
+        <message>
+            <source>References &amp;&amp; Backlinks</source>
+            <translation>Referências &amp;&amp; Backlinks</translation>
+        </message>
+        <message>
+            <source>Release Date:</source>
+            <translation>Data de Liberação:</translation>
+        </message>
+        <message>
+            <source>Remove Outgoing Link</source>
+            <translation>Remover Link de Saída</translation>
+        </message>
+        <message>
+            <source>Requirements</source>
+            <translation>Requisitos</translation>
+        </message>
+        <message>
+            <source>Requirements:</source>
+            <translation>Requisitos:</translation>
+        </message>
+        <message>
+            <source>Results:</source>
+            <translation>Resultados:</translation>
+        </message>
+        <message>
+            <source>Return to Page Overview</source>
+            <translation>Voltar à Visão Geral da Página</translation>
+        </message>
+        <message>
+            <source>SUSPECT — target changed (%1 → %2)</source>
+            <translation>SUSPEITO — destino alterado (%1 → %2)</translation>
+        </message>
+        <message>
+            <source>Scope:</source>
+            <translation>Escopo:</translation>
+        </message>
+        <message>
+            <source>Select an item to view its overview. Press Esc to return here.</source>
+            <translation>Selecione um item para visualizar seu resumo. Pressione Esc para voltar aqui.</translation>
+        </message>
+        <message>
+            <source>Source:</source>
+            <translation>Origem:</translation>
+        </message>
+        <message>
+            <source>Spec Level:</source>
+            <translation>Nível de Especificação:</translation>
+        </message>
+        <message>
+            <source>Sprint Goal:</source>
+            <translation>Objetivo da Sprint:</translation>
+        </message>
+        <message>
+            <source>Sprints &amp; Backlog</source>
+            <translation>Sprints e Backlog</translation>
+        </message>
+        <message>
+            <source>Step / Actual / Comment</source>
+            <translation>Passo / Obtido / Comentário</translation>
+        </message>
+        <message>
+            <source>Step Results (%1)</source>
+            <translation>Resultados por Passo (%1)</translation>
+        </message>
+        <message>
+            <source>Suspect Links:</source>
+            <translation>Links Suspeitos:</translation>
+        </message>
+        <message>
+            <source>Target:</source>
+            <translation>Destino:</translation>
+        </message>
+        <message>
+            <source>Tasks</source>
+            <translation>Tarefas</translation>
+        </message>
+        <message>
+            <source>Test Case</source>
+            <translation>Caso de Teste</translation>
+        </message>
+        <message>
+            <source>Test Case:</source>
+            <translation>Caso de Teste:</translation>
+        </message>
+        <message>
+            <source>Test Cases (%1)</source>
+            <translation>Casos de Teste (%1)</translation>
+        </message>
+        <message>
+            <source>Test Cases / Plans:</source>
+            <translation>Casos de Teste / Planos:</translation>
+        </message>
+        <message>
+            <source>Test Cases:</source>
+            <translation>Casos de Teste:</translation>
+        </message>
+        <message>
+            <source>Test Coverage:</source>
+            <translation>Cobertura de Testes:</translation>
+        </message>
+        <message>
+            <source>Test Execution</source>
+            <translation>Execução de Teste</translation>
+        </message>
+        <message>
+            <source>Test Plan:</source>
+            <translation>Plano de Teste:</translation>
+        </message>
+        <message>
+            <source>Test Steps</source>
+            <translation>Passos de Teste</translation>
+        </message>
+        <message>
+            <source>Test Steps (%1)</source>
+            <translation>Passos de Teste (%1)</translation>
+        </message>
+        <message>
+            <source>Tests</source>
+            <translation>Testes</translation>
+        </message>
+        <message>
+            <source>Traceability Link</source>
+            <translation>Link de Rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Unit / Serial:</source>
+            <translation>Unidade / Nº de Série:</translation>
+        </message>
+        <message>
+            <source>Verdict</source>
+            <translation>Veredito</translation>
+        </message>
+        <message>
+            <source>Wiki</source>
+            <translation>Wiki</translation>
+        </message>
+        <message>
+            <source>Window:</source>
+            <translation>Período:</translation>
+        </message>
+        <message>
+            <source>Work Items / Milestones:</source>
+            <translation>Itens de Trabalho / Milestones:</translation>
+        </message>
+        <message>
+            <source>Workspace:</source>
+            <translation>Workspace:</translation>
+        </message>
     </context>
     <context>
         <name>plm::AutoTagEngine</name>
@@ -3420,6 +4540,18 @@ Review dependent item '%3' (%4), then select this row and click 'Clear Suspect'.
             <location filename="../src/core/service/AutoTagEngine.cpp" line="330" />
             <source>Manual tag: %1</source>
             <translation>Tag manual: %1</translation>
+        </message>
+        <message>
+            <source>Open FMEA failure mode has %1 Action Priority (RPN %2).</source>
+            <translation>Modo de falha FMEA aberto possui Prioridade de Ação %1 (RPN %2).</translation>
+        </message>
+        <message>
+            <source>Linked failure mode or verification artifact changed since last review.</source>
+            <translation>Modo de falha ou artefato de verificação vinculado foi alterado desde a última revisão.</translation>
+        </message>
+        <message>
+            <source>FMEA mitigation has no traceability links to failure modes, tasks, or test cases.</source>
+            <translation>Mitigação FMEA não possui links de rastreabilidade para modos de falha, tarefas ou casos de teste.</translation>
         </message>
     </context>
     <context>
@@ -3947,8 +5079,8 @@ Subprojeto de engenharia (`%2`).
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="42" />
-            <source>Strategic multi-cycle engineering initiative (SAFe / Polarion Portfolio Epic). Capture the business case, scope boundaries, WSJF value score, and MVP exit indicators.</source>
-            <translation>Iniciativa estratégica de engenharia multiciclo (SAFe / Polarion Portfolio Epic). Registre o business case, fronteiras de escopo, pontuação de valor WSJF e indicadores de saída do MVP.</translation>
+            <source>Strategic multi-cycle engineering initiative. Capture the business case, scope boundaries, WSJF value score, and MVP exit indicators.</source>
+            <translation>Iniciativa estratégica de engenharia multiciclo. Registre o business case, fronteiras de escopo, pontuação de valor WSJF e indicadores de saída do MVP.</translation>
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="43" />
@@ -4008,8 +5140,8 @@ Subprojeto de engenharia (`%2`).
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="71" />
-            <source>Deliverable system capability scoped to a development cycle (Polarion / Codebeamer Feature). Define the benefit hypothesis, stakeholders, WSJF rank, and integration acceptance criteria.</source>
-            <translation>Capacidade entregável do sistema planejada para um ciclo de desenvolvimento (Polarion / Codebeamer Feature). Defina a hipótese de benefício, stakeholders, ranking WSJF e critérios de aceitação de integração.</translation>
+            <source>Deliverable system capability scoped to a development cycle. Define the benefit hypothesis, stakeholders, WSJF rank, and integration acceptance criteria.</source>
+            <translation>Capacidade entregável do sistema planejada para um ciclo de desenvolvimento. Defina a hipótese de benefício, stakeholders, ranking WSJF e critérios de aceitação de integração.</translation>
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="72" />
@@ -4069,8 +5201,8 @@ Subprojeto de engenharia (`%2`).
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="100" />
-            <source>Sprint-sized vertical slice of user or engineering value (Jira / IBM EWM User Story). Frame the persona, expected value, story points, and testable acceptance criteria.</source>
-            <translation>Fatia vertical de valor ao usuário ou engenharia dimensionada para uma Sprint (Jira / IBM EWM User Story). Defina a persona, valor esperado, story points e critérios de aceitação testáveis.</translation>
+            <source>Sprint-sized vertical slice of user or engineering value. Frame the persona, expected value, story points, and testable acceptance criteria.</source>
+            <translation>Fatia vertical de valor ao usuário ou engenharia dimensionada para uma Sprint. Defina a persona, valor esperado, story points e critérios de aceitação testáveis.</translation>
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="101" />
@@ -4124,8 +5256,8 @@ Subprojeto de engenharia (`%2`).
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="130" />
-            <source>Hardware, firmware, or test non-conformance (IBM EWM / Polarion Defect &amp; 8D CAPA). Record detection build, severity, reproducibility, reproduction steps, root cause, and permanent corrective action.</source>
-            <translation>Não-conformidade de hardware, firmware ou teste (IBM EWM / Polarion Defect &amp; 8D CAPA). Registre revisão de detecção, severidade, reprodutibilidade, passos de reprodução, causa raiz e ação corretiva permanente.</translation>
+            <source>Hardware, firmware, or test non-conformance. Record detection build, severity, reproducibility, reproduction steps, root cause, and permanent corrective action.</source>
+            <translation>Não-conformidade de hardware, firmware ou teste. Registre revisão de detecção, severidade, reprodutibilidade, passos de reprodução, causa raiz e ação corretiva permanente.</translation>
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="131" />
@@ -4179,8 +5311,8 @@ Subprojeto de engenharia (`%2`).
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="161" />
-            <source>Formal Engineering Change Request / Order (Windchill ECR/ECO / Arena PLM). Document change class, justification, proposed solution, multi-discipline impact assessment, and CCB disposition.</source>
-            <translation>Solicitação / Ordem Formal de Mudança de Engenharia (Windchill ECR/ECO / Arena PLM). Documente classe da mudança, justificativa, solução proposta, avaliação de impacto multidisciplinar e deliberação do CCB.</translation>
+            <source>Formal Engineering Change Request / Order. Document change class, justification, proposed solution, multi-discipline impact assessment, and CCB disposition.</source>
+            <translation>Solicitação / Ordem Formal de Mudança de Engenharia. Documente classe da mudança, justificativa, solução proposta, avaliação de impacto multidisciplinar e deliberação do CCB.</translation>
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="162" />
@@ -4240,8 +5372,8 @@ Subprojeto de engenharia (`%2`).
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="193" />
-            <source>Actionable engineering execution unit (IBM EWM / Polarion Task). Specify the engineering activity, concrete deliverable, reviewer, effort hours, and completion checklist.</source>
-            <translation>Unidade executável de engenharia (IBM EWM / Polarion Task). Especifique o tipo de atividade, entregável concreto, revisor, horas de esforço e checklist de execução.</translation>
+            <source>Actionable engineering execution unit. Specify the engineering activity, concrete deliverable, reviewer, effort hours, and completion checklist.</source>
+            <translation>Unidade executável de engenharia. Especifique o tipo de atividade, entregável concreto, revisor, horas de esforço e checklist de execução.</translation>
         </message>
         <message>
             <location filename="../src/core/model/ArtifactSchema.cpp" line="194" />
@@ -5224,6 +6356,1022 @@ Subprojeto de engenharia (`%2`).
             <location filename="../src/ui/common/ArtifactHoverHelper.cpp" line="49" />
             <source>Links</source>
             <translation>Links</translation>
+        </message>
+        <message>
+            <source>FMEA Mitigation</source>
+            <translation>Mitigação FMEA</translation>
+        </message>
+        <message>
+            <source>Open (Unmitigated)</source>
+            <translation>Aberto (Não Mitigado)</translation>
+        </message>
+        <message>
+            <source>Mitigating (Actions In Progress)</source>
+            <translation>Em Mitigação (Ações em Andamento)</translation>
+        </message>
+        <message>
+            <source>Mitigated (Risk Reduced)</source>
+            <translation>Mitigado (Risco Reduzido)</translation>
+        </message>
+        <message>
+            <source>Accepted (Residual Risk ALARP)</source>
+            <translation>Aceito (Risco Residual ALARP)</translation>
+        </message>
+        <message>
+            <source>Open</source>
+            <translation>Aberto</translation>
+        </message>
+        <message>
+            <source>In Progress</source>
+            <translation>Em Andamento</translation>
+        </message>
+        <message>
+            <source>Completed</source>
+            <translation>Concluído</translation>
+        </message>
+        <message>
+            <source>Verified</source>
+            <translation>Verificado</translation>
+        </message>
+        <message>
+            <source>Rejected</source>
+            <translation>Rejeitado</translation>
+        </message>
+        <message>
+            <source>Prevention (Reduces Occurrence)</source>
+            <translation>Prevenção (Reduz Ocorrência)</translation>
+        </message>
+        <message>
+            <source>Detection (Improves Detectability)</source>
+            <translation>Detecção (Melhora Detectabilidade)</translation>
+        </message>
+        <message>
+            <source>Severity Reduction (Limits Effect)</source>
+            <translation>Redução de Severidade (Limita Efeito)</translation>
+        </message>
+        <message>
+            <source>Containment (Short-Term Barrier)</source>
+            <translation>Contenção (Barreira de Curto Prazo)</translation>
+        </message>
+        <message>
+            <source>Inherently Safe Design</source>
+            <translation>Projeto Intrinsecamente Seguro</translation>
+        </message>
+        <message>
+            <source>Protective Measure / Safeguard</source>
+            <translation>Medida Protetiva / Salvaguarda</translation>
+        </message>
+        <message>
+            <source>Process Control / Poka-Yoke</source>
+            <translation>Controle de Processo / Poka-Yoke</translation>
+        </message>
+        <message>
+            <source>Inspection / Verification Test</source>
+            <translation>Inspeção / Teste de Verificação</translation>
+        </message>
+        <message>
+            <source>Information for Safety / Warning</source>
+            <translation>Informação de Segurança / Aviso</translation>
+        </message>
+        <message>
+            <source>Risk Status</source>
+            <translation>Status de Risco</translation>
+        </message>
+        <message>
+            <source>Post-Mitigation</source>
+            <translation>Pós-Mitigação</translation>
+        </message>
+        <message>
+            <source>Mitigations</source>
+            <translation>Mitigações</translation>
+        </message>
+        <message>
+            <source>Mitigations: None linked</source>
+            <translation>Mitigações: Nenhuma vinculada</translation>
+        </message>
+        <message>
+            <source>Cause</source>
+            <translation>Causa</translation>
+        </message>
+        <message>
+            <source>Mitigation Type</source>
+            <translation>Tipo de Mitigação</translation>
+        </message>
+        <message>
+            <source>Control Strategy</source>
+            <translation>Estratégia de Controle</translation>
+        </message>
+        <message>
+            <source>Owner</source>
+            <translation>Responsável</translation>
+        </message>
+        <message>
+            <source>Target</source>
+            <translation>Meta</translation>
+        </message>
+        <message>
+            <source>Mitigates</source>
+            <translation>Mitiga</translation>
+        </message>
+        <message>
+            <source>Requirement Suite</source>
+            <translation>Suíte de Requisitos</translation>
+        </message>
+        <message>
+            <source>FMEA Suite</source>
+            <translation>Suíte FMEA</translation>
+        </message>
+        <message>
+            <source>FMEA Type</source>
+            <translation>Tipo FMEA</translation>
+        </message>
+        <message>
+            <source>DFMEA — Design (Product / Component)</source>
+            <translation>DFMEA — Projeto (Produto / Componente)</translation>
+        </message>
+        <message>
+            <source>PFMEA — Process (Manufacturing / Assembly)</source>
+            <translation>PFMEA — Processo (Manufatura / Montagem)</translation>
+        </message>
+        <message>
+            <source>SFMEA — System (Architecture / Integration)</source>
+            <translation>SFMEA — Sistema (Arquitetura / Integração)</translation>
+        </message>
+        <message>
+            <source>UFMEA — Use / Usability (Human Factors)</source>
+            <translation>UFMEA — Uso / Usabilidade (Fatores Humanos)</translation>
+        </message>
+        <message>
+            <source>SWFMEA — Software / Firmware</source>
+            <translation>SWFMEA — Software / Firmware</translation>
+        </message>
+        <message>
+            <source>Design defects in physical components, materials, electronics, or mechanical/electrical interfaces.</source>
+            <translation>Defeitos de projeto em componentes físicos, materiais, eletrônica ou interfaces mecânicas/elétricas.</translation>
+        </message>
+        <message>
+            <source>Manufacturing, assembly, or operational process defects (4M, tooling, workstation, tolerances).</source>
+            <translation>Defeitos de manufatura, montagem ou processo operacional (4M, ferramental, estação de trabalho, tolerâncias).</translation>
+        </message>
+        <message>
+            <source>System architecture, subsystem interaction, operational modes, redundancy, and fail-safe faults.</source>
+            <translation>Arquitetura de sistema, interação entre subsistemas, modos operacionais, redundância e falhas fail-safe.</translation>
+        </message>
+        <message>
+            <source>Use errors, reasonably foreseeable misuse, HMI/ergonomics confusion, or operator procedure mistakes (IEC 62366 / ISO 14971).</source>
+            <translation>Erros de uso, mau uso razoavelmente previsível, confusão de IHM/ergonomia ou falhas em procedimentos do operador (IEC 62366 / ISO 14971).</translation>
+        </message>
+        <message>
+            <source>Software or firmware faults: logic/algorithm bugs, timing/deadline misses, concurrency races, memory or protocol errors.</source>
+            <translation>Falhas de software ou firmware: erros de lógica/algoritmo, estouro de prazo/temporização, condições de corrida, memória ou protocolo.</translation>
+        </message>
+        <message>
+            <source>UFMEA (IEC 62366 / ISO 14971): Analyze use errors, reasonably foreseeable misuse, and HMI/ergonomic failure chains (Perception -&gt; Cognition -&gt; Action).</source>
+            <translation>UFMEA (IEC 62366 / ISO 14971): Analise erros de uso, mau uso razoavelmente previsível e cadeias de falha de IHM/ergonomia (Percepção -&gt; Cognição -&gt; Ação).</translation>
+        </message>
+        <message>
+            <source>User Task / Interface *:</source>
+            <translation>Tarefa do Usuário / Interface *:</translation>
+        </message>
+        <message>
+            <source>e.g. Emergency Stop Activation, Battery Pack Connector Plug-In</source>
+            <translation>ex.: Acionamento de Parada de Emergência, Conexão do Plugue da Bateria</translation>
+        </message>
+        <message>
+            <source>Intended Use / User Action *:</source>
+            <translation>Uso Previsto / Ação do Usuário *:</translation>
+        </message>
+        <message>
+            <source>e.g. Operator disconnects HV interlock safely within 5 seconds</source>
+            <translation>ex.: Operador desconecta o intertravamento de alta tensão com segurança em até 5 segundos</translation>
+        </message>
+        <message>
+            <source>e.g. Operator presses wrong button, inserts connector reversed, or skips verification step</source>
+            <translation>ex.: Operador pressiona o botão errado, insere o conector invertido ou pula etapa de verificação</translation>
+        </message>
+        <message>
+            <source>Immediate Use Error Effect:</source>
+            <translation>Efeito Imediato do Erro de Uso:</translation>
+        </message>
+        <message>
+            <source>Immediate incorrect interaction, delayed action, or operator confusion</source>
+            <translation>Interação incorreta imediata, ação atrasada ou confusão do operador</translation>
+        </message>
+        <message>
+            <source>System / Safety Hazard:</source>
+            <translation>Perigo de Sistema / Segurança:</translation>
+        </message>
+        <message>
+            <source>Hazardous system state, energized circuit exposure, or unintended mode activation</source>
+            <translation>Estado perigoso do sistema, exposição a circuito energizado ou ativação indesejada de modo</translation>
+        </message>
+        <message>
+            <source>User / Bystander Harm:</source>
+            <translation>Dano ao Usuário / Terceiros:</translation>
+        </message>
+        <message>
+            <source>Injury, electric shock, burn, delayed rescue, or property damage</source>
+            <translation>Lesão, choque elétrico, queimadura, resgate atrasado ou dano material</translation>
+        </message>
+        <message>
+            <source>e.g. Ambiguous label, poor contrast in low light, non-keyed connector, cognitive overload</source>
+            <translation>ex.: Etiqueta ambígua, baixo contraste em pouca luz, conector sem chaveta, sobrecarga cognitiva</translation>
+        </message>
+        <message>
+            <source>e.g. Perception slip, mode confusion, sequence omission, habit intrusion</source>
+            <translation>ex.: Deslize de percepção, confusão de modo, omissão de sequência, intrusão de hábito</translation>
+        </message>
+        <message>
+            <source>User / Operator Profile:</source>
+            <translation>Perfil do Usuário / Operador:</translation>
+        </message>
+        <message>
+            <source>e.g. Pit crew technician, Driver, Maintenance engineer</source>
+            <translation>ex.: Técnico de pit crew, Piloto, Engenheiro de manutenção</translation>
+        </message>
+        <message>
+            <source>Intended user group, training level, or operator persona.</source>
+            <translation>Grupo de usuários previsto, nível de treinamento ou perfil do operador.</translation>
+        </message>
+        <message>
+            <source>Use Error Category (PCA):</source>
+            <translation>Categoria de Erro de Uso (PCA):</translation>
+        </message>
+        <message>
+            <source>IEC 62366 / ISO 14971 use-error classification (Perception, Cognition, Action, or misuse).</source>
+            <translation>Classificação de erro de uso IEC 62366 / ISO 14971 (Percepção, Cognição, Ação ou mau uso).</translation>
+        </message>
+        <message>
+            <source>Use Environment / Stressors:</source>
+            <translation>Ambiente de Uso / Fatores de Estresse:</translation>
+        </message>
+        <message>
+            <source>e.g. Low light, wet conditions, high noise, emergency stress</source>
+            <translation>ex.: Pouca luz, ambiente úmido, alto ruído, estresse de emergência</translation>
+        </message>
+        <message>
+            <source>Physical environment and situational stressors during task execution.</source>
+            <translation>Ambiente físico e fatores situacionais de estresse durante a execução da tarefa.</translation>
+        </message>
+        <message>
+            <source>HMI / Physical Guard / IFU:</source>
+            <translation>IHM / Proteção Física / IFU:</translation>
+        </message>
+        <message>
+            <source>e.g. Keyed connector, status LED, warning label, interlock screen</source>
+            <translation>ex.: Conector com chaveta, LED de status, etiqueta de aviso, tela de intertravamento</translation>
+        </message>
+        <message>
+            <source>Human-machine interface cue, mechanical poka-yoke guard, or instructions for use (IFU).</source>
+            <translation>Sinalização de interface humano-máquina, proteção mecânica poka-yoke ou instruções de uso (IFU).</translation>
+        </message>
+        <message>
+            <source>SWFMEA (IEC 61508 / ISO 26262): Analyze software/firmware modules, timing, concurrency, memory, and communication failure modes.</source>
+            <translation>SWFMEA (IEC 61508 / ISO 26262): Analise modos de falha de módulos de software/firmware, temporização, concorrência, memória e comunicação.</translation>
+        </message>
+        <message>
+            <source>Software Module / Task *:</source>
+            <translation>Módulo de Software / Tarefa *:</translation>
+        </message>
+        <message>
+            <source>e.g. BMS CAN-FD State Machine, Watchdog ISR, Torque Vectoring Controller</source>
+            <translation>ex.: Máquina de Estados CAN-FD do BMS, ISR do Watchdog, Controlador de Vetorização de Torque</translation>
+        </message>
+        <message>
+            <source>Software Function / Contract *:</source>
+            <translation>Função / Contrato de Software *:</translation>
+        </message>
+        <message>
+            <source>e.g. Compute cell over-voltage trip and assert shutdown within 10 ms</source>
+            <translation>ex.: Calcular disparo de sobretensão de célula e acionar desligamento em até 10 ms</translation>
+        </message>
+        <message>
+            <source>e.g. Deadlock, stale CAN frame accepted, integer overflow, missed 10 ms deadline</source>
+            <translation>ex.: Deadlock, quadro CAN obsoleto aceito, estouro de inteiro, perda de prazo de 10 ms</translation>
+        </message>
+        <message>
+            <source>Module / Task Effect:</source>
+            <translation>Efeito no Módulo / Tarefa:</translation>
+        </message>
+        <message>
+            <source>Corrupted state, missed deadline, unhandled exception, or hung task</source>
+            <translation>Estado corrompido, perda de prazo, exceção não tratada ou tarefa travada</translation>
+        </message>
+        <message>
+            <source>System / Bus Effect:</source>
+            <translation>Efeito no Sistema / Barramento:</translation>
+        </message>
+        <message>
+            <source>Stale bus telemetry, erroneous actuator command, or ECU watchdog reset</source>
+            <translation>Telemetria obsoleta no barramento, comando incorreto ao atuador ou reinício por watchdog da ECU</translation>
+        </message>
+        <message>
+            <source>Vehicle / Operator Effect:</source>
+            <translation>Efeito no Veículo / Operador:</translation>
+        </message>
+        <message>
+            <source>Loss of propulsion, limp-home derating, false warning, or safety hazard</source>
+            <translation>Perda de propulsão, redução para modo de emergência, aviso falso ou perigo de segurança</translation>
+        </message>
+        <message>
+            <source>e.g. Unprotected shared buffer, missing bounds check, priority inversion, uninitialized variable</source>
+            <translation>ex.: Buffer compartilhado sem proteção, falta de verificação de limites, inversão de prioridade, variável não inicializada</translation>
+        </message>
+        <message>
+            <source>e.g. Race condition, stack overflow, watchdog starvation, bit-flip / CRC bypass</source>
+            <translation>ex.: Condição de corrida, estouro de pilha, inanição do watchdog, inversão de bit / falha de CRC</translation>
+        </message>
+        <message>
+            <source>Source File / Binary / ECU:</source>
+            <translation>Arquivo-Fonte / Binário / ECU:</translation>
+        </message>
+        <message>
+            <source>e.g. bms_monitor.cpp / BMS_MCU_v2.4</source>
+            <translation>ex.: bms_monitor.cpp / BMS_MCU_v2.4</translation>
+        </message>
+        <message>
+            <source>Source file, firmware component, binary, or target ECU hosting this software module.</source>
+            <translation>Arquivo-fonte, componente de firmware, binário ou ECU de destino que hospeda este módulo de software.</translation>
+        </message>
+        <message>
+            <source>Software Fault Class:</source>
+            <translation>Classe de Falha de Software:</translation>
+        </message>
+        <message>
+            <source>Software/firmware fault taxonomy category.</source>
+            <translation>Categoria da taxonomia de falhas de software/firmware.</translation>
+        </message>
+        <message>
+            <source>Safety Integrity Level:</source>
+            <translation>Nível de Integridade de Segurança:</translation>
+        </message>
+        <message>
+            <source>Assigned functional safety integrity level (ISO 26262 ASIL, IEC 61508 SIL, or DO-178C DAL).</source>
+            <translation>Nível de integridade de segurança funcional atribuído (ISO 26262 ASIL, IEC 61508 SIL ou DO-178C DAL).</translation>
+        </message>
+        <message>
+            <source>Test Build</source>
+            <translation>Build de Teste</translation>
+        </message>
+        <message>
+            <source>Sprint</source>
+            <translation>Sprint</translation>
+        </message>
+        <message>
+            <source>Spec Level</source>
+            <translation>Nível de Especificação</translation>
+        </message>
+        <message>
+            <source>Change Order Kind</source>
+            <translation>Tipo de Mudança</translation>
+        </message>
+        <message>
+            <source>Change Stage</source>
+            <translation>Estágio da Mudança</translation>
+        </message>
+        <message>
+            <source>Milestone Type</source>
+            <translation>Tipo de Milestone</translation>
+        </message>
+        <message>
+            <source>Release Date</source>
+            <translation>Data de Liberação</translation>
+        </message>
+        <message>
+            <source>Target Date</source>
+            <translation>Data Alvo</translation>
+        </message>
+        <message>
+            <source>Capacity</source>
+            <translation>Capacidade</translation>
+        </message>
+        <message>
+            <source>Window</source>
+            <translation>Período</translation>
+        </message>
+        <message>
+            <source>High-level operational needs, mission objectives, and stakeholder expectations (ISO 29148 StRS).</source>
+            <translation>Necessidades operacionais de alto nível, objetivos de missão e expectativas das partes interessadas (ISO 29148 StRS).</translation>
+        </message>
+        <message>
+            <source>End-to-end system-level functional, performance, safety, and architectural requirements (SyRS).</source>
+            <translation>Requisitos funcionais, de desempenho, segurança e arquitetura em nível de sistema de ponta a ponta (SyRS).</translation>
+        </message>
+        <message>
+            <source>Electrical, mechanical, thermal, PCB, and physical component hardware requirements (HRS).</source>
+            <translation>Requisitos de hardware elétrico, mecânico, térmico, de PCB e componentes físicos (HRS).</translation>
+        </message>
+        <message>
+            <source>Embedded firmware, control algorithms, state machines, and application software requirements (SRS).</source>
+            <translation>Requisitos de firmware embarcado, algoritmos de controle, máquinas de estado e software de aplicação (SRS).</translation>
+        </message>
+        <message>
+            <source>Mandatory legal, regulatory, certification, or competition rulebook compliance clauses.</source>
+            <translation>Cláusulas obrigatórias legais, regulatórias, de certificação ou de regulamento de competição.</translation>
+        </message>
+        <message>
+            <source>Mechanical, electrical, thermal, communication bus, and API boundary definitions between subsystems (ICD).</source>
+            <translation>Definições de fronteiras mecânicas, elétricas, térmicas, de barramentos de comunicação e APIs entre subsistemas (ICD).</translation>
+        </message>
+        <message>
+            <source>Functional</source>
+            <translation>Funcional</translation>
+        </message>
+        <message>
+            <source>Non-Functional / Quality</source>
+            <translation>Não Funcional / Qualidade</translation>
+        </message>
+        <message>
+            <source>Functional Safety</source>
+            <translation>Segurança Funcional</translation>
+        </message>
+        <message>
+            <source>Cybersecurity / Security</source>
+            <translation>Cibersegurança / Segurança</translation>
+        </message>
+        <message>
+            <source>Regulatory / Compliance</source>
+            <translation>Regulatório / Conformidade</translation>
+        </message>
+        <message>
+            <source>Performance</source>
+            <translation>Desempenho</translation>
+        </message>
+        <message>
+            <source>Interface (ICD)</source>
+            <translation>Interface (ICD)</translation>
+        </message>
+        <message>
+            <source>Environmental</source>
+            <translation>Ambiental</translation>
+        </message>
+        <message>
+            <source>Manufacturing / DFM</source>
+            <translation>Manufatura / DFM</translation>
+        </message>
+        <message>
+            <source>Deterministic system behavior, operational mode, trigger condition, and required response.</source>
+            <translation>Comportamento determinístico do sistema, modo operacional, condição de disparo e resposta requerida.</translation>
+        </message>
+        <message>
+            <source>System quality attributes such as reliability (MTBF), maintainability, availability, ergonomics, or mass/volume.</source>
+            <translation>Atributos de qualidade do sistema como confiabilidade (MTBF), manutenibilidade, disponibilidade, ergonomia ou massa/volume.</translation>
+        </message>
+        <message>
+            <source>Functional safety constraints (ISO 26262 / IEC 61508 / DO-178C): safe state, FTTI, and hazard mitigation.</source>
+            <translation>Restrições de segurança funcional (ISO 26262 / IEC 61508 / DO-178C): estado seguro, FTTI e mitigação de perigos.</translation>
+        </message>
+        <message>
+            <source>Cybersecurity protections (ISO/SAE 21434 / IEC 62443): threat scenarios, CAL level, authentication, and integrity controls.</source>
+            <translation>Proteções de cibersegurança (ISO/SAE 21434 / IEC 62443): cenários de ameaça, nível CAL, autenticação e controles de integridade.</translation>
+        </message>
+        <message>
+            <source>Mandatory legal, certification, or industry standard obligations and required compliance evidence.</source>
+            <translation>Obrigações legais, de certificação ou normas industriais obrigatórias e evidências de conformidade exigidas.</translation>
+        </message>
+        <message>
+            <source>Quantitative speed, latency, accuracy, efficiency, throughput, or power targets with worst-case margins.</source>
+            <translation>Metas quantitativas de velocidade, latência, precisão, eficiência, vazão ou potência com margens de pior caso.</translation>
+        </message>
+        <message>
+            <source>Physical, electrical, protocol, or software API contract across subsystem boundaries.</source>
+            <translation>Contrato físico, elétrico, de protocolo ou de API de software nas fronteiras entre subsistemas.</translation>
+        </message>
+        <message>
+            <source>Operating and storage temperature, ingress (IP), vibration, shock, humidity, and EMC envelopes.</source>
+            <translation>Envelopes de temperatura de operação e armazenamento, proteção contra ingresso (IP), vibração, choque, umidade e EMC.</translation>
+        </message>
+        <message>
+            <source>Production process class, DFM/DFA tolerances, tooling/material restrictions, and in-process quality gates.</source>
+            <translation>Classe de processo produtivo, tolerâncias DFM/DFA, restrições de ferramental/materiais e portões de qualidade em processo.</translation>
+        </message>
+        <message>
+            <source>Design Assurance Level A (Catastrophic)</source>
+            <translation>Nível de Garantia de Projeto A (Catastrófico)</translation>
+        </message>
+        <message>
+            <source>Design Assurance Level B (Hazardous)</source>
+            <translation>Nível de Garantia de Projeto B (Perigoso)</translation>
+        </message>
+        <message>
+            <source>Design Assurance Level C (Major)</source>
+            <translation>Nível de Garantia de Projeto C (Grave)</translation>
+        </message>
+        <message>
+            <source>Design Assurance Level D (Minor)</source>
+            <translation>Nível de Garantia de Projeto D (Menor)</translation>
+        </message>
+        <message>
+            <source>Unit</source>
+            <translation>Unitário</translation>
+        </message>
+        <message>
+            <source>Integration</source>
+            <translation>Integração</translation>
+        </message>
+        <message>
+            <source>System</source>
+            <translation>Sistema</translation>
+        </message>
+        <message>
+            <source>Acceptance</source>
+            <translation>Aceitação</translation>
+        </message>
+        <message>
+            <source>Technical Inspection</source>
+            <translation>Inspeção Técnica</translation>
+        </message>
+        <message>
+            <source>Isolated verification of a single software module, circuit block, or component.</source>
+            <translation>Verificação isolada de um único módulo de software, bloco de circuito ou componente.</translation>
+        </message>
+        <message>
+            <source>Verification of interfaces, buses, and interactions between two or more integrated subsystems.</source>
+            <translation>Verificação de interfaces, barramentos e interações entre dois ou mais subsistemas integrados.</translation>
+        </message>
+        <message>
+            <source>End-to-end verification of the complete integrated system against system requirements.</source>
+            <translation>Verificação ponta a ponta do sistema completo integrado frente aos requisitos de sistema.</translation>
+        </message>
+        <message>
+            <source>Formal customer, stakeholder, or operational readiness validation before release or delivery.</source>
+            <translation>Validação formal de prontidão operacional, do cliente ou das partes interessadas antes da liberação ou entrega.</translation>
+        </message>
+        <message>
+            <source>Compliance scrutineering, safety audit, or physical technical inspection against governing rules.</source>
+            <translation>Vistoria de conformidade, auditoria de segurança ou inspeção técnica física frente às normas vigentes.</translation>
+        </message>
+        <message>
+            <source>Software-in-the-Loop (SIL)</source>
+            <translation>Software-in-the-Loop (SIL)</translation>
+        </message>
+        <message>
+            <source>Model-in-the-Loop (MIL)</source>
+            <translation>Model-in-the-Loop (MIL)</translation>
+        </message>
+        <message>
+            <source>Step-by-step operator procedure, visual inspection, or manual bench measurement.</source>
+            <translation>Procedimento passo a passo por operador, inspeção visual ou medição manual em bancada.</translation>
+        </message>
+        <message>
+            <source>Scripted test runner or CI/CD pipeline suite with repeatable automated assertions.</source>
+            <translation>Executor de testes por script ou suíte de pipeline CI/CD com asserções automatizadas repetíveis.</translation>
+        </message>
+        <message>
+            <source>Compiled target firmware or software executed in a host simulator with virtualized I/O and fault injection.</source>
+            <translation>Firmware ou software-alvo compilado executado em simulador host com E/S virtualizada e injeção de falhas.</translation>
+        </message>
+        <message>
+            <source>Control algorithm and plant model co-simulation (e.g., Simulink / Modelica) prior to code generation.</source>
+            <translation>Cosimulação de algoritmo de controle e modelo de planta (ex.: Simulink / Modelica) antes da geração de código.</translation>
+        </message>
+        <message>
+            <source>Real hardware ECU or assembly tested on a laboratory bench or real-time HIL simulator rig.</source>
+            <translation>ECU ou conjunto de hardware real testado em bancada de laboratório ou simulador HIL em tempo real.</translation>
+        </message>
+        <message>
+            <source>Operational verification on a proving ground, track, or real-world deployment environment.</source>
+            <translation>Verificação operacional em campo de provas, pista ou ambiente real de operação.</translation>
+        </message>
+        <message>
+            <source>ECR — Engineering Change Request</source>
+            <translation>ECR — Solicitação de Mudança de Engenharia</translation>
+        </message>
+        <message>
+            <source>ECO — Engineering Change Order</source>
+            <translation>ECO — Ordem de Mudança de Engenharia</translation>
+        </message>
+        <message>
+            <source>ECN — Engineering Change Notice</source>
+            <translation>ECN — Notificação de Mudança de Engenharia</translation>
+        </message>
+        <message>
+            <source>Formal proposal requesting baseline change evaluation, impact analysis, and CCB approval.</source>
+            <translation>Proposta formal solicitando avaliação de alteração na baseline, análise de impacto e aprovação pelo CCB.</translation>
+        </message>
+        <message>
+            <source>Approved engineering authorization directing implementation of design, BOM, or software changes.</source>
+            <translation>Autorização de engenharia aprovada determinando a implementação de mudanças de projeto, BOM ou software.</translation>
+        </message>
+        <message>
+            <source>Official notification communicating an implemented change and effectivity to manufacturing, suppliers, and stakeholders.</source>
+            <translation>Notificação oficial comunicando uma mudança implementada e sua efetividade à manufatura, fornecedores e partes interessadas.</translation>
+        </message>
+        <message>
+            <source>Impacts form, fit, function, safety, interchangeability, or external interfaces; requires full CCB sign-off.</source>
+            <translation>Impacta forma, ajuste, função, segurança, intercambialidade ou interfaces externas; requer aprovação completa do CCB.</translation>
+        </message>
+        <message>
+            <source>Editorial, drawing clarification, or non-functional adjustment with no impact on form, fit, function, or safety.</source>
+            <translation>Ajuste editorial, esclarecimento de desenho ou alteração não funcional sem impacto em forma, ajuste, função ou segurança.</translation>
+        </message>
+        <message>
+            <source>Time-critical stop-ship containment, temporary deviation, or waiver requiring expedited disposition.</source>
+            <translation>Contenção crítica de bloqueio de embarque, desvio temporário ou dispensa que requer decisão acelerada.</translation>
+        </message>
+        <message>
+            <source>Value engineering, alternate component qualification, or process optimization reducing unit or tooling cost.</source>
+            <translation>Engenharia de valor, qualificação de componente alternativo ou otimização de processo reduzindo custo unitário ou de ferramental.</translation>
+        </message>
+        <message>
+            <source>Mandatory update driven by certification standards, rulebook revisions, or legal compliance directives.</source>
+            <translation>Atualização obrigatória motivada por normas de certificação, revisões de regulamento ou diretrizes legais de conformidade.</translation>
+        </message>
+        <message>
+            <source>Awaiting Change Control Board (CCB) quorum review and formal disposition.</source>
+            <translation>Aguardando revisão com quórum do Comitê de Controle de Mudanças (CCB) e deliberação formal.</translation>
+        </message>
+        <message>
+            <source>Authorized unconditionally for baseline cut-in and ECO execution.</source>
+            <translation>Autorizado incondicionalmente para incorporação na baseline e execução de ECO.</translation>
+        </message>
+        <message>
+            <source>Approved subject to specific verification gates, rework limits, or follow-up actions noted by the CCB.</source>
+            <translation>Aprovado mediante portões de verificação específicos, limites de retrabalho ou ações de acompanhamento registradas pelo CCB.</translation>
+        </message>
+        <message>
+            <source>Postponed to a future release, build cycle, or pending additional technical/cost impact data.</source>
+            <translation>Adiado para uma liberação ou ciclo de build futuro, ou aguardando dados adicionais de impacto técnico/financeiro.</translation>
+        </message>
+        <message>
+            <source>Declined by the CCB; current baseline remains unchanged.</source>
+            <translation>Rejeitado pelo CCB; a baseline atual permanece inalterada.</translation>
+        </message>
+        <message>
+            <source>Identified during schematic, CAD, code, or architecture peer review prior to build.</source>
+            <translation>Identificado durante revisão por pares de esquemático, CAD, código ou arquitetura antes da montagem.</translation>
+        </message>
+        <message>
+            <source>Found during isolated module, component, or automated unit-level verification.</source>
+            <translation>Encontrado durante verificação isolada de módulo, componente ou teste unitário automatizado.</translation>
+        </message>
+        <message>
+            <source>Detected on a laboratory test bench or Hardware-in-the-Loop simulator rig.</source>
+            <translation>Detectado em bancada de laboratório ou simulador Hardware-in-the-Loop (HIL).</translation>
+        </message>
+        <message>
+            <source>Discovered while integrating interacting subsystems, buses, or mechanical assemblies.</source>
+            <translation>Descoberto durante a integração de subsistemas, barramentos ou conjuntos mecânicos interagentes.</translation>
+        </message>
+        <message>
+            <source>Detected during full end-to-end system verification or qualification testing.</source>
+            <translation>Detectado durante verificação completa de sistema ponta a ponta ou ensaios de qualificação.</translation>
+        </message>
+        <message>
+            <source>Observed during real-world field trials, proving-ground runs, or track testing.</source>
+            <translation>Observado durante ensaios reais de campo, testes em pista ou campo de provas.</translation>
+        </message>
+        <message>
+            <source>Caught during fabrication, assembly, end-of-line (EOL) test, or incoming inspection.</source>
+            <translation>Detectado durante fabricação, montagem, teste de fim de linha (EOL) ou inspeção de recebimento.</translation>
+        </message>
+        <message>
+            <source>Reported in deployed service, customer operation, or post-release maintenance.</source>
+            <translation>Reportado em operação em campo, uso pelo cliente ou manutenção pós-liberação.</translation>
+        </message>
+        <message>
+            <source>Stage Gate / Review</source>
+            <translation>Portão de Fase / Revisão</translation>
+        </message>
+        <message>
+            <source>Product / Baseline Release</source>
+            <translation>Liberação de Produto / Baseline</translation>
+        </message>
+        <message>
+            <source>Customer / Hardware Delivery</source>
+            <translation>Entrega ao Cliente / de Hardware</translation>
+        </message>
+        <message>
+            <source>Regulatory / Certification Audit</source>
+            <translation>Auditoria Regulatória / Certificação</translation>
+        </message>
+        <message>
+            <source>Formal engineering stage-gate review (e.g., SRR, PDR, CDR, TRR) authorizing transition to the next phase.</source>
+            <translation>Revisão formal de portão de engenharia (ex.: SRR, PDR, CDR, TRR) autorizando a transição para a próxima fase.</translation>
+        </message>
+        <message>
+            <source>Controlled hardware, firmware, or documentation baseline release milestone.</source>
+            <translation>Marco controlado de liberação de baseline de hardware, firmware ou documentação.</translation>
+        </message>
+        <message>
+            <source>Scheduled shipment or handover of prototypes, assemblies, or deliverables to stakeholders or customers.</source>
+            <translation>Envio ou entrega programada de protótipos, conjuntos ou entregáveis às partes interessadas ou clientes.</translation>
+        </message>
+        <message>
+            <source>External audit, scrutineering, type approval, or regulatory certification deadline.</source>
+            <translation>Prazo de auditoria externa, vistoria técnica, homologação ou certificação regulatória.</translation>
+        </message>
+        <message>
+            <source>Security / Cybersecurity Requirement (ISO/SAE 21434 / IEC 62443): Define the threat scenario, Cybersecurity Assurance Level (CAL), and protective security control.</source>
+            <translation>Requisito de Segurança / Cibersegurança (ISO/SAE 21434 / IEC 62443): Defina o cenário de ameaça, o Nível de Garantia de Cibersegurança (CAL) e o controle de proteção.</translation>
+        </message>
+        <message>
+            <source>Threat / Attack Scenario:</source>
+            <translation>Cenário de Ameaça / Ataque:</translation>
+        </message>
+        <message>
+            <source>e.g. Spoofed CAN-FD frame or unauthorized diagnostic write</source>
+            <translation>ex.: Quadro CAN-FD forjado ou escrita diagnóstica não autorizada</translation>
+        </message>
+        <message>
+            <source>Cybersecurity threat, attack vector, or misuse scenario mitigated by this requirement.</source>
+            <translation>Ameaça de cibersegurança, vetor de ataque ou cenário de uso indevido mitigado por este requisito.</translation>
+        </message>
+        <message>
+            <source>Cybersecurity Assurance Level (CAL):</source>
+            <translation>Nível de Garantia de Cibersegurança (CAL):</translation>
+        </message>
+        <message>
+            <source>ISO/SAE 21434 Cybersecurity Assurance Level assigned to this requirement.</source>
+            <translation>Nível de Garantia de Cibersegurança ISO/SAE 21434 atribuído a este requisito.</translation>
+        </message>
+        <message>
+            <source>Security Control / Mechanism:</source>
+            <translation>Controle / Mecanismo de Segurança:</translation>
+        </message>
+        <message>
+            <source>e.g. SecOC MAC verification, secure boot, TLS 1.3</source>
+            <translation>ex.: Verificação MAC SecOC, inicialização segura (secure boot), TLS 1.3</translation>
+        </message>
+        <message>
+            <source>Cryptographic, authentication, isolation, or access-control mechanism enforcing the requirement.</source>
+            <translation>Mecanismo criptográfico, de autenticação, isolamento ou controle de acesso que impõe o requisito.</translation>
+        </message>
+        <message>
+            <source>Software-in-the-Loop (SIL) Verification: Specify the compiled target binary/build, host simulation environment, and fault-injection scenarios.</source>
+            <translation>Verificação Software-in-the-Loop (SIL): Especifique o binário/build compilado, o ambiente de simulação host e os cenários de injeção de falhas.</translation>
+        </message>
+        <message>
+            <source>Compiled Binary / Build:</source>
+            <translation>Binário / Build Compilado:</translation>
+        </message>
+        <message>
+            <source>e.g., build/sil/vcu_firmware_v2.4.elf</source>
+            <translation>ex.: build/sil/vcu_firmware_v2.4.elf</translation>
+        </message>
+        <message>
+            <source>Compiled software binary, shared library, or container build executed in SIL.</source>
+            <translation>Binário de software compilado, biblioteca compartilhada ou imagem de contêiner executada em SIL.</translation>
+        </message>
+        <message>
+            <source>Simulation Environment:</source>
+            <translation>Ambiente de Simulação:</translation>
+        </message>
+        <message>
+            <source>e.g., Linux x86_64 Docker / QEMU ARM Cortex-M7 / FMI 2.0</source>
+            <translation>ex.: Linux x86_64 Docker / QEMU ARM Cortex-M7 / FMI 2.0</translation>
+        </message>
+        <message>
+            <source>Host runtime, target emulator, or co-simulation environment running the SIL binary.</source>
+            <translation>Ambiente host, emulador de alvo ou cosimulação que executa o binário SIL.</translation>
+        </message>
+        <message>
+            <source>Fault Injection / Scenarios:</source>
+            <translation>Injeção de Falhas / Cenários:</translation>
+        </message>
+        <message>
+            <source>e.g., CAN bus-off, sensor stuck-high, 50 ms frame drop</source>
+            <translation>ex.: CAN bus-off, sensor travado em nível alto, perda de quadros de 50 ms</translation>
+        </message>
+        <message>
+            <source>Fault-injection profiles or corner-case scenarios exercised during SIL testing.</source>
+            <translation>Perfis de injeção de falhas ou cenários extremos exercitados durante o teste SIL.</translation>
+        </message>
+        <message>
+            <source>Model-in-the-Loop (MIL) Verification: Specify the plant/controller model revision, simulation toolchain, and numerical solver/time-step configuration.</source>
+            <translation>Verificação Model-in-the-Loop (MIL): Especifique a revisão do modelo de planta/controlador, a ferramenta de simulação e a configuração do solver/passo de tempo.</translation>
+        </message>
+        <message>
+            <source>Model / Plant Version:</source>
+            <translation>Versão do Modelo / Planta:</translation>
+        </message>
+        <message>
+            <source>e.g., models/bms_thermal_plant_v3.2.slx @ git:a1b2c3d</source>
+            <translation>ex.: models/bms_thermal_plant_v3.2.slx @ git:a1b2c3d</translation>
+        </message>
+        <message>
+            <source>Plant and controller model reference, version, or source revision.</source>
+            <translation>Referência, versão ou revisão de origem do modelo da planta e do controlador.</translation>
+        </message>
+        <message>
+            <source>Simulation Tool:</source>
+            <translation>Ferramenta de Simulação:</translation>
+        </message>
+        <message>
+            <source>e.g., MATLAB/Simulink R2025a / Modelica / Amesim</source>
+            <translation>ex.: MATLAB/Simulink R2025a / Modelica / Amesim</translation>
+        </message>
+        <message>
+            <source>Modeling and simulation toolchain executing the MIL scenario.</source>
+            <translation>Ferramenta de modelagem e simulação que executa o cenário MIL.</translation>
+        </message>
+        <message>
+            <source>Solver / Time Step:</source>
+            <translation>Solver / Passo de Tempo:</translation>
+        </message>
+        <message>
+            <source>e.g., Fixed-step ode4 (Runge-Kutta), dt = 1 ms</source>
+            <translation>ex.: Passo fixo ode4 (Runge-Kutta), dt = 1 ms</translation>
+        </message>
+        <message>
+            <source>Numerical solver type, step size, and tolerance settings.</source>
+            <translation>Tipo de solver numérico, tamanho de passo e configurações de tolerância.</translation>
+        </message>
+        <message>
+            <source>Custom Lifecycle (Editable 3-Stage Starter)</source>
+            <translation>Ciclo de Vida Personalizado (Inicial de 3 Etapas Editável)</translation>
+        </message>
+        <message>
+            <source>Minimal 3-phase starter lifecycle (Initiation -&gt; Execution -&gt; Release) designed to be tailored to your organization's custom phases, checklists, and gate criteria.</source>
+            <translation>Ciclo de vida inicial mínimo de 3 fases (Iniciação -&gt; Execução -&gt; Liberação) projetado para ser adaptado às fases, checklists e critérios de portão da sua organização.</translation>
+        </message>
+        <message>
+            <source>V-Model Systems &amp; Safety Engineering (ISO 26262 / ARP4754 — 7 Phases)</source>
+            <translation>Modelo V de Engenharia de Sistemas e Segurança (ISO 26262 / ARP4754 — 7 Fases)</translation>
+        </message>
+        <message>
+            <source>Recommended for safety-critical automotive, aerospace, and medical systems (ISO 26262 / ARP4754). Pairs decomposition phases on the left leg (Concept -&gt; System Req -&gt; Detailed Design) with matching verification and validation stages on the right leg (Unit Verification -&gt; System Integration -&gt; Safety Validation).</source>
+            <translation>Recomendado para sistemas automotivos, aeroespaciais e médicos críticos à segurança (ISO 26262 / ARP4754). Emparelha as fases de decomposição na perna esquerda (Conceito -&gt; Req. de Sistema -&gt; Projeto Detalhado) com etapas correspondentes de verificação e validação na perna direita (Verificação Unitária -&gt; Integração -&gt; Validação de Segurança).</translation>
+        </message>
+        <message>
+            <source>Cannot delete the root project.</source>
+            <translation>Não é possível excluir o projeto raiz.</translation>
+        </message>
+        <message>
+            <source>Failed to remove subproject directory: %1</source>
+            <translation>Falha ao remover o diretório do subprojeto: %1</translation>
+        </message>
+        <message>
+            <source>Invalid subproject path.</source>
+            <translation>Caminho de subprojeto inválido.</translation>
+        </message>
+        <message>
+            <source>Invalid subproject path: %1</source>
+            <translation>Caminho de subprojeto inválido: %1</translation>
+        </message>
+        <message>
+            <source>Invalid subproject project.yaml.</source>
+            <translation>Arquivo project.yaml do subprojeto inválido.</translation>
+        </message>
+        <message>
+            <source>Subproject does not exist: %1</source>
+            <translation>O subprojeto não existe: %1</translation>
+        </message>
+        <message>
+            <source>Subproject name cannot be empty.</source>
+            <translation>O nome do subprojeto não pode ficar vazio.</translation>
+        </message>
+        <message>
+            <source>Subproject not found: %1</source>
+            <translation>Subprojeto não encontrado: %1</translation>
+        </message>
+        <message>
+            <source>Subproject path escapes workspace root.</source>
+            <translation>O caminho do subprojeto ultrapassa a raiz do workspace.</translation>
+        </message>
+        <message>
+            <source>Active Sprint &amp; Open Work</source>
+            <translation>Sprint Ativa e Trabalho em Aberto</translation>
+        </message>
+        <message>
+            <source>Agile &amp; Sprint Execution</source>
+            <translation>Ágil e Execução de Sprints</translation>
+        </message>
+        <message>
+            <source>Blank Canvas</source>
+            <translation>Tela em Branco</translation>
+        </message>
+        <message>
+            <source>Complete Program Home (4 Tabs)</source>
+            <translation>Página Inicial Completa do Programa (4 Abas)</translation>
+        </message>
+        <message>
+            <source>Engineering Health &amp; Distribution</source>
+            <translation>Saúde e Distribuição da Engenharia</translation>
+        </message>
+        <message>
+            <source>Execution &amp; Sprints</source>
+            <translation>Execução e Sprints</translation>
+        </message>
+        <message>
+            <source>Executive Overview (Single Tab)</source>
+            <translation>Visão Executiva (Aba Única)</translation>
+        </message>
+        <message>
+            <source>Focused on Sprint Summary, Burndown, Velocity, My Work, WSJF Backlog, and ECR/Defects.</source>
+            <translation>Focado em Resumo da Sprint, Burndown, Velocidade, Meu Trabalho, Backlog WSJF e ECR/Defeitos.</translation>
+        </message>
+        <message>
+            <source>High-Priority Failure Modes (FMEA)</source>
+            <translation>Modos de Falha de Alta Prioridade (FMEA)</translation>
+        </message>
+        <message>
+            <source>Home</source>
+            <translation>Início</translation>
+        </message>
+        <message>
+            <source>Interactive 10x10 FMEA Risk Matrix, High-AP Failure Modes, V-Model Traceability, and Gate Readiness.</source>
+            <translation>Matriz de Risco FMEA 10x10 interativa, Modos de Falha de Alta AP, Rastreabilidade em Modelo V e Prontidão de Portão.</translation>
+        </message>
+        <message>
+            <source>Milestones &amp; Gates</source>
+            <translation>Milestones e Portões</translation>
+        </message>
+        <message>
+            <source>New Tab</source>
+            <translation>Nova Aba</translation>
+        </message>
+        <message>
+            <source>Overview</source>
+            <translation>Visão Geral</translation>
+        </message>
+        <message>
+            <source>Phase Gate Readiness</source>
+            <translation>Prontidão do Portão de Fase</translation>
+        </message>
+        <message>
+            <source>Pre-configured 4-tab home: Overview, Execution &amp; Sprints, Quality &amp; V&amp;V, and Risk &amp; Traceability.</source>
+            <translation>Página inicial pré-configurada em 4 abas: Visão Geral, Execução e Sprints, Qualidade e V&amp;V, e Risco e Rastreabilidade.</translation>
+        </message>
+        <message>
+            <source>Project Brief &amp; Notes</source>
+            <translation>Resumo e Notas do Projeto</translation>
+        </message>
+        <message>
+            <source>Project Overview</source>
+            <translation>Visão Geral do Projeto</translation>
+        </message>
+        <message>
+            <source>Project Photos &amp; Media</source>
+            <translation>Fotos e Mídia do Projeto</translation>
+        </message>
+        <message>
+            <source>Quality &amp; V&amp;V</source>
+            <translation>Qualidade e V&amp;V</translation>
+        </message>
+        <message>
+            <source>Requirement Specs, Coverage Chart, Uncovered Requirements, Suspect Links, and Quick Search.</source>
+            <translation>Especificações de Requisitos, Gráfico de Cobertura, Requisitos Descobertos, Links Suspeitos e Busca Rápida.</translation>
+        </message>
+        <message>
+            <source>Requirements</source>
+            <translation>Requisitos</translation>
+        </message>
+        <message>
+            <source>Requirements Engineering</source>
+            <translation>Engenharia de Requisitos</translation>
+        </message>
+        <message>
+            <source>Risk &amp; Traceability</source>
+            <translation>Risco e Rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Safety &amp; FMEA Risk Analysis</source>
+            <translation>Segurança e Análise de Risco FMEA</translation>
+        </message>
+        <message>
+            <source>Single-tab unified Project Home with Banner, KPIs, Notes, Photos, Work Items, Health, and FMEA.</source>
+            <translation>Página Inicial unificada em aba única com Banner, KPIs, Notas, Fotos, Itens de Trabalho, Saúde e FMEA.</translation>
+        </message>
+        <message>
+            <source>Starts with an empty 2-column layout so you can place widgets, notes, and photos freely.</source>
+            <translation>Começa com um layout vazio de 2 colunas para você posicionar widgets, notas e fotos livremente.</translation>
+        </message>
+        <message>
+            <source>Subproject Roll-up</source>
+            <translation>Consolidado de Subprojetos</translation>
+        </message>
+        <message>
+            <source>Test Execution Donut, Requirements Coverage, Test Plans &amp; Builds, and Failed Tests Watch.</source>
+            <translation>Rosca de Execução de Testes, Cobertura de Requisitos, Planos e Builds de Teste e Monitor de Testes Falhos.</translation>
+        </message>
+        <message>
+            <source>Traceability Attention</source>
+            <translation>Atenção de Rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Uncovered Requirements</source>
+            <translation>Requisitos Sem Cobertura</translation>
+        </message>
+        <message>
+            <source>Verification &amp; Quality</source>
+            <translation>Verificação e Qualidade</translation>
+        </message>
+        <message>
+            <source>### %1
+
+Document mission goals, architecture decisions, and live links to any artifact using `[[ARTIFACT-ID]]`.
+
+- Click **Edit** or the **gear icon** on any widget to customize text, photos, or query filters.
+- Drag any widget header to reorder vertically or move it across columns (or into the top full-width banner).
+- Use the **Layout** selector above to switch between 1, 2, or 3 columns at any time.</source>
+            <translation>### %1
+
+Documente objetivos da missão, decisões arquiteturais e links ativos para qualquer artefato usando `[[ARTIFACT-ID]]`.
+
+- Clique em **Editar** ou no **ícone de engrenagem** em qualquer widget para personalizar texto, fotos ou filtros de consulta.
+- Arraste o cabeçalho de qualquer widget para reordenar verticalmente ou mover entre colunas (ou para o banner superior em largura total).
+- Use o seletor de **Layout** acima para alternar entre 1, 2 ou 3 colunas a qualquer momento.</translation>
         </message>
     </context>
     <context>
@@ -6323,12 +8471,12 @@ Subprojeto de engenharia (`%2`).
             <location filename="../src/ui/views/FmeaView.cpp" line="137" />
             <location filename="../src/ui/views/FmeaView.cpp" line="681" />
             <source>Component</source>
-            <translation type="unfinished" />
+            <translation>Componente</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="138" />
             <source>Failure Mode</source>
-            <translation type="unfinished" />
+            <translation>Modo de Falha</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="140" />
@@ -6344,7 +8492,7 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="145" />
             <source>Classification</source>
-            <translation type="unfinished" />
+            <translation>Classificação</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="147" />
@@ -6354,23 +8502,23 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="149" />
             <source>Severity (S)</source>
-            <translation type="unfinished" />
+            <translation>Severidade (S)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="150" />
             <source>Occurrence (O)</source>
-            <translation type="unfinished" />
+            <translation>Ocorrência (O)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="151" />
             <source>Detection (D)</source>
-            <translation type="unfinished" />
+            <translation>Detecção (D)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="153" />
             <location filename="../src/ui/views/FmeaView.cpp" line="225" />
             <source>Mitigated By</source>
-            <translation type="unfinished" />
+            <translation>Mitigado Por</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="154" />
@@ -6380,22 +8528,22 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="157" />
             <source>High Action Priority</source>
-            <translation type="unfinished" />
+            <translation>Prioridade de Ação Alta</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="159" />
             <source>Unmitigated High AP</source>
-            <translation type="unfinished" />
+            <translation>PA Alta Não Mitigada</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="163" />
             <source>Safety / Critical (SC/CC)</source>
-            <translation type="unfinished" />
+            <translation>Segurança / Crítico (SC/CC)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="165" />
             <source>RPN &gt;= 150</source>
-            <translation type="unfinished" />
+            <translation>RPN &gt;= 150</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="173" />
@@ -6415,7 +8563,7 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="215" />
             <source>Title / Failure Mode</source>
-            <translation type="unfinished" />
+            <translation>Título / Modo de Falha</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="223" />
@@ -6440,32 +8588,32 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="244" />
             <source>Risk Matrix (S × O)</source>
-            <translation type="unfinished" />
+            <translation>Matriz de Risco (S × O)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="288" />
             <source>Initial Risk (Pre-Mitigation)</source>
-            <translation type="unfinished" />
+            <translation>Risco Inicial (Pré-Mitigação)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="289" />
             <source>Residual Risk (Post-Mitigation)</source>
-            <translation type="unfinished" />
+            <translation>Risco Residual (Pós-Mitigação)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="303" />
             <source>High</source>
-            <translation type="unfinished" />
+            <translation>Alta</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="304" />
             <source>Medium</source>
-            <translation type="unfinished" />
+            <translation>Média</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="305" />
             <source>Low</source>
-            <translation type="unfinished" />
+            <translation>Baixa</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="341" />
@@ -6555,12 +8703,12 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="949" />
             <source>Residual</source>
-            <translation type="unfinished" />
+            <translation>Residual</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="949" />
             <source>Initial</source>
-            <translation type="unfinished" />
+            <translation>Inicial</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="954" />
@@ -6575,7 +8723,7 @@ Subprojeto de engenharia (`%2`).
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="975" />
             <source>Unspecified</source>
-            <translation type="unfinished" />
+            <translation>Não Especificado</translation>
         </message>
         <message>
             <location filename="../src/ui/views/FmeaView.cpp" line="987" />
@@ -6747,6 +8895,326 @@ Subprojeto de engenharia (`%2`).
             <location filename="../src/ui/views/FmeaView.cpp" line="236" />
             <source>Tags</source>
             <translation>Tags</translation>
+        </message>
+        <message>
+            <source>New Mitigation Action...</source>
+            <translation>Nova Ação de Mitigação...</translation>
+        </message>
+        <message>
+            <source>Risk Status</source>
+            <translation>Status de Risco</translation>
+        </message>
+        <message>
+            <source>Mitigation Owner</source>
+            <translation>Responsável pela Mitigação</translation>
+        </message>
+        <message>
+            <source>Type</source>
+            <translation>Tipo</translation>
+        </message>
+        <message>
+            <source>Direct links to mitigating artifacts (FMEA Mitigations and Requirements)</source>
+            <translation>Links diretos para artefatos mitigadores (Mitigações FMEA e Requisitos)</translation>
+        </message>
+        <message>
+            <source>Mitigations (Register)</source>
+            <translation>Mitigações (Registro)</translation>
+        </message>
+        <message>
+            <source>Title</source>
+            <translation>Título</translation>
+        </message>
+        <message>
+            <source>Control Strategy</source>
+            <translation>Estratégia de Controle</translation>
+        </message>
+        <message>
+            <source>Status</source>
+            <translation>Status</translation>
+        </message>
+        <message>
+            <source>Target Date</source>
+            <translation>Data Alvo</translation>
+        </message>
+        <message>
+            <source>Completion Date</source>
+            <translation>Data de Conclusão</translation>
+        </message>
+        <message>
+            <source>Mitigates (Failure Modes)</source>
+            <translation>Mitiga (Modos de Falha)</translation>
+        </message>
+        <message>
+            <source>Create Linked Mitigation...</source>
+            <translation>Criar Mitigação Vinculada...</translation>
+        </message>
+        <message>
+            <source>FMEA Worksheet</source>
+            <translation>Planilha FMEA</translation>
+        </message>
+        <message>
+            <source>Unassigned</source>
+            <translation>Não Atribuído</translation>
+        </message>
+        <message>
+            <source>1 mode</source>
+            <translation>1 modo</translation>
+        </message>
+        <message>
+            <source>%1 modes</source>
+            <translation>%1 modos</translation>
+        </message>
+        <message>
+            <source>1 component</source>
+            <translation>1 componente</translation>
+        </message>
+        <message>
+            <source>%1 components</source>
+            <translation>%1 componentes</translation>
+        </message>
+        <message>
+            <source>max %1</source>
+            <translation>máx %1</translation>
+        </message>
+        <message>
+            <source>%1/%2 Mitigated</source>
+            <translation>%1/%2 Mitigados</translation>
+        </message>
+        <message>
+            <source>Mitigations (0)</source>
+            <translation>Mitigações (0)</translation>
+        </message>
+        <message>
+            <source>Mitigations (%1)</source>
+            <translation>Mitigações (%1)</translation>
+        </message>
+        <message>
+            <source>Create Implementation Task</source>
+            <translation>Criar Tarefa de Implementação</translation>
+        </message>
+        <message>
+            <source>Create Verification Test Case</source>
+            <translation>Criar Caso de Teste de Verificação</translation>
+        </message>
+        <message>
+            <source>Create New FMEA Mitigation Action</source>
+            <translation>Criar Nova Ação de Mitigação FMEA</translation>
+        </message>
+        <message>
+            <source>e.g., Add hardware over-voltage crowbar clamp circuit</source>
+            <translation>ex.: Adicionar circuito hardware crowbar de proteção contra sobretensão</translation>
+        </message>
+        <message>
+            <source>(None — Link Later)</source>
+            <translation>(Nenhum — Vincular Depois)</translation>
+        </message>
+        <message>
+            <source>Describe the recommended engineering mitigation or control action...</source>
+            <translation>Descreva a ação de engenharia de mitigação ou controle recomendada...</translation>
+        </message>
+        <message>
+            <source>Title *:</source>
+            <translation>Título *:</translation>
+        </message>
+        <message>
+            <source>Mitigation Type:</source>
+            <translation>Tipo de Mitigação:</translation>
+        </message>
+        <message>
+            <source>Control Strategy:</source>
+            <translation>Estratégia de Controle:</translation>
+        </message>
+        <message>
+            <source>Responsible Owner:</source>
+            <translation>Responsável:</translation>
+        </message>
+        <message>
+            <source>Target Date:</source>
+            <translation>Data Alvo:</translation>
+        </message>
+        <message>
+            <source>Mitigates Failure Mode:</source>
+            <translation>Mitiga o Modo de Falha:</translation>
+        </message>
+        <message>
+            <source>Recommended Action *:</source>
+            <translation>Ação Recomendada *:</translation>
+        </message>
+        <message>
+            <source>Mitigation Title is required.</source>
+            <translation>O título da mitigação é obrigatório.</translation>
+        </message>
+        <message>
+            <source>Recommended Action is required.</source>
+            <translation>A ação recomendada é obrigatória.</translation>
+        </message>
+        <message>
+            <source>Mitigate %1: %2 (%3)</source>
+            <translation>Mitigar %1: %2 (%3)</translation>
+        </message>
+        <message>
+            <source>Mitigate failure mode '%1' on %2 (Cause: %3).</source>
+            <translation>Mitigar modo de falha '%1' em %2 (Causa: %3).</translation>
+        </message>
+        <message>
+            <source>Implement %1: %2</source>
+            <translation>Implementar %1: %2</translation>
+        </message>
+        <message>
+            <source>Verify %1: %2</source>
+            <translation>Verificar %1: %2</translation>
+        </message>
+        <message>
+            <source>Delete Mitigation Action</source>
+            <translation>Excluir Ação de Mitigação</translation>
+        </message>
+        <message>
+            <source>Failure Modes &amp;&amp; Mitigations (Table)</source>
+            <translation>Modos de Falha &amp;&amp; Mitigações (Tabela)</translation>
+        </message>
+        <message>
+            <source>Root Cause / Action</source>
+            <translation>Causa Raiz / Ação</translation>
+        </message>
+        <message>
+            <source>Traceability / Links</source>
+            <translation>Rastreabilidade / Links</translation>
+        </message>
+        <message>
+            <source>Direct traceability links (mitigating artifacts for Failure Modes; implementing tasks, verification tests, and requirements for Mitigations)</source>
+            <translation>Links diretos de rastreabilidade (artefatos mitigadores para Modos de Falha; tarefas de implementação, testes de verificação e requisitos para Mitigações)</translation>
+        </message>
+        <message>
+            <source>[shared · %1 modes]</source>
+            <translation>[compartilhada · %1 modos]</translation>
+        </message>
+        <message>
+            <source>Mitigation (%1)</source>
+            <translation>Mitigação (%1)</translation>
+        </message>
+        <message>
+            <source>Shared mitigation linked to %1 failure modes:
+• %2</source>
+            <translation>Mitigação compartilhada vinculada a %1 modos de falha:
+• %2</translation>
+        </message>
+        <message>
+            <source>Control Strategy: %1</source>
+            <translation>Estratégia de Controle: %1</translation>
+        </message>
+        <message>
+            <source>Recommended Action:
+%1</source>
+            <translation>Ação Recomendada:
+%1</translation>
+        </message>
+        <message>
+            <source>Actions Taken:
+%1</source>
+            <translation>Ações Tomadas:
+%1</translation>
+        </message>
+        <message>
+            <source>Completed: %1</source>
+            <translation>Concluído em: %1</translation>
+        </message>
+        <message>
+            <source>Target Date: %1
+Completed: %2</source>
+            <translation>Data Alvo: %1
+Concluído em: %2</translation>
+        </message>
+        <message>
+            <source>Unlinked</source>
+            <translation>Sem Vínculo</translation>
+        </message>
+        <message>
+            <source>Unlinked Mitigations</source>
+            <translation>Mitigações Sem Vínculo</translation>
+        </message>
+        <message>
+            <source>1 mitigation</source>
+            <translation>1 mitigação</translation>
+        </message>
+        <message>
+            <source>%1 mitigations</source>
+            <translation>%1 mitigações</translation>
+        </message>
+        <message>
+            <source>Mitigations</source>
+            <translation>Mitigações</translation>
+        </message>
+        <message>
+            <source>New FMEA Suite...</source>
+            <translation>Nova Suíte FMEA...</translation>
+        </message>
+        <message>
+            <source>FMEA Type</source>
+            <translation>Tipo FMEA</translation>
+        </message>
+        <message>
+            <source>FMEA Suite</source>
+            <translation>Suíte FMEA</translation>
+        </message>
+        <message>
+            <source>Rename FMEA Suite</source>
+            <translation>Renomear Suíte FMEA</translation>
+        </message>
+        <message>
+            <source>Rename FMEA Suite...</source>
+            <translation>Renomear Suíte FMEA...</translation>
+        </message>
+        <message>
+            <source>Suite title:</source>
+            <translation>Título da suíte:</translation>
+        </message>
+        <message>
+            <source>All FMEA Suites (%1)</source>
+            <translation>Todas as Suítes FMEA (%1)</translation>
+        </message>
+        <message>
+            <source>Create New FMEA Suite</source>
+            <translation>Criar Nova Suíte FMEA</translation>
+        </message>
+        <message>
+            <source>Suite Title *:</source>
+            <translation>Título da Suíte *:</translation>
+        </message>
+        <message>
+            <source>Default FMEA Type *:</source>
+            <translation>Tipo FMEA Padrão *:</translation>
+        </message>
+        <message>
+            <source>Suite Title is required.</source>
+            <translation>O Título da Suíte é obrigatório.</translation>
+        </message>
+        <message>
+            <source>(General / Unassigned FMEA Suite)</source>
+            <translation>(Geral / Suíte FMEA Não Atribuída)</translation>
+        </message>
+        <message>
+            <source>FMEA Suite:</source>
+            <translation>Suíte FMEA:</translation>
+        </message>
+        <message>
+            <source>FMEA Type *:</source>
+            <translation>Tipo FMEA *:</translation>
+        </message>
+        <message>
+            <source>Permanently delete FMEA Suite %1 (%2)?</source>
+            <translation>Excluir permanentemente a Suíte FMEA %1 (%2)?</translation>
+        </message>
+        <message>
+            <source>Permanently delete FMEA Suite %1 (%2)?
+
+%3 failure mode(s) currently assigned to this suite will be kept as unassigned.</source>
+            <translation>Excluir permanentemente a Suíte FMEA %1 (%2)?
+
+%3 modo(s) de falha atualmente atribuído(s) a esta suíte serão mantidos como não atribuídos.</translation>
+        </message>
+        <message>
+            <source>Delete FMEA Suite</source>
+            <translation>Excluir Suíte FMEA</translation>
         </message>
     </context>
     <context>
@@ -7881,6 +10349,122 @@ Tarefas &amp; Dependências • Especificação de Requisitos • Planos &amp; E
             <source>Suspect Links: %1</source>
             <translation>Links Suspeitos: %1</translation>
         </message>
+        <message>
+            <source>&amp;Layout Slots (F1–F12)</source>
+            <translation>Slots de &amp;Layout (F1–F12)</translation>
+        </message>
+        <message>
+            <source>&amp;Load Workspace (F1–F12)</source>
+            <translation>&amp;Carregar Workspace (F1–F12)</translation>
+        </message>
+        <message>
+            <source>&amp;Save Workspace (Ctrl+F1–F12)</source>
+            <translation>&amp;Salvar Workspace (Ctrl+F1–F12)</translation>
+        </message>
+        <message>
+            <source>&amp;Focus Mode (Hide Docked Panels)</source>
+            <translation>Modo &amp;Foco (Ocultar Painéis Dockados)</translation>
+        </message>
+        <message>
+            <source>Hide or restore docked panels while keeping floating windows untouched (Ctrl+M)</source>
+            <translation>Oculta ou restaura os painéis dockados mantendo as janelas soltas inalteradas (Ctrl+M)</translation>
+        </message>
+        <message>
+            <source>&gt; Toggle Focus Mode / Hide Docked Panels (Ctrl+M)</source>
+            <translation>&gt; Alternar Modo Foco / Ocultar Painéis Dockados (Ctrl+M)</translation>
+        </message>
+        <message>
+            <source>No docked panels are currently visible.</source>
+            <translation>Nenhum painel dockado está visível no momento.</translation>
+        </message>
+        <message>
+            <source>Focus Mode enabled — docked panels hidden (press Ctrl+M to restore).</source>
+            <translation>Modo Foco ativado — painéis dockados ocultados (pressione Ctrl+M para restaurar).</translation>
+        </message>
+        <message>
+            <source>Docked panels restored.</source>
+            <translation>Painéis dockados restaurados.</translation>
+        </message>
+        <message>
+            <source>Layout F%1 (Empty)</source>
+            <translation>Layout F%1 (Vazio)</translation>
+        </message>
+        <message>
+            <source>Layout F%1 [Saved]</source>
+            <translation>Layout F%1 [Salvo]</translation>
+        </message>
+        <message>
+            <source>Layout F%1 — %2</source>
+            <translation>Layout F%1 — %2</translation>
+        </message>
+        <message>
+            <source>Save to Slot F%1</source>
+            <translation>Salvar no Slot F%1</translation>
+        </message>
+        <message>
+            <source>Overwrite Slot F%1</source>
+            <translation>Sobrescrever Slot F%1</translation>
+        </message>
+        <message>
+            <source>Clear All Saved Layouts</source>
+            <translation>Limpar Todos os Layouts Salvos</translation>
+        </message>
+        <message>
+            <source>&amp;Reset Panel Layout</source>
+            <translation>&amp;Restaurar Layout de Painéis</translation>
+        </message>
+        <message>
+            <source>Interface layout saved to slot F%1 (press F%1 to restore).</source>
+            <translation>Layout da interface salvo no slot F%1 (pressione F%1 para carregar).</translation>
+        </message>
+        <message>
+            <source>Loaded interface layout F%1.</source>
+            <translation>Layout da interface F%1 carregado.</translation>
+        </message>
+        <message>
+            <source>Layout slot F%1 is empty — press Ctrl+F%1 to save the current interface.</source>
+            <translation>Slot de layout F%1 está vazio — pressione Ctrl+F%1 para salvar a interface atual.</translation>
+        </message>
+        <message>
+            <source>Cleared all saved layout slots (F1–F12).</source>
+            <translation>Todos os slots de layout (F1–F12) foram limpos.</translation>
+        </message>
+        <message>
+            <source>Lifecycle</source>
+            <translation>Ciclo de Vida</translation>
+        </message>
+        <message>
+            <source>&gt; Go to: Lifecycle</source>
+            <translation>&gt; Ir para: Ciclo de Vida</translation>
+        </message>
+        <message>
+            <source>Lifecycle (Phases &amp; Baselines)</source>
+            <translation>Ciclo de Vida (Fases e Baselines)</translation>
+        </message>
+        <message>
+            <source>Tasks &amp; Kanban</source>
+            <translation>Tarefas e Kanban</translation>
+        </message>
+        <message>
+            <source>Schedule (Gantt, Calendar, Milestones &amp; Sprints)</source>
+            <translation>Cronograma (Gantt, Calendário, Marcos e Sprints)</translation>
+        </message>
+        <message>
+            <source>Show All Requirement Suites in %1</source>
+            <translation>Mostrar Todas as Suítes de Requisitos em %1</translation>
+        </message>
+        <message>
+            <source>Active Requirement Suite: %1</source>
+            <translation>Suíte de Requisitos Ativa: %1</translation>
+        </message>
+        <message>
+            <source>&gt; Go to: FMEA</source>
+            <translation>&gt; Ir para: FMEA</translation>
+        </message>
+        <message>
+            <source>Review Suspect Links, High-Priority FMEA risks, and YAML warnings</source>
+            <translation>Revisar Links Suspeitos, riscos FMEA de Alta Prioridade e avisos YAML</translation>
+        </message>
     </context>
     <context>
         <name>plm::ProjectExplorerDock</name>
@@ -8009,7 +10593,7 @@ Clique com o botão direito para adicionar um subprojeto.</translation>
         <message>
             <location filename="../src/ui/views/RequirementsView.cpp" line="302" />
             <source>Type</source>
-            <translation type="unfinished">Tipo</translation>
+            <translation>Tipo</translation>
         </message>
         <message>
             <location filename="../src/ui/views/RequirementsView.cpp" line="306" />
@@ -8415,6 +10999,154 @@ Clique com o botão direito para adicionar um subprojeto.</translation>
             <location filename="../src/ui/views/RequirementsView.cpp" line="1269" />
             <source>The system SHALL ...</source>
             <translation>O sistema DEVE ...</translation>
+        </message>
+        <message>
+            <source>New Requirement Suite...</source>
+            <translation>Nova Suíte de Requisitos...</translation>
+        </message>
+        <message>
+            <source>Export active requirement suite or all requirement suites</source>
+            <translation>Exportar a suíte de requisitos ativa ou todas as suítes de requisitos</translation>
+        </message>
+        <message>
+            <source>Requirement Suites &amp; Outline</source>
+            <translation>Suítes de Requisitos &amp; Estrutura</translation>
+        </message>
+        <message>
+            <source>All Requirement Suites (%1)</source>
+            <translation>Todas as Suítes de Requisitos (%1)</translation>
+        </message>
+        <message>
+            <source>All Requirement Suites</source>
+            <translation>Todas as Suítes de Requisitos</translation>
+        </message>
+        <message>
+            <source>Unassigned Section Headings (%1)</source>
+            <translation>Títulos de Seção Não Atribuídos (%1)</translation>
+        </message>
+        <message>
+            <source>Unassigned Section Headings</source>
+            <translation>Títulos de Seção Não Atribuídos</translation>
+        </message>
+        <message>
+            <source>Collapse Requirement Suites</source>
+            <translation>Recolher Suítes de Requisitos</translation>
+        </message>
+        <message>
+            <source>Export Requirement Suite (.md / .html)...</source>
+            <translation>Exportar Suíte de Requisitos (.md / .html)...</translation>
+        </message>
+        <message>
+            <source>Rename Requirement Suite...</source>
+            <translation>Renomear Suíte de Requisitos...</translation>
+        </message>
+        <message>
+            <source>New Requirement Suite</source>
+            <translation>Nova Suíte de Requisitos</translation>
+        </message>
+        <message>
+            <source>e.g., System Requirements Suite</source>
+            <translation>ex.: Suíte de Requisitos de Sistema</translation>
+        </message>
+        <message>
+            <source>Suite Title *:</source>
+            <translation>Título da Suíte *:</translation>
+        </message>
+        <message>
+            <source>(Unassigned Requirement Suite)</source>
+            <translation>(Suíte de Requisitos Não Atribuída)</translation>
+        </message>
+        <message>
+            <source>Requirement Suite:</source>
+            <translation>Suíte de Requisitos:</translation>
+        </message>
+        <message>
+            <source>Rename Requirement Suite</source>
+            <translation>Renomear Suíte de Requisitos</translation>
+        </message>
+        <message>
+            <source>Suite title:</source>
+            <translation>Título da suíte:</translation>
+        </message>
+        <message>
+            <source>Delete Requirement Suite</source>
+            <translation>Excluir Suíte de Requisitos</translation>
+        </message>
+        <message>
+            <source>Delete Requirement Suite %1 (%2)?</source>
+            <translation>Excluir a Suíte de Requisitos %1 (%2)?</translation>
+        </message>
+        <message>
+            <source>Requirement Suite %1 (%2) contains %3 item(s).</source>
+            <translation>A Suíte de Requisitos %1 (%2) contém %3 item(ns).</translation>
+        </message>
+        <message>
+            <source>Delete Suite Only</source>
+            <translation>Excluir Somente a Suíte</translation>
+        </message>
+        <message>
+            <source>Delete Suite &amp;&amp; All Items</source>
+            <translation>Excluir Suíte &amp;&amp; Todos os Itens</translation>
+        </message>
+        <message>
+            <source>(Unspecified)</source>
+            <translation>(Não especificado)</translation>
+        </message>
+        <message>
+            <source>Export...</source>
+            <translation>Exportar...</translation>
+        </message>
+        <message>
+            <source>Generate Test Case...</source>
+            <translation>Gerar Caso de Teste...</translation>
+        </message>
+        <message>
+            <source>Has Test Coverage</source>
+            <translation>Possui Cobertura de Teste</translation>
+        </message>
+        <message>
+            <source>Heading</source>
+            <translation>Título de Seção</translation>
+        </message>
+        <message>
+            <source>Is Section Heading</source>
+            <translation>É Título de Seção</translation>
+        </message>
+        <message>
+            <source>Requirement</source>
+            <translation>Requisito</translation>
+        </message>
+        <message>
+            <source>Requirement %1 (%2) configured for verification.</source>
+            <translation>Requisito %1 (%2) configurado para verificação.</translation>
+        </message>
+        <message>
+            <source>Requirement Suite</source>
+            <translation>Suíte de Requisitos</translation>
+        </message>
+        <message>
+            <source>Spec Level</source>
+            <translation>Nível de Especificação</translation>
+        </message>
+        <message>
+            <source>Specification Level:</source>
+            <translation>Nível de Especificação:</translation>
+        </message>
+        <message>
+            <source>System satisfies %1 within specified acceptance criteria.</source>
+            <translation>O sistema satisfaz %1 dentro dos critérios de aceitação especificados.</translation>
+        </message>
+        <message>
+            <source>Uncovered by Tests</source>
+            <translation>Sem Cobertura de Testes</translation>
+        </message>
+        <message>
+            <source>Verify %1: %2</source>
+            <translation>Verificar %1: %2</translation>
+        </message>
+        <message>
+            <source>Verify requirement %1: %2</source>
+            <translation>Verificar requisito %1: %2</translation>
         </message>
     </context>
     <context>
@@ -8856,6 +11588,372 @@ Data Alvo: %3 | Status: %4</translation>
             <source>[%1] %2 — %3 (Due: %4)</source>
             <translation type="vanished">[%1] %2 — %3 (Prazo: %4)</translation>
         </message>
+        <message>
+            <source>Sprints &amp;&amp; Backlog</source>
+            <translation>Sprints e Backlog</translation>
+        </message>
+        <message>
+            <source>New Milestone...</source>
+            <translation>Novo Marco...</translation>
+        </message>
+        <message>
+            <source>New Sprint...</source>
+            <translation>Nova Sprint...</translation>
+        </message>
+        <message>
+            <source>+ New Sprint</source>
+            <translation>+ Nova Sprint</translation>
+        </message>
+        <message>
+            <source>Edit Sprint</source>
+            <translation>Editar Sprint</translation>
+        </message>
+        <message>
+            <source>Product Backlog (Unassigned to Sprint)</source>
+            <translation>Backlog do Produto (Sem Sprint)</translation>
+        </message>
+        <message>
+            <source>Selected Sprint Backlog</source>
+            <translation>Backlog da Sprint Selecionada</translation>
+        </message>
+        <message>
+            <source>Assign Selected to Sprint -&gt;</source>
+            <translation>Atribuir Selecionado à Sprint -&gt;</translation>
+        </message>
+        <message>
+            <source>&lt;- Return Selected to Backlog</source>
+            <translation>&lt;- Devolver Selecionado ao Backlog</translation>
+        </message>
+        <message>
+            <source> h</source>
+            <translation> h</translation>
+        </message>
+        <message>
+            <source>%1 build(s)</source>
+            <translation>%1 build(s)</translation>
+        </message>
+        <message>
+            <source>%1 case(s)</source>
+            <translation>%1 caso(s)</translation>
+        </message>
+        <message>
+            <source>%1 item(s)</source>
+            <translation>%1 item(ns)</translation>
+        </message>
+        <message>
+            <source>%v / %m h (%p%)</source>
+            <translation>%v / %m h (%p%)</translation>
+        </message>
+        <message>
+            <source>(None)</source>
+            <translation>(Nenhum)</translation>
+        </message>
+        <message>
+            <source>Active &amp; Planned</source>
+            <translation>Ativos e Planejados</translation>
+        </message>
+        <message>
+            <source>Associated Items</source>
+            <translation>Itens Associados</translation>
+        </message>
+        <message>
+            <source>Associated Phase:</source>
+            <translation>Fase Associada:</translation>
+        </message>
+        <message>
+            <source>At Risk / Missed</source>
+            <translation>Em Risco / Atrasados</translation>
+        </message>
+        <message>
+            <source>Baseline</source>
+            <translation>Baseline</translation>
+        </message>
+        <message>
+            <source>Capacity:</source>
+            <translation>Capacidade:</translation>
+        </message>
+        <message>
+            <source>Completed</source>
+            <translation>Concluído</translation>
+        </message>
+        <message>
+            <source>Create</source>
+            <translation>Criar</translation>
+        </message>
+        <message>
+            <source>Create New Sprint</source>
+            <translation>Criar Nova Sprint</translation>
+        </message>
+        <message>
+            <source>Delete</source>
+            <translation>Excluir</translation>
+        </message>
+        <message>
+            <source>Delete Milestone</source>
+            <translation>Excluir Milestone</translation>
+        </message>
+        <message>
+            <source>Delete Milestone %1?</source>
+            <translation>Excluir Milestone %1?</translation>
+        </message>
+        <message>
+            <source>Delete Sprint</source>
+            <translation>Excluir Sprint</translation>
+        </message>
+        <message>
+            <source>Delete milestone '%1' (%2)?</source>
+            <translation>Excluir o milestone '%1' (%2)?</translation>
+        </message>
+        <message>
+            <source>Delete sprint '%1' (%2)? Work items assigned to it will remain in the workspace.</source>
+            <translation>Excluir a sprint '%1' (%2)? Os itens de trabalho atribuídos a ela permanecerão no workspace.</translation>
+        </message>
+        <message>
+            <source>Description:</source>
+            <translation>Descrição:</translation>
+        </message>
+        <message>
+            <source>Done</source>
+            <translation>Concluído</translation>
+        </message>
+        <message>
+            <source>Edit</source>
+            <translation>Editar</translation>
+        </message>
+        <message>
+            <source>Edit Milestone — %1</source>
+            <translation>Editar Milestone — %1</translation>
+        </message>
+        <message>
+            <source>Edit Milestone...</source>
+            <translation>Editar Milestone...</translation>
+        </message>
+        <message>
+            <source>Edit Parent Milestone...</source>
+            <translation>Editar Milestone Pai...</translation>
+        </message>
+        <message>
+            <source>Edit Sprint %1</source>
+            <translation>Editar Sprint %1</translation>
+        </message>
+        <message>
+            <source>End Date *:</source>
+            <translation>Data de Término *:</translation>
+        </message>
+        <message>
+            <source>End Date:</source>
+            <translation>Data de Término:</translation>
+        </message>
+        <message>
+            <source>Est: %1h / Cap: %2h  ·  Spent: %3h  ·  Rem: %4h</source>
+            <translation>Est.: %1h / Cap.: %2h  ·  Gasto: %3h  ·  Rest.: %4h</translation>
+        </message>
+        <message>
+            <source>Filter backlog...</source>
+            <translation>Filtrar backlog...</translation>
+        </message>
+        <message>
+            <source>Flatten milestone hierarchy (hide child items for global column sorting)</source>
+            <translation>Achatar hierarquia de milestones (ocultar itens filhos para ordenação global por coluna)</translation>
+        </message>
+        <message>
+            <source>Found %1 unfinished (non-deferred) work item(s) in '%2'.
+Select an existing target sprint or type a new sprint name to create it:</source>
+            <translation>Encontrado(s) %1 item(ns) de trabalho não concluído(s) (não adiados) em '%2'.
+Selecione uma sprint de destino existente ou digite um novo nome de sprint para criá-la:</translation>
+        </message>
+        <message>
+            <source>Frozen</source>
+            <translation>Congelada</translation>
+        </message>
+        <message>
+            <source>Gate</source>
+            <translation>Portão</translation>
+        </message>
+        <message>
+            <source>Gate Code:</source>
+            <translation>Código do Portão:</translation>
+        </message>
+        <message>
+            <source>Goal:</source>
+            <translation>Objetivo:</translation>
+        </message>
+        <message>
+            <source>Goal: %1</source>
+            <translation>Objetivo: %1</translation>
+        </message>
+        <message>
+            <source>Invalid Target Sprint</source>
+            <translation>Sprint de Destino Inválida</translation>
+        </message>
+        <message>
+            <source>Items: %1/%2 (%3%)  ·  Points: %4/%5  ·  Blocked: %6</source>
+            <translation>Itens: %1/%2 (%3%)  ·  Pontos: %4/%5  ·  Bloqueados: %6</translation>
+        </message>
+        <message>
+            <source>Lifecycle Phase:</source>
+            <translation>Fase do Ciclo de Vida:</translation>
+        </message>
+        <message>
+            <source>Milestone Title is required.</source>
+            <translation>O Título do Milestone é obrigatório.</translation>
+        </message>
+        <message>
+            <source>Milestone Type</source>
+            <translation>Tipo de Milestone</translation>
+        </message>
+        <message>
+            <source>Milestone Type:</source>
+            <translation>Tipo de Milestone:</translation>
+        </message>
+        <message>
+            <source>Milestone:</source>
+            <translation>Milestone:</translation>
+        </message>
+        <message>
+            <source>New Milestone</source>
+            <translation>Novo Milestone</translation>
+        </message>
+        <message>
+            <source>New Sprint</source>
+            <translation>Nova Sprint</translation>
+        </message>
+        <message>
+            <source>No sprint selected. Click 'New Sprint' to create an iteration.</source>
+            <translation>Nenhuma sprint selecionada. Clique em 'Nova Sprint' para criar uma iteração.</translation>
+        </message>
+        <message>
+            <source>OVER CAPACITY: %1h / %2h</source>
+            <translation>ACIMA DA CAPACIDADE: %1h / %2h</translation>
+        </message>
+        <message>
+            <source>Open</source>
+            <translation>Aberto</translation>
+        </message>
+        <message>
+            <source>Open Defects</source>
+            <translation>Defeitos Abertos</translation>
+        </message>
+        <message>
+            <source>Owner:</source>
+            <translation>Responsável:</translation>
+        </message>
+        <message>
+            <source>Phase</source>
+            <translation>Fase</translation>
+        </message>
+        <message>
+            <source>Phase:</source>
+            <translation>Fase:</translation>
+        </message>
+        <message>
+            <source>Please enter a target sprint name different from '%1'.</source>
+            <translation>Informe um nome de sprint de destino diferente de '%1'.</translation>
+        </message>
+        <message>
+            <source>Product Backlog (Unassigned)</source>
+            <translation>Backlog do Produto (Não Atribuído)</translation>
+        </message>
+        <message>
+            <source>Progress</source>
+            <translation>Progresso</translation>
+        </message>
+        <message>
+            <source>Progress %</source>
+            <translation>Progresso %</translation>
+        </message>
+        <message>
+            <source>Required Field</source>
+            <translation>Campo Obrigatório</translation>
+        </message>
+        <message>
+            <source>Rolled over %1 unfinished item(s) from '%2' to '%3'.</source>
+            <translation>%1 item(ns) não concluído(s) transferido(s) de '%2' para '%3'.</translation>
+        </message>
+        <message>
+            <source>Rollover Unfinished Items — %1</source>
+            <translation>Transferir Itens Não Concluídos — %1</translation>
+        </message>
+        <message>
+            <source>Rollover Unfinished...</source>
+            <translation>Transferir Não Concluídos...</translation>
+        </message>
+        <message>
+            <source>Sprint %1 (%2 → %3) — %4%</source>
+            <translation>Sprint %1 (%2 → %3) — %4%</translation>
+        </message>
+        <message>
+            <source>Sprint Name *:</source>
+            <translation>Nome da Sprint *:</translation>
+        </message>
+        <message>
+            <source>Sprint Overview &amp;&amp; Capacity</source>
+            <translation>Visão Geral &amp;&amp; Capacidade da Sprint</translation>
+        </message>
+        <message>
+            <source>Sprint Rollover Complete</source>
+            <translation>Transferência de Sprint Concluída</translation>
+        </message>
+        <message>
+            <source>Sprint objective / deliverable</source>
+            <translation>Objetivo / entregável da sprint</translation>
+        </message>
+        <message>
+            <source>Sprint:</source>
+            <translation>Sprint:</translation>
+        </message>
+        <message>
+            <source>Start Date *:</source>
+            <translation>Data de Início *:</translation>
+        </message>
+        <message>
+            <source>Start Date:</source>
+            <translation>Data de Início:</translation>
+        </message>
+        <message>
+            <source>Status:</source>
+            <translation>Status:</translation>
+        </message>
+        <message>
+            <source>Tags:</source>
+            <translation>Tags:</translation>
+        </message>
+        <message>
+            <source>Target Date</source>
+            <translation>Data Alvo</translation>
+        </message>
+        <message>
+            <source>Target Date *:</source>
+            <translation>Data Alvo *:</translation>
+        </message>
+        <message>
+            <source>Target Milestone:</source>
+            <translation>Milestone Alvo:</translation>
+        </message>
+        <message>
+            <source>Target Sprint *:</source>
+            <translation>Sprint de Destino *:</translation>
+        </message>
+        <message>
+            <source>Team Capacity:</source>
+            <translation>Capacidade da Equipe:</translation>
+        </message>
+        <message>
+            <source>Test Plan</source>
+            <translation>Plano de Teste</translation>
+        </message>
+        <message>
+            <source>Title *:</source>
+            <translation>Título *:</translation>
+        </message>
+        <message>
+            <source>e.g., PDR, CDR, EVT, DVT</source>
+            <translation>ex.: PDR, CDR, EVT, DVT</translation>
+        </message>
+        <message>
+            <source>e.g., Prototype EVT Freeze / Critical Design Review</source>
+            <translation>ex.: Congelamento de Protótipo EVT / Revisão Crítica de Projeto (CDR)</translation>
+        </message>
     </context>
     <context>
         <name>plm::SettingsDialog</name>
@@ -8893,7 +11991,7 @@ Data Alvo: %3 | Status: %4</translation>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="54" />
             <source>FMEA</source>
-            <translation type="unfinished">FMEA</translation>
+            <translation>FMEA</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="55" />
@@ -8962,8 +12060,8 @@ Data Alvo: %3 | Status: %4</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="171" />
-            <source>Open filter builder as a floating window (DOORS style)</source>
-            <translation>Abrir construtor de filtros em janela flutuante (estilo DOORS)</translation>
+            <source>Open filter builder as a floating window</source>
+            <translation>Abrir construtor de filtros em janela flutuante</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="178" />
@@ -9020,6 +12118,14 @@ Data Alvo: %3 | Status: %4</translation>
         <message>
             <source>Extend alternating row shading to empty area</source>
             <translation>Estender marcação alternada de linhas na área vazia</translation>
+        </message>
+        <message>
+            <source>Show artifact icons in title columns</source>
+            <translation>Exibir ícones de artefatos nas colunas de título</translation>
+        </message>
+        <message>
+            <source>Display artifact type icons beside item titles across all module tables and trees</source>
+            <translation>Exibir ícones de tipo de artefato ao lado dos títulos dos itens em todas as tabelas e árvores dos módulos</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="193" />
@@ -9211,12 +12317,12 @@ Data Alvo: %3 | Status: %4</translation>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="326" />
             <source>Test Plans, Suites &amp;&amp; Execution</source>
-            <translation type="unfinished" />
+            <translation>Planos, Suítes &amp;&amp; Execução de Testes</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="329" />
             <source>Bold Test Suites</source>
-            <translation type="unfinished" />
+            <translation>Suítes de Testes em negrito</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="330" />
@@ -9226,7 +12332,7 @@ Data Alvo: %3 | Status: %4</translation>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="331" />
             <source>Show step count next to Test Case status in Suites tree</source>
-            <translation type="unfinished" />
+            <translation>Exibir contagem de passos ao lado do status do Caso de Teste na árvore de Suítes</translation>
         </message>
         <message>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="350" />
@@ -9358,6 +12464,138 @@ Data Alvo: %3 | Status: %4</translation>
             <location filename="../src/ui/dialogs/SettingsDialog.cpp" line="449" />
             <source>Stale — open/draft items with no updates for at least:</source>
             <translation>Inativo — itens abertos/rascunho sem atualizações há pelo menos:</translation>
+        </message>
+        <message>
+            <source>Group failure modes by Component</source>
+            <translation>Agrupar modos de falha por Componente</translation>
+        </message>
+        <message>
+            <source>Display a Component grouping level above Failure Modes in the FMEA table</source>
+            <translation>Exibir um nível de agrupamento por Componente acima dos Modos de Falha na tabela FMEA</translation>
+        </message>
+        <message>
+            <source>Bold FMEA Component group headers</source>
+            <translation>Cabeçalhos de grupo de Componente FMEA em negrito</translation>
+        </message>
+        <message>
+            <source>Applies to Calendar List view columns; Gantt rows stay fixed-height for timeline bar alignment.</source>
+            <translation>Aplica-se às colunas da visualização de Lista do Calendário; as linhas do Gantt mantêm altura fixa para alinhamento das barras.</translation>
+        </message>
+        <message>
+            <source>Calendar list multi-line columns:</source>
+            <translation>Colunas multilinhas na lista do Calendário:</translation>
+        </message>
+        <message>
+            <source>Classic Gray (Windows 95 — Default)</source>
+            <translation>Cinza Clássico (Windows 95 — Padrão)</translation>
+        </message>
+        <message>
+            <source>Classic Steel Blue</source>
+            <translation>Azul Aço Clássico</translation>
+        </message>
+        <message>
+            <source>Color item text by active Auto-Tags</source>
+            <translation>Colorir texto dos itens conforme Auto-Tags ativas</translation>
+        </message>
+        <message>
+            <source>Dotted lines (Classic — Default)</source>
+            <translation>Linhas pontilhadas (Clássico — Padrão)</translation>
+        </message>
+        <message>
+            <source>Email:</source>
+            <translation>E-mail:</translation>
+        </message>
+        <message>
+            <source>Engineer Profile</source>
+            <translation>Perfil do Engenheiro</translation>
+        </message>
+        <message>
+            <source>Expanded (multi-line) columns:</source>
+            <translation>Colunas expandidas (multilinhas):</translation>
+        </message>
+        <message>
+            <source>Flatten Gantt hierarchy (flat list)</source>
+            <translation>Achatar hierarquia do Gantt (lista plana)</translation>
+        </message>
+        <message>
+            <source>Flatten Milestones hierarchy (flat list)</source>
+            <translation>Achatar hierarquia de Milestones (lista plana)</translation>
+        </message>
+        <message>
+            <source>Gantt hierarchy indentation column:</source>
+            <translation>Coluna de indentação da hierarquia do Gantt:</translation>
+        </message>
+        <message>
+            <source>Group views by category in Views dock</source>
+            <translation>Agrupar visões por categoria no painel Visões</translation>
+        </message>
+        <message>
+            <source>Hide vertical column separators across group header rows</source>
+            <translation>Ocultar separadores verticais de coluna nas linhas de cabeçalho de grupo</translation>
+        </message>
+        <message>
+            <source>Hierarchy band style:</source>
+            <translation>Estilo de faixa de hierarquia:</translation>
+        </message>
+        <message>
+            <source>Highlight item text with distinct colors per Auto-Tag (Overdue, Blocked, High Risk, Suspect Link, Due Soon, Untraced, Unassigned, Stale) across all views</source>
+            <translation>Destacar texto dos itens com cores distintas por Auto-Tag (Atrasado, Bloqueado, Alto Risco, Link Suspeito, Vence em Breve, Não Rastreado, Sem Responsável, Estagnado) em todas as visões</translation>
+        </message>
+        <message>
+            <source>Milestones Tree Display</source>
+            <translation>Exibição da Árvore de Milestones</translation>
+        </message>
+        <message>
+            <source>Milestones hierarchy indentation column:</source>
+            <translation>Coluna de indentação da hierarquia de Milestones:</translation>
+        </message>
+        <message>
+            <source>Modern (Chevrons + Guides)</source>
+            <translation>Moderno (Setas + Guias)</translation>
+        </message>
+        <message>
+            <source>Name:</source>
+            <translation>Nome:</translation>
+        </message>
+        <message>
+            <source>None (Flat background)</source>
+            <translation>Nenhum (Fundo plano)</translation>
+        </message>
+        <message>
+            <source>Optional email address</source>
+            <translation>Endereço de e-mail opcional</translation>
+        </message>
+        <message>
+            <source>Scale parent row height and typography by hierarchy level</source>
+            <translation>Escalar altura da linha pai e tipografia por nível hierárquico</translation>
+        </message>
+        <message>
+            <source>Shade parent / group rows by hierarchy depth</source>
+            <translation>Sombrear linhas pai / grupo pela profundidade da hierarquia</translation>
+        </message>
+        <message>
+            <source>Show inheritance tags ([inherits] / [custom]) in Project Explorer</source>
+            <translation>Mostrar tags de herança ([inherits] / [custom]) no Explorador de Projetos</translation>
+        </message>
+        <message>
+            <source>Show module views inside Project Explorer tree (in addition to dedicated Views dock)</source>
+            <translation>Mostrar visões de módulos dentro da árvore do Explorador de Projetos (além do painel Visões dedicado)</translation>
+        </message>
+        <message>
+            <source>Show parent roll-up summaries (counts, max risk, progress)</source>
+            <translation>Mostrar resumos consolidados nos pais (contagens, risco máximo, progresso)</translation>
+        </message>
+        <message>
+            <source>Show project prefix/ID badges ([PRJ]) in Project Explorer</source>
+            <translation>Mostrar selos de prefixo/ID do projeto ([PRJ]) no Explorador de Projetos</translation>
+        </message>
+        <message>
+            <source>Use classic 3D beveled borders on top-level module rows</source>
+            <translation>Usar bordas chanfradas 3D clássicas nas linhas de módulo de nível superior</translation>
+        </message>
+        <message>
+            <source>Your name (used for comments, reviews, baselines, and test runs)</source>
+            <translation>Seu nome (usado em comentários, revisões, baselines e execuções de teste)</translation>
         </message>
     </context>
     <context>
@@ -9937,6 +13175,14 @@ Data Alvo: %3 | Status: %4</translation>
             <location filename="../src/ui/views/TasksView.cpp" line="394" />
             <source>Owner</source>
             <translation>Responsável</translation>
+        </message>
+        <message>
+            <source>Open Defects</source>
+            <translation>Defeitos Abertos</translation>
+        </message>
+        <message>
+            <source>Path: %1</source>
+            <translation>Caminho: %1</translation>
         </message>
     </context>
     <context>
@@ -10669,7 +13915,7 @@ Notas:
         <message>
             <location filename="../src/ui/views/TestsView.cpp" line="1127" />
             <source>(Root / No Suite)</source>
-            <translation type="unfinished">(Raiz / Sem Suíte)</translation>
+            <translation>(Raiz / Sem Suíte)</translation>
         </message>
         <message>
             <location filename="../src/ui/views/TestsView.cpp" line="1136" />
@@ -10679,7 +13925,7 @@ Notas:
         <message>
             <location filename="../src/ui/views/TestsView.cpp" line="1154" />
             <source>Test Suite:</source>
-            <translation type="unfinished">Suíte de Testes:</translation>
+            <translation>Suíte de Testes:</translation>
         </message>
         <message>
             <location filename="../src/ui/views/TestsView.cpp" line="1156" />
@@ -11167,6 +14413,250 @@ Observações:
             <source>Expected Result</source>
             <translation>Resultado Esperado</translation>
         </message>
+        <message>
+            <source>Test Suite</source>
+            <translation>Suíte de Testes</translation>
+        </message>
+        <message>
+            <source>Type</source>
+            <translation>Tipo</translation>
+        </message>
+        <message>
+            <source>Run Test Suite</source>
+            <translation>Executar Suíte de Testes</translation>
+        </message>
+        <message>
+            <source>Run Test Suite (%1)</source>
+            <translation>Executar Suíte de Testes (%1)</translation>
+        </message>
+        <message>
+            <source>Run Suite (%1)</source>
+            <translation>Executar Suíte (%1)</translation>
+        </message>
+        <message>
+            <source>Run Suite</source>
+            <translation>Executar Suíte</translation>
+        </message>
+        <message>
+            <source>Open the selected test case or test suite in a dockable Test Runner panel</source>
+            <translation>Abrir o caso de teste ou suíte de testes selecionado em um painel acoplável do Executor de Testes</translation>
+        </message>
+        <message>
+            <source>%1
+Click to choose evidence file to open</source>
+            <translation>%1
+Clique para escolher o arquivo de evidência para abrir</translation>
+        </message>
+        <message>
+            <source>%1
+Click to choose which evidence file to open</source>
+            <translation>%1
+Clique para escolher qual arquivo de evidência abrir</translation>
+        </message>
+        <message>
+            <source>%1
+Click to open evidence file</source>
+            <translation>%1
+Clique para abrir o arquivo de evidência</translation>
+        </message>
+        <message>
+            <source>%1 files ▾</source>
+            <translation>%1 arquivos ▾</translation>
+        </message>
+        <message>
+            <source>%p% Covered</source>
+            <translation>%p% Cobertos</translation>
+        </message>
+        <message>
+            <source>(Missing build artifact)</source>
+            <translation>(Artefato de build ausente)</translation>
+        </message>
+        <message>
+            <source>Add / Attach Test Build</source>
+            <translation>Adicionar / Anexar Build de Teste</translation>
+        </message>
+        <message>
+            <source>All Cases</source>
+            <translation>Todos os Casos</translation>
+        </message>
+        <message>
+            <source>All workspace Test Builds are already attached to this Test Plan.</source>
+            <translation>Todos os Builds de Teste do workspace já estão anexados a este Plano de Teste.</translation>
+        </message>
+        <message>
+            <source>Attach Existing Build</source>
+            <translation>Anexar Build Existente</translation>
+        </message>
+        <message>
+            <source>Attach Existing Test Build</source>
+            <translation>Anexar Build de Teste Existente</translation>
+        </message>
+        <message>
+            <source>Attach Existing...</source>
+            <translation>Anexar Existente...</translation>
+        </message>
+        <message>
+            <source>Attached Test Builds</source>
+            <translation>Builds de Teste Anexados</translation>
+        </message>
+        <message>
+            <source>Build Name *:</source>
+            <translation>Nome do Build *:</translation>
+        </message>
+        <message>
+            <source>Click to open full execution report for %1</source>
+            <translation>Clique para abrir o relatório completo de execução de %1</translation>
+        </message>
+        <message>
+            <source>Comment</source>
+            <translation>Comentário</translation>
+        </message>
+        <message>
+            <source>Create New Test Build</source>
+            <translation>Criar Novo Build de Teste</translation>
+        </message>
+        <message>
+            <source>Delete Plan</source>
+            <translation>Excluir Plano</translation>
+        </message>
+        <message>
+            <source>Detach</source>
+            <translation>Desvincular</translation>
+        </message>
+        <message>
+            <source>Details...</source>
+            <translation>Detalhes...</translation>
+        </message>
+        <message>
+            <source>Edit Plan...</source>
+            <translation>Editar Plano...</translation>
+        </message>
+        <message>
+            <source>Execution History — %1 (%2)</source>
+            <translation>Histórico de Execuções — %1 (%2)</translation>
+        </message>
+        <message>
+            <source>Execution History — All Cases (%1)</source>
+            <translation>Histórico de Execuções — Todos os Casos (%1)</translation>
+        </message>
+        <message>
+            <source>Execution History — All Cases (0)</source>
+            <translation>Histórico de Execuções — Todos os Casos (0)</translation>
+        </message>
+        <message>
+            <source>Execution Method</source>
+            <translation>Método de Execução</translation>
+        </message>
+        <message>
+            <source>Existing Build:</source>
+            <translation>Build Existente:</translation>
+        </message>
+        <message>
+            <source>Final Comment</source>
+            <translation>Comentário Final</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>Ocultar</translation>
+        </message>
+        <message>
+            <source>History (%1)</source>
+            <translation>Histórico (%1)</translation>
+        </message>
+        <message>
+            <source>History (0)</source>
+            <translation>Histórico (0)</translation>
+        </message>
+        <message>
+            <source>Last Run</source>
+            <translation>Última Execução</translation>
+        </message>
+        <message>
+            <source>Mode:</source>
+            <translation>Modo:</translation>
+        </message>
+        <message>
+            <source>New Build...</source>
+            <translation>Novo Build...</translation>
+        </message>
+        <message>
+            <source>New Test Build</source>
+            <translation>Novo Build de Teste</translation>
+        </message>
+        <message>
+            <source>Open All (%1)</source>
+            <translation>Abrir Todos (%1)</translation>
+        </message>
+        <message>
+            <source>Open Build</source>
+            <translation>Abrir Build</translation>
+        </message>
+        <message>
+            <source>Overall</source>
+            <translation>Geral</translation>
+        </message>
+        <message>
+            <source>Pass: %1 · Fail: %2 · Blocked: %3 · Not Run: %4</source>
+            <translation>Aprovado: %1 · Falhou: %2 · Bloqueado: %3 · Não Executado: %4</translation>
+        </message>
+        <message>
+            <source>Plan</source>
+            <translation>Plano</translation>
+        </message>
+        <message>
+            <source>Plan Details</source>
+            <translation>Detalhes do Plano</translation>
+        </message>
+        <message>
+            <source>Reqs: %1/%2 covered · Pass: %3 · Fail: %4 · Blocked: %5</source>
+            <translation>Reqs: %1/%2 cobertos · Aprov.: %3 · Falha: %4 · Bloq.: %5</translation>
+        </message>
+        <message>
+            <source>Reqs: 0/0 covered · Pass: 0 · Fail: 0 · Blocked: 0</source>
+            <translation>Reqs: 0/0 cobertos · Aprov.: 0 · Falha: 0 · Bloq.: 0</translation>
+        </message>
+        <message>
+            <source>Select Test Build:</source>
+            <translation>Selecionar Build de Teste:</translation>
+        </message>
+        <message>
+            <source>Show Execution History</source>
+            <translation>Mostrar Histórico de Execuções</translation>
+        </message>
+        <message>
+            <source>Show or hide the Execution History drawer</source>
+            <translation>Mostrar ou ocultar o painel de Histórico de Execuções</translation>
+        </message>
+        <message>
+            <source>Status:</source>
+            <translation>Status:</translation>
+        </message>
+        <message>
+            <source>Step %1</source>
+            <translation>Passo %1</translation>
+        </message>
+        <message>
+            <source>Test Case: %1
+Title: %2</source>
+            <translation>Caso de Teste: %1
+Título: %2</translation>
+        </message>
+        <message>
+            <source>Test Level</source>
+            <translation>Nível de Teste</translation>
+        </message>
+        <message>
+            <source>Verified Reqs</source>
+            <translation>Requisitos Verificados</translation>
+        </message>
+        <message>
+            <source>View Execution Details...</source>
+            <translation>Ver Detalhes da Execução...</translation>
+        </message>
+        <message>
+            <source>e.g., Proto Rev B / FW v1.2</source>
+            <translation>ex.: Proto Rev B / FW v1.2</translation>
+        </message>
     </context>
     <context>
         <name>plm::TraceabilityGraphWidget</name>
@@ -11547,6 +15037,26 @@ Double-click a node to open its editor.</source>
             <source>No unreviewed changes on target artifact.</source>
             <translation type="unfinished" />
         </message>
+        <message>
+            <source>Filter graph...</source>
+            <translation>Filtrar grafo...</translation>
+        </message>
+        <message>
+            <source>Layout:</source>
+            <translation>Layout:</translation>
+        </message>
+        <message>
+            <source>Relation:</source>
+            <translation>Relação:</translation>
+        </message>
+        <message>
+            <source>Types:</source>
+            <translation>Tipos:</translation>
+        </message>
+        <message>
+            <source>View:</source>
+            <translation>Visão:</translation>
+        </message>
     </context>
     <context>
         <name>plm::WikiView</name>
@@ -11626,6 +15136,46 @@ Escreva a documentação em Markdown. Use [[ID-DO-ARTEFATO]] para links clicáve
             <source>Delete wiki/%1?</source>
             <translation>Excluir wiki/%1?</translation>
         </message>
+        <message>
+            <source>Create Page Failed</source>
+            <translation>Falha ao Criar Página</translation>
+        </message>
+        <message>
+            <source>Discard Unsaved Changes</source>
+            <translation>Descartar Alterações Não Salvas</translation>
+        </message>
+        <message>
+            <source>Discard unsaved changes to '%1'?</source>
+            <translation>Descartar alterações não salvas em '%1'?</translation>
+        </message>
+        <message>
+            <source>Failed to create wiki/%1 on disk.</source>
+            <translation>Falha ao criar wiki/%1 no disco.</translation>
+        </message>
+        <message>
+            <source>Failed to save wiki/%1 to disk.</source>
+            <translation>Falha ao salvar wiki/%1 no disco.</translation>
+        </message>
+        <message>
+            <source>New Page</source>
+            <translation>Nova Página</translation>
+        </message>
+        <message>
+            <source>Right-click the sidebar or click **New Page** to create your first project documentation page.</source>
+            <translation>Clique com o botão direito na barra lateral ou clique em **Nova Página** para criar sua primeira página de documentação do projeto.</translation>
+        </message>
+        <message>
+            <source>Save Failed</source>
+            <translation>Falha ao Salvar</translation>
+        </message>
+        <message>
+            <source>The page '%1' has unsaved changes. Do you want to save them before continuing?</source>
+            <translation>A página '%1' possui alterações não salvas. Deseja salvá-las antes de continuar?</translation>
+        </message>
+        <message>
+            <source>Unsaved Wiki Changes</source>
+            <translation>Alterações Não Salvas na Wiki</translation>
+        </message>
     </context>
     <context>
         <name>plm::WorkspaceService</name>
@@ -11638,6 +15188,1119 @@ Escreva a documentação em Markdown. Use [[ID-DO-ARTEFATO]] para links clicáve
             <location filename="../src/core/service/WorkspaceService.cpp" line="105" />
             <source>Root Project</source>
             <translation>Projeto Raiz</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::ProjectHomeView</name>
+        <message>
+            <source>Edit</source>
+            <translation>Editar</translation>
+        </message>
+        <message>
+            <source>Done</source>
+            <translation>Concluir</translation>
+        </message>
+        <message>
+            <source>Layout:</source>
+            <translation>Layout:</translation>
+        </message>
+        <message>
+            <source>1 Column</source>
+            <translation>1 Coluna</translation>
+        </message>
+        <message>
+            <source>2 Columns (50/50)</source>
+            <translation>2 Colunas (50/50)</translation>
+        </message>
+        <message>
+            <source>2 Columns (62/38)</source>
+            <translation>2 Colunas (62/38)</translation>
+        </message>
+        <message>
+            <source>2 Columns (38/62)</source>
+            <translation>2 Colunas (38/62)</translation>
+        </message>
+        <message>
+            <source>3 Columns (33/33/33)</source>
+            <translation>3 Colunas (33/33/33)</translation>
+        </message>
+        <message>
+            <source>3 Columns (25/50/25)</source>
+            <translation>3 Colunas (25/50/25)</translation>
+        </message>
+        <message>
+            <source>Add Widget</source>
+            <translation>Adicionar Widget</translation>
+        </message>
+        <message>
+            <source>Templates</source>
+            <translation>Modelos</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>Salvar</translation>
+        </message>
+        <message>
+            <source>Save*</source>
+            <translation>Salvar*</translation>
+        </message>
+        <message>
+            <source>Customize Locally</source>
+            <translation>Customizar Localmente</translation>
+        </message>
+        <message>
+            <source>Inherited from %1</source>
+            <translation>Herdado de %1</translation>
+        </message>
+        <message>
+            <source>Customize Locally (Break Inheritance)</source>
+            <translation>Customizar Localmente (Quebrar Herança)</translation>
+        </message>
+        <message>
+            <source>Inherit Project Home from Parent</source>
+            <translation>Herdar Project Home do Pai</translation>
+        </message>
+        <message>
+            <source>Apply Preset Template</source>
+            <translation>Aplicar Modelo Pronto</translation>
+        </message>
+        <message>
+            <source>Export Template (.yaml)...</source>
+            <translation>Exportar Modelo (.yaml)...</translation>
+        </message>
+        <message>
+            <source>Import Template (.yaml)...</source>
+            <translation>Importar Modelo (.yaml)...</translation>
+        </message>
+        <message>
+            <source>New Dashboard Tab</source>
+            <translation>Nova Aba do Painel</translation>
+        </message>
+        <message>
+            <source>Rename Tab...</source>
+            <translation>Renomear Aba...</translation>
+        </message>
+        <message>
+            <source>Duplicate Tab</source>
+            <translation>Duplicar Aba</translation>
+        </message>
+        <message>
+            <source>Delete Tab</source>
+            <translation>Excluir Aba</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::WidgetCatalogDrawer</name>
+        <message>
+            <source>Widget Catalog</source>
+            <translation>Catálogo de Widgets</translation>
+        </message>
+        <message>
+            <source>Filter widgets...</source>
+            <translation>Filtrar widgets...</translation>
+        </message>
+        <message>
+            <source>All (%1)</source>
+            <translation>Todos (%1)</translation>
+        </message>
+        <message>
+            <source>Add Selected</source>
+            <translation>Adicionar Selecionado</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::DashboardWidgetRegistry</name>
+        <message>
+            <source>Content, Text &amp; Media</source>
+            <translation>Conteúdo, Textos &amp; Mídia</translation>
+        </message>
+        <message>
+            <source>Executive &amp; Lifecycle</source>
+            <translation>Executivo &amp; Ciclo de Vida</translation>
+        </message>
+        <message>
+            <source>Agile &amp; Work Items</source>
+            <translation>Ágil &amp; Itens de Trabalho</translation>
+        </message>
+        <message>
+            <source>Requirements</source>
+            <translation>Requisitos</translation>
+        </message>
+        <message>
+            <source>Quality &amp; V&amp;V</source>
+            <translation>Qualidade &amp; V&amp;V</translation>
+        </message>
+        <message>
+            <source>Risk &amp; Traceability</source>
+            <translation>Risco &amp; Rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Activity, Git &amp; Search</source>
+            <translation>Atividade, Git &amp; Busca</translation>
+        </message>
+        <message>
+            <source>Project Banner &amp; Identity</source>
+            <translation>Banner &amp; Identidade do Projeto</translation>
+        </message>
+        <message>
+            <source>Rich Text / Markdown Note</source>
+            <translation>Texto Rico / Nota Markdown</translation>
+        </message>
+        <message>
+            <source>Photo / Diagram Card</source>
+            <translation>Cartão de Foto / Diagrama</translation>
+        </message>
+        <message>
+            <source>Photo Gallery / Media Strip</source>
+            <translation>Galeria de Fotos / Mídia</translation>
+        </message>
+        <message>
+            <source>Quick Links &amp; Bookmarks</source>
+            <translation>Links Rápidos &amp; Favoritos</translation>
+        </message>
+        <message>
+            <source>Embedded Wiki Page</source>
+            <translation>Página Wiki Embutida</translation>
+        </message>
+        <message>
+            <source>Team &amp; Owners Directory</source>
+            <translation>Diretório de Equipe &amp; Responsáveis</translation>
+        </message>
+        <message>
+            <source>KPI Scorecard Strip</source>
+            <translation>Faixa de Cartões KPI</translation>
+        </message>
+        <message>
+            <source>Single Metric Tile</source>
+            <translation>Cartão de Métrica Única</translation>
+        </message>
+        <message>
+            <source>Lifecycle Phase Strip</source>
+            <translation>Faixa de Fases do Ciclo de Vida</translation>
+        </message>
+        <message>
+            <source>Phase Gate Readiness</source>
+            <translation>Prontidão de Gate de Fase</translation>
+        </message>
+        <message>
+            <source>Engineering Health Bars</source>
+            <translation>Barras de Saúde de Engenharia</translation>
+        </message>
+        <message>
+            <source>Milestones &amp; Gates Tracker</source>
+            <translation>Rastreador de Marcos &amp; Gates</translation>
+        </message>
+        <message>
+            <source>Subproject Roll-up</source>
+            <translation>Consolidação de Subprojetos</translation>
+        </message>
+        <message>
+            <source>Baselines &amp; Snapshots</source>
+            <translation>Baselines &amp; Snapshots</translation>
+        </message>
+        <message>
+            <source>Work Items Query</source>
+            <translation>Consulta de Itens de Trabalho</translation>
+        </message>
+        <message>
+            <source>My Work (Assigned to Me)</source>
+            <translation>Meu Trabalho (Atribuído a Mim)</translation>
+        </message>
+        <message>
+            <source>Active Sprint Summary</source>
+            <translation>Resumo da Sprint Ativa</translation>
+        </message>
+        <message>
+            <source>Sprint Burndown Chart</source>
+            <translation>Gráfico de Burndown da Sprint</translation>
+        </message>
+        <message>
+            <source>Team Velocity Chart</source>
+            <translation>Gráfico de Velocidade da Equipe</translation>
+        </message>
+        <message>
+            <source>Work Distribution Chart</source>
+            <translation>Gráfico de Distribuição de Trabalho</translation>
+        </message>
+        <message>
+            <source>WSJF Priority Backlog</source>
+            <translation>Backlog Priorizado por WSJF</translation>
+        </message>
+        <message>
+            <source>Change Requests &amp; Defects</source>
+            <translation>Solicitações de Mudança &amp; Defeitos</translation>
+        </message>
+        <message>
+            <source>Requirements Query</source>
+            <translation>Consulta de Requisitos</translation>
+        </message>
+        <message>
+            <source>Requirements Coverage Chart</source>
+            <translation>Gráfico de Cobertura de Requisitos</translation>
+        </message>
+        <message>
+            <source>Requirement Specs Overview</source>
+            <translation>Resumo de Especificações de Requisitos</translation>
+        </message>
+        <message>
+            <source>Test Execution Status Chart</source>
+            <translation>Gráfico de Status de Execução de Testes</translation>
+        </message>
+        <message>
+            <source>Test Plans &amp; Builds Readiness</source>
+            <translation>Prontidão de Planos de Teste &amp; Builds</translation>
+        </message>
+        <message>
+            <source>Failed &amp; Blocked Tests</source>
+            <translation>Testes com Falha &amp; Bloqueados</translation>
+        </message>
+        <message>
+            <source>FMEA Risk Matrix (10×10)</source>
+            <translation>Matriz de Risco FMEA (10×10)</translation>
+        </message>
+        <message>
+            <source>High-Priority FMEA Watch</source>
+            <translation>Monitoramento FMEA de Alta Prioridade</translation>
+        </message>
+        <message>
+            <source>Traceability Attention &amp; Suspects</source>
+            <translation>Atenção de Rastreabilidade &amp; Suspeitos</translation>
+        </message>
+        <message>
+            <source>V-Model Traceability Coverage</source>
+            <translation>Cobertura de Rastreabilidade Modelo-V</translation>
+        </message>
+        <message>
+            <source>Recent Activity Feed</source>
+            <translation>Feed de Atividades Recentes</translation>
+        </message>
+        <message>
+            <source>Problems &amp; Warnings Watch</source>
+            <translation>Monitoramento de Problemas &amp; Avisos</translation>
+        </message>
+        <message>
+            <source>Git Repository Status</source>
+            <translation>Status do Repositório Git</translation>
+        </message>
+        <message>
+            <source>Artifact Quick Search</source>
+            <translation>Busca Rápida de Artefatos</translation>
+        </message>
+        <message>
+            <source>Attachments &amp; Files</source>
+            <translation>Anexos e Arquivos</translation>
+        </message>
+        <message>
+            <source>Attach PDFs, datasheets, CAD files, or aggregate attachments from project artifacts.</source>
+            <translation>Anexe PDFs, datasheets, arquivos CAD ou agregue anexos dos artefatos do projeto.</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::PopupWindowHeader</name>
+        <message>
+            <source>Close</source>
+            <translation>Fechar</translation>
+        </message>
+        <message>
+            <source>Maximize</source>
+            <translation>Maximizar</translation>
+        </message>
+        <message>
+            <source>Restore</source>
+            <translation>Restaurar</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::DashboardWidgetFrame</name>
+        <message>
+            <source>Collapse Widget</source>
+            <translation>Recolher Widget</translation>
+        </message>
+        <message>
+            <source>Expand Widget</source>
+            <translation>Expandir Widget</translation>
+        </message>
+        <message>
+            <source>Refresh Widget</source>
+            <translation>Atualizar Widget</translation>
+        </message>
+        <message>
+            <source>Maximize Widget</source>
+            <translation>Maximizar Widget</translation>
+        </message>
+        <message>
+            <source>Configure Settings...</source>
+            <translation>Configurar Widget...</translation>
+        </message>
+        <message>
+            <source>%1 — Right-click for widget actions</source>
+            <translation>%1 — Clique com o botão direito para opções do widget</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::ArtifactContextMenuEngine</name>
+        <message>
+            <source>Copied %1 to clipboard</source>
+            <translation>Copiado %1 para a área de transferência</translation>
+        </message>
+        <message>
+            <source>Delete %1</source>
+            <translation>Excluir %1</translation>
+        </message>
+        <message>
+            <source>Permanently delete %1 '%2'?
+
+%3</source>
+            <translation>Excluir permanentemente %1 '%2'?
+
+%3</translation>
+        </message>
+        <message>
+            <source>Deleted %1</source>
+            <translation>%1 excluído</translation>
+        </message>
+        <message>
+            <source>Updated %1 status to %2</source>
+            <translation>Status de %1 atualizado para %2</translation>
+        </message>
+        <message>
+            <source>Updated %1 action status to %2</source>
+            <translation>Status da ação de %1 atualizado para %2</translation>
+        </message>
+        <message>
+            <source>Change Status</source>
+            <translation>Alterar Status</translation>
+        </message>
+        <message>
+            <source>Assign to Sprint</source>
+            <translation>Atribuir à Sprint</translation>
+        </message>
+        <message>
+            <source>(Backlog / None)</source>
+            <translation>(Backlog / Nenhuma)</translation>
+        </message>
+        <message>
+            <source>Moved %1 to Backlog</source>
+            <translation>%1 movido para o Backlog</translation>
+        </message>
+        <message>
+            <source>Assigned %1 to %2</source>
+            <translation>%1 atribuído à %2</translation>
+        </message>
+        <message>
+            <source>Test Plans</source>
+            <translation>Planos de Teste</translation>
+        </message>
+        <message>
+            <source>Added %1 to %2</source>
+            <translation>%1 adicionado a %2</translation>
+        </message>
+        <message>
+            <source>Removed %1 from %2</source>
+            <translation>%1 removido de %2</translation>
+        </message>
+        <message>
+            <source>Attach File</source>
+            <translation>Anexar Arquivo</translation>
+        </message>
+        <message>
+            <source>Attach Image / File (Copy into Project)...</source>
+            <translation>Anexar Imagem / Arquivo (Copiar para o Projeto)...</translation>
+        </message>
+        <message>
+            <source>Select Image or File to Attach</source>
+            <translation>Selecionar Imagem ou Arquivo para Anexar</translation>
+        </message>
+        <message>
+            <source>Attached file to %1</source>
+            <translation>Arquivo anexado a %1</translation>
+        </message>
+        <message>
+            <source>Reference Existing Repo File...</source>
+            <translation>Referenciar Arquivo Existente do Repositório...</translation>
+        </message>
+        <message>
+            <source>Select Repository File to Reference</source>
+            <translation>Selecionar Arquivo do Repositório para Referenciar</translation>
+        </message>
+        <message>
+            <source>Referenced file on %1</source>
+            <translation>Arquivo referenciado em %1</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>Copiar</translation>
+        </message>
+        <message>
+            <source>Copy ID (%1)</source>
+            <translation>Copiar ID (%1)</translation>
+        </message>
+        <message>
+            <source>Copy ID &amp;&amp; Title</source>
+            <translation>Copiar ID &amp;&amp; Título</translation>
+        </message>
+        <message>
+            <source>%1 &amp; title</source>
+            <translation>%1 e título</translation>
+        </message>
+        <message>
+            <source>Copy Wiki Link (%1)</source>
+            <translation>Copiar Link Wiki (%1)</translation>
+        </message>
+        <message>
+            <source>Open in Editor</source>
+            <translation>Abrir no Editor</translation>
+        </message>
+        <message>
+            <source>Open %1</source>
+            <translation>Abrir %1</translation>
+        </message>
+        <message>
+            <source>Run Test</source>
+            <translation>Executar Teste</translation>
+        </message>
+        <message>
+            <source>Locate in Module</source>
+            <translation>Localizar no Módulo</translation>
+        </message>
+        <message>
+            <source>Open in Traceability Graph</source>
+            <translation>Abrir no Grafo de Rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Review Suspect Links...</source>
+            <translation>Revisar Links Suspeitos...</translation>
+        </message>
+        <message>
+            <source>Clone / Duplicate</source>
+            <translation>Clonar / Duplicar</translation>
+        </message>
+        <message>
+            <source>Artifact '%1' cannot be cloned.</source>
+            <translation>O artefato '%1' não pode ser clonado.</translation>
+        </message>
+        <message>
+            <source>Cloned %1 → %2</source>
+            <translation>Clonado %1 → %2</translation>
+        </message>
+        <message>
+            <source>Configure Columns...</source>
+            <translation>Configurar Colunas...</translation>
+        </message>
+        <message>
+            <source>Delete</source>
+            <translation>Excluir</translation>
+        </message>
+        <message>
+            <source>Risk Status</source>
+            <translation>Status de Risco</translation>
+        </message>
+        <message>
+            <source>Updated %1 risk status to %2</source>
+            <translation>Status de risco de %1 atualizado para %2</translation>
+        </message>
+        <message>
+            <source>Mitigation Status</source>
+            <translation>Status da Mitigação</translation>
+        </message>
+        <message>
+            <source>Updated %1 mitigation status to %2</source>
+            <translation>Status da mitigação de %1 atualizado para %2</translation>
+        </message>
+    </context>
+    <context>
+        <name>plm::OutlineDock</name>
+        <message>
+            <source>Outline — FMEA</source>
+            <translation>Estrutura — FMEA</translation>
+        </message>
+        <message>
+            <source>All Worksheets (%1)</source>
+            <translation>Todas as Planilhas (%1)</translation>
+        </message>
+        <message>
+            <source>Show all %1 worksheets and %2 failure modes</source>
+            <translation>Mostrar todas as %1 planilhas e %2 modos de falha</translation>
+        </message>
+        <message>
+            <source>Worksheets (%1)</source>
+            <translation>Planilhas (%1)</translation>
+        </message>
+        <message>
+            <source>Unspecified Component</source>
+            <translation>Componente Não Especificado</translation>
+        </message>
+        <message>
+            <source>%1 · %2 High AP</source>
+            <translation>%1 · %2 PA Alta</translation>
+        </message>
+        <message>
+            <source>%1 — %2 (%3)
+Failure Modes: %4  ·  High AP: %5</source>
+            <translation>%1 — %2 (%3)
+Modos de Falha: %4  ·  PA Alta: %5</translation>
+        </message>
+        <message>
+            <source>Component: %1
+Worksheet: %2
+Failure Modes: %3</source>
+            <translation>Componente: %1
+Planilha: %2
+Modos de Falha: %3</translation>
+        </message>
+        <message>
+            <source>High Action Priority (%1)</source>
+            <translation>Prioridade de Ação Alta (%1)</translation>
+        </message>
+        <message>
+            <source>Mitigations (%1)</source>
+            <translation>Mitigações (%1)</translation>
+        </message>
+        <message>
+            <source>Show FMEA Mitigations Register (%1)</source>
+            <translation>Mostrar Registro de Mitigações FMEA (%1)</translation>
+        </message>
+        <message>
+            <source>New Failure Mode...</source>
+            <translation>Novo Modo de Falha...</translation>
+        </message>
+        <message>
+            <source>New Mitigation Action...</source>
+            <translation>Nova Ação de Mitigação...</translation>
+        </message>
+        <message>
+            <source>Show All Worksheets</source>
+            <translation>Mostrar Todas as Planilhas</translation>
+        </message>
+        <message>
+            <source>New Worksheet...</source>
+            <translation>Nova Planilha...</translation>
+        </message>
+        <message>
+            <source>All Requirement Suites (%1)</source>
+            <translation>Todas as Suítes de Requisitos (%1)</translation>
+        </message>
+        <message>
+            <source>Unassigned Section Headings (%1)</source>
+            <translation>Títulos de Seção Não Atribuídos (%1)</translation>
+        </message>
+        <message>
+            <source>All Test Suites (%1)</source>
+            <translation>Todas as Suítes de Testes (%1)</translation>
+        </message>
+        <message>
+            <source>Show all %1 test cases in current scope</source>
+            <translation>Mostrar todos os %1 casos de teste no escopo atual</translation>
+        </message>
+        <message>
+            <source>Test Suites (%1)</source>
+            <translation>Suítes de Testes (%1)</translation>
+        </message>
+        <message>
+            <source>Test Cases: %1</source>
+            <translation>Casos de Teste: %1</translation>
+        </message>
+        <message>
+            <source>All FMEA Suites (%1)</source>
+            <translation>Todas as Suítes FMEA (%1)</translation>
+        </message>
+        <message>
+            <source>Show all %1 FMEA suites and %2 failure modes</source>
+            <translation>Mostrar todas as %1 suítes FMEA e %2 modos de falha</translation>
+        </message>
+        <message>
+            <source>FMEA Suites (%1)</source>
+            <translation>Suítes FMEA (%1)</translation>
+        </message>
+        <message>
+            <source>Component: %1
+FMEA Suite: %2
+Failure Modes: %3</source>
+            <translation>Componente: %1
+Suíte FMEA: %2
+Modos de Falha: %3</translation>
+        </message>
+        <message>
+            <source>FMEA</source>
+            <translation>FMEA</translation>
+        </message>
+        <message>
+            <source>Collapse Requirement Suites</source>
+            <translation>Recolher Suítes de Requisitos</translation>
+        </message>
+        <message>
+            <source>Run Test Suite</source>
+            <translation>Executar Suíte de Testes</translation>
+        </message>
+        <message>
+            <source>New Child Test Suite...</source>
+            <translation>Nova Suíte de Testes Filha...</translation>
+        </message>
+        <message>
+            <source>Rename Test Suite...</source>
+            <translation>Renomear Suíte de Testes...</translation>
+        </message>
+        <message>
+            <source>New Test Suite...</source>
+            <translation>Nova Suíte de Testes...</translation>
+        </message>
+        <message>
+            <source>New Requirement Suite...</source>
+            <translation>Nova Suíte de Requisitos...</translation>
+        </message>
+        <message>
+            <source>Export Requirement Suite...</source>
+            <translation>Exportar Suíte de Requisitos...</translation>
+        </message>
+        <message>
+            <source>Rename Requirement Suite...</source>
+            <translation>Renomear Suíte de Requisitos...</translation>
+        </message>
+        <message>
+            <source>Rename FMEA Suite...</source>
+            <translation>Renomear Suíte FMEA...</translation>
+        </message>
+        <message>
+            <source>New FMEA Suite...</source>
+            <translation>Nova Suíte FMEA...</translation>
+        </message>
+        <message>
+            <source>Show All FMEA Suites</source>
+            <translation>Mostrar Todas as Suítes FMEA</translation>
+        </message>
+        <message>
+            <source>%1 (%2 → %3)</source>
+            <translation>%1 (%2 → %3)</translation>
+        </message>
+        <message>
+            <source>%1 (%2 → %3)
+Items: %4
+Click to filter Kanban in-place</source>
+            <translation>%1 (%2 → %3)
+Itens: %4
+Clique para filtrar o Kanban no local</translation>
+        </message>
+        <message>
+            <source>%1 (%2 → %3)
+Items: %4
+Click to filter in-place</source>
+            <translation>%1 (%2 → %3)
+Itens: %4
+Clique para filtrar no local</translation>
+        </message>
+        <message>
+            <source>%1 (on tab "%2")</source>
+            <translation>%1 (na aba "%2")</translation>
+        </message>
+        <message>
+            <source>%1 [%2]
+%3</source>
+            <translation>%1 [%2]
+%3</translation>
+        </message>
+        <message>
+            <source>%1 — %2
+Artifacts: %3  ·  Created: %4</source>
+            <translation>%1 — %2
+Artefatos: %3  ·  Criada: %4</translation>
+        </message>
+        <message>
+            <source>%1 — %2
+Artifacts: %3  ·  Created: %4
+Click to inspect · Double-click to compare vs current live</source>
+            <translation>%1 — %2
+Artefatos: %3  ·  Criada: %4
+Clique para inspecionar · Duplo clique para comparar com o estado atual</translation>
+        </message>
+        <message>
+            <source>%1 — %2
+Target: %3  ·  Status: %4
+Progress: %5% (%6/%7)</source>
+            <translation>%1 — %2
+Data Alvo: %3  ·  Status: %4
+Progresso: %5% (%6/%7)</translation>
+        </message>
+        <message>
+            <source>%1 — %2 [%3]
+Dates: %4
+Completed: %5/%6
+Click to select · Double-click to edit</source>
+            <translation>%1 — %2 [%3]
+Datas: %4
+Concluídos: %5/%6
+Clique para selecionar · Duplo clique para editar</translation>
+        </message>
+        <message>
+            <source>%1%2
+Gate: %3 (%4)
+Readiness: %5/%6</source>
+            <translation>%1%2
+Portão: %3 (%4)
+Prontidão: %5/%6</translation>
+        </message>
+        <message>
+            <source>Add Build...</source>
+            <translation>Adicionar Build...</translation>
+        </message>
+        <message>
+            <source>Add Child Work Item...</source>
+            <translation>Adicionar Item de Trabalho Filho...</translation>
+        </message>
+        <message>
+            <source>Add New Tab...</source>
+            <translation>Adicionar Nova Aba...</translation>
+        </message>
+        <message>
+            <source>All Board Items (%1)</source>
+            <translation>Todos os Itens do Quadro (%1)</translation>
+        </message>
+        <message>
+            <source>All Work Items (%1)</source>
+            <translation>Todos os Itens de Trabalho (%1)</translation>
+        </message>
+        <message>
+            <source>Baselines (%1)</source>
+            <translation>Baselines (%1)</translation>
+        </message>
+        <message>
+            <source>Builds: %1  ·  Assigned Cases: %2</source>
+            <translation>Builds: %1  ·  Casos Atribuídos: %2</translation>
+        </message>
+        <message>
+            <source>Clear Filter</source>
+            <translation>Limpar Filtro</translation>
+        </message>
+        <message>
+            <source>Click to filter · Double-click to edit · Right-click for actions</source>
+            <translation>Clique para filtrar · Duplo clique para editar · Botão direito para ações</translation>
+        </message>
+        <message>
+            <source>Collapse All</source>
+            <translation>Recolher Tudo</translation>
+        </message>
+        <message>
+            <source>Column %1: %2 item(s)</source>
+            <translation>Coluna %1: %2 item(ns)</translation>
+        </message>
+        <message>
+            <source>Columns (%1)</source>
+            <translation>Colunas (%1)</translation>
+        </message>
+        <message>
+            <source>Compare Against Current Live</source>
+            <translation>Comparar com o Estado Atual</translation>
+        </message>
+        <message>
+            <source>Create Baseline...</source>
+            <translation>Criar Baseline...</translation>
+        </message>
+        <message>
+            <source>Dashboard Tabs (%1)</source>
+            <translation>Abas do Painel (%1)</translation>
+        </message>
+        <message>
+            <source>Delete Milestone</source>
+            <translation>Excluir Milestone</translation>
+        </message>
+        <message>
+            <source>Delete Page</source>
+            <translation>Excluir Página</translation>
+        </message>
+        <message>
+            <source>Delete Sprint</source>
+            <translation>Excluir Sprint</translation>
+        </message>
+        <message>
+            <source>Document Outline (%1)</source>
+            <translation>Estrutura do Documento (%1)</translation>
+        </message>
+        <message>
+            <source>Edit Milestone...</source>
+            <translation>Editar Milestone...</translation>
+        </message>
+        <message>
+            <source>Edit Page</source>
+            <translation>Editar Página</translation>
+        </message>
+        <message>
+            <source>Edit Sprint...</source>
+            <translation>Editar Sprint...</translation>
+        </message>
+        <message>
+            <source>Edit Test Plan...</source>
+            <translation>Editar Plano de Teste...</translation>
+        </message>
+        <message>
+            <source>Entire Graph (Reset Focus)</source>
+            <translation>Grafo Completo (Redefinir Foco)</translation>
+        </message>
+        <message>
+            <source>Epics &amp; Features (%1)</source>
+            <translation>Épicos e Funcionalidades (%1)</translation>
+        </message>
+        <message>
+            <source>Expand All</source>
+            <translation>Expandir Tudo</translation>
+        </message>
+        <message>
+            <source>Export Release Package...</source>
+            <translation>Exportar Pacote de Liberação...</translation>
+        </message>
+        <message>
+            <source>Filter outline...</source>
+            <translation>Filtrar estrutura...</translation>
+        </message>
+        <message>
+            <source>Generate Gate Minutes in Wiki</source>
+            <translation>Gerar Ata de Portão na Wiki</translation>
+        </message>
+        <message>
+            <source>Go to Today</source>
+            <translation>Ir para Hoje</translation>
+        </message>
+        <message>
+            <source>H%1 — Line %2</source>
+            <translation>H%1 — Linha %2</translation>
+        </message>
+        <message>
+            <source>Jump to %1 (%2 scheduled events)</source>
+            <translation>Ir para %1 (%2 eventos agendados)</translation>
+        </message>
+        <message>
+            <source>Jump to Today</source>
+            <translation>Ir para Hoje</translation>
+        </message>
+        <message>
+            <source>Lifecycle Phases (%1)</source>
+            <translation>Fases do Ciclo de Vida (%1)</translation>
+        </message>
+        <message>
+            <source>Manage Phases...</source>
+            <translation>Gerenciar Fases...</translation>
+        </message>
+        <message>
+            <source>Milestone: %1</source>
+            <translation>Milestone: %1</translation>
+        </message>
+        <message>
+            <source>Milestones (%1)</source>
+            <translation>Milestones (%1)</translation>
+        </message>
+        <message>
+            <source>Months with Events (%1)</source>
+            <translation>Meses com Eventos (%1)</translation>
+        </message>
+        <message>
+            <source>Navigate calendar to today (%1)</source>
+            <translation>Navegar calendário para hoje (%1)</translation>
+        </message>
+        <message>
+            <source>New Child Requirement...</source>
+            <translation>Novo Requisito Filho...</translation>
+        </message>
+        <message>
+            <source>New Child Section Heading...</source>
+            <translation>Novo Título de Seção Filho...</translation>
+        </message>
+        <message>
+            <source>New Milestone...</source>
+            <translation>Novo Milestone...</translation>
+        </message>
+        <message>
+            <source>New Page...</source>
+            <translation>Nova Página...</translation>
+        </message>
+        <message>
+            <source>New Requirement...</source>
+            <translation>Novo Requisito...</translation>
+        </message>
+        <message>
+            <source>New Section Heading...</source>
+            <translation>Novo Título de Seção...</translation>
+        </message>
+        <message>
+            <source>New Sprint...</source>
+            <translation>Nova Sprint...</translation>
+        </message>
+        <message>
+            <source>New Test Case...</source>
+            <translation>Novo Caso de Teste...</translation>
+        </message>
+        <message>
+            <source>New Test Plan...</source>
+            <translation>Novo Plano de Teste...</translation>
+        </message>
+        <message>
+            <source>New Work Item...</source>
+            <translation>Novo Item de Trabalho...</translation>
+        </message>
+        <message>
+            <source>No headings in current page</source>
+            <translation>Nenhum título na página atual</translation>
+        </message>
+        <message>
+            <source>Open a project to view its outline.</source>
+            <translation>Abra um projeto para ver sua estrutura.</translation>
+        </message>
+        <message>
+            <source>Outline</source>
+            <translation>Estrutura</translation>
+        </message>
+        <message>
+            <source>Outline — %1</source>
+            <translation>Estrutura — %1</translation>
+        </message>
+        <message>
+            <source>Outline — Baselines</source>
+            <translation>Estrutura — Baselines</translation>
+        </message>
+        <message>
+            <source>Outline — Calendar</source>
+            <translation>Estrutura — Calendário</translation>
+        </message>
+        <message>
+            <source>Outline — Gantt</source>
+            <translation>Estrutura — Gantt</translation>
+        </message>
+        <message>
+            <source>Outline — Kanban</source>
+            <translation>Estrutura — Kanban</translation>
+        </message>
+        <message>
+            <source>Outline — Lifecycle &amp; Gates</source>
+            <translation>Estrutura — Ciclo de Vida e Portões</translation>
+        </message>
+        <message>
+            <source>Outline — Milestones</source>
+            <translation>Estrutura — Milestones</translation>
+        </message>
+        <message>
+            <source>Outline — Project Home</source>
+            <translation>Estrutura — Início do Projeto</translation>
+        </message>
+        <message>
+            <source>Outline — Requirements</source>
+            <translation>Estrutura — Requisitos</translation>
+        </message>
+        <message>
+            <source>Outline — Sprints</source>
+            <translation>Estrutura — Sprints</translation>
+        </message>
+        <message>
+            <source>Outline — Tasks</source>
+            <translation>Estrutura — Tarefas</translation>
+        </message>
+        <message>
+            <source>Outline — Tests</source>
+            <translation>Estrutura — Testes</translation>
+        </message>
+        <message>
+            <source>Outline — Traceability</source>
+            <translation>Estrutura — Rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Outline — Wiki</source>
+            <translation>Estrutura — Wiki</translation>
+        </message>
+        <message>
+            <source>Pass Rate: %1% (%2/%3)</source>
+            <translation>Taxa de Aprovação: %1% (%2/%3)</translation>
+        </message>
+        <message>
+            <source>Pass Rate: —</source>
+            <translation>Taxa de Aprovação: —</translation>
+        </message>
+        <message>
+            <source>Project Pages (%1)</source>
+            <translation>Páginas do Projeto (%1)</translation>
+        </message>
+        <message>
+            <source>Requirements</source>
+            <translation>Requisitos</translation>
+        </message>
+        <message>
+            <source>Reset Graph Focus</source>
+            <translation>Redefinir Foco do Grafo</translation>
+        </message>
+        <message>
+            <source>Reset graph focus and show full traceability network</source>
+            <translation>Redefinir o foco do grafo e mostrar toda a rede de rastreabilidade</translation>
+        </message>
+        <message>
+            <source>Rollover Unfinished...</source>
+            <translation>Transferir Não Concluídos...</translation>
+        </message>
+        <message>
+            <source>Run Test Plan</source>
+            <translation>Executar Plano de Teste</translation>
+        </message>
+        <message>
+            <source>Scheduled Epics &amp; Tasks (%1)</source>
+            <translation>Épicos e Tarefas Agendadas (%1)</translation>
+        </message>
+        <message>
+            <source>Scope: %1</source>
+            <translation>Escopo: %1</translation>
+        </message>
+        <message>
+            <source>Scroll Gantt timeline to today (%1)</source>
+            <translation>Rolar linha do tempo do Gantt para hoje (%1)</translation>
+        </message>
+        <message>
+            <source>Show all %1 board items (clear outline filter)</source>
+            <translation>Mostrar todos os %1 itens do quadro (limpar filtro da estrutura)</translation>
+        </message>
+        <message>
+            <source>Show all %1 work items (clear outline filter)</source>
+            <translation>Mostrar todos os %1 itens de trabalho (limpar filtro da estrutura)</translation>
+        </message>
+        <message>
+            <source>Showing first %1 of %2 items sorted by ID.</source>
+            <translation>Mostrando os primeiros %1 de %2 itens ordenados por ID.</translation>
+        </message>
+        <message>
+            <source>Showing first %1 of %2 scheduled items. Use the outline filter to narrow down.</source>
+            <translation>Mostrando os primeiros %1 de %2 itens agendados. Use o filtro da estrutura para refinar.</translation>
+        </message>
+        <message>
+            <source>Showing first %1 of %2 untraced artifacts.</source>
+            <translation>Mostrando os primeiros %1 de %2 artefatos não rastreados.</translation>
+        </message>
+        <message>
+            <source>Sprints (%1)</source>
+            <translation>Sprints (%1)</translation>
+        </message>
+        <message>
+            <source>Suspect Links (%1)</source>
+            <translation>Links Suspeitos (%1)</translation>
+        </message>
+        <message>
+            <source>Switch to dashboard tab "%1" (%2 widgets)</source>
+            <translation>Alternar para a aba do painel "%1" (%2 widgets)</translation>
+        </message>
+        <message>
+            <source>Tab %1</source>
+            <translation>Aba %1</translation>
+        </message>
+        <message>
+            <source>Test Cases</source>
+            <translation>Casos de Teste</translation>
+        </message>
+        <message>
+            <source>Test Plans (%1)</source>
+            <translation>Planos de Teste (%1)</translation>
+        </message>
+        <message>
+            <source>Untraced / Orphans (%1)</source>
+            <translation>Não Rastreados / Órfãos (%1)</translation>
+        </message>
+        <message>
+            <source>Wiki</source>
+            <translation>Wiki</translation>
+        </message>
+        <message>
+            <source>Work Items</source>
+            <translation>Itens de Trabalho</translation>
         </message>
     </context>
 </TS>

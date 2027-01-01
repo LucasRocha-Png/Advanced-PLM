@@ -2,25 +2,33 @@
 #include "core/model/ArtifactSchema.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/ArtifactContextMenuEngine.h"
 #include "ui/common/ArtifactHoverHelper.h"
 #include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
 #include "ui/common/ConnectedTreeWidget.h"
 #include "ui/common/CustomFilterBar.h"
 #include "ui/common/IconProvider.h"
+#include "ui/common/LayoutPersistence.h"
 #include "ui/common/ModuleToolbarHelper.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
 #include "ui/common/TagPillDelegate.h"
+#include "ui/common/TagRenderer.h"
+#include "ui/common/WrappedColumnsHelper.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCursor>
 #include <QDate>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -33,27 +41,21 @@
 #include <QPushButton>
 #include <QSet>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QSplitter>
-#include <QStackedWidget>
-#include <QTabWidget>
 #include <QTableWidget>
 #include <QTextEdit>
+#include <QTimer>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace plm {
 
 namespace {
 constexpr int kRoleNodeId  = Qt::UserRole + 1;
 constexpr int kRoleIsSuite = Qt::UserRole + 2;
-
-QColor statusBgColor(const QString& st) {
-    if (st == QLatin1String("Pass")) return QColor(200, 230, 201);
-    if (st == QLatin1String("Fail")) return QColor(255, 179, 179);
-    if (st == QLatin1String("Blocked") || st == QLatin1String("ConditionalPass")) return QColor(255, 224, 130);
-    return {};
-}
 
 QString projectPrefixFor(WorkspaceService* ws, const QString& relPath) {
     if (ws) {
@@ -63,22 +65,16 @@ QString projectPrefixFor(WorkspaceService* ws, const QString& relPath) {
     }
     return QStringLiteral("PRJ");
 }
-
-QString defaultTesterName() {
-    QString user = qEnvironmentVariable("USER");
-    if (user.isEmpty()) user = qEnvironmentVariable("USERNAME");
-    return user;
-}
 } // namespace
 
 TestsView::TestsView(WorkspaceService* workspace, QWidget* parent)
     : QWidget(parent),
       m_ws(workspace) {
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(8, 8, 8, 8);
-    root->setSpacing(6);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
-    // Standardized module toolbar (cohesive with FmeaView, TasksView, RequirementsView)
+    // 1. Standardized Top Module Toolbar (cohesive with RequirementsView, TasksView, FmeaView)
     auto* btnCreate = new QPushButton(tr("Create"), this);
     auto* createMenu = new QMenu(btnCreate);
     createMenu->addAction(IconProvider::testCase(), tr("New Test Case..."), this, [this]() { promptNewTestCase(); });
@@ -86,29 +82,31 @@ TestsView::TestsView(WorkspaceService* workspace, QWidget* parent)
     createMenu->addAction(IconProvider::testSuite(), tr("New Child Test Suite..."), this, [this]() { promptNewSuite(m_selectedSuiteId); });
     createMenu->addSeparator();
     createMenu->addAction(IconProvider::testPlan(), tr("New Test Plan..."), this, &TestsView::promptNewPlan);
+    m_actNewBuild = createMenu->addAction(IconProvider::testBuild(), tr("New Build..."), this, [this]() { promptQuickAddBuild(); });
+    m_actNewBuild->setEnabled(false);
     btnCreate->setMenu(createMenu);
 
     m_filterBar = new CustomFilterBar(
         QStringLiteral("tests"),
         {
-            {QStringLiteral("id"),         tr("ID"),              FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("title"),      tr("Title"),           FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("result"),     tr("Result"),          FilterFieldDef::Kind::Enum,
+            {QStringLiteral("id"),           tr("ID"),                FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("title"),        tr("Title"),             FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("verifiedReqs"), tr("Verified Reqs"),     FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("result"),       tr("Result"),            FilterFieldDef::Kind::Enum,
                 {QStringLiteral("Pass"), QStringLiteral("Fail"), QStringLiteral("Blocked"),
                  QStringLiteral("ConditionalPass"), QStringLiteral("NotRun")}},
-            {QStringLiteral("priority"),   tr("Priority"),        FilterFieldDef::Kind::Enum,
+            {QStringLiteral("priority"),     tr("Priority"),          FilterFieldDef::Kind::Enum,
                 {QStringLiteral("High"), QStringLiteral("Medium"), QStringLiteral("Low"),
                  QStringLiteral("Critical")}},
-            {QStringLiteral("testType"),   tr("Test Type"),       FilterFieldDef::Kind::Enum,
-                {QStringLiteral("HIL/Bench"), QStringLiteral("Track/Field"), QStringLiteral("Manual"),
-                 QStringLiteral("Automated"), QStringLiteral("Functional"), QStringLiteral("Integration"),
-                 QStringLiteral("Safety"), QStringLiteral("Performance"), QStringLiteral("Environmental"),
-                 QStringLiteral("HIL"), QStringLiteral("Bench"), QStringLiteral("Track")}},
-            {QStringLiteral("discipline"), tr("Discipline"),      FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("owner"),      tr("Owner"),           FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("project"),    tr("Project"),         FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("tags"),       tr("Tags"),            FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("hasSuspect"), tr("Has Suspect Links"), FilterFieldDef::Kind::Bool, {}}
+            {QStringLiteral("executionType"), tr("Execution Method"), FilterFieldDef::Kind::Enum,
+                testExecutionTypes()},
+            {QStringLiteral("testLevel"),     tr("Test Level"),       FilterFieldDef::Kind::Enum,
+                testLevels()},
+            {QStringLiteral("discipline"),   tr("Discipline"),        FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("owner"),        tr("Owner"),             FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("project"),      tr("Project"),           FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("tags"),         tr("Tags"),              FilterFieldDef::Kind::Text, {}},
+            {QStringLiteral("hasSuspect"),   tr("Has Suspect Links"), FilterFieldDef::Kind::Bool, {}}
         },
         {
             {tr("Failed & Blocked"), true, true,
@@ -118,12 +116,13 @@ TestsView::TestsView(WorkspaceService* workspace, QWidget* parent)
             {tr("Passed"), true, true,
                 {{QStringLiteral("result"), QStringLiteral("eq"), QStringLiteral("Pass")}}},
             {tr("Safety & HIL"), true, false,
-                {{QStringLiteral("testType"), QStringLiteral("in"), QStringLiteral("HIL/Bench, HIL, Bench, Safety")},
+                {{QStringLiteral("executionType"), QStringLiteral("in"), QStringLiteral("HIL/Bench, SIL, MIL")},
                  {QStringLiteral("discipline"), QStringLiteral("eq"), QStringLiteral("Safety")}}}
         },
         this);
 
     m_planFilterCombo = new QComboBox(this);
+    m_planFilterCombo->setObjectName(QStringLiteral("TestsPlanFilterCombo"));
     m_planFilterCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_planFilterCombo->setMinimumContentsLength(14);
     m_planFilterCombo->setMaximumWidth(185);
@@ -139,10 +138,96 @@ TestsView::TestsView(WorkspaceService* workspace, QWidget* parent)
 
     m_flatListCheck = new QCheckBox(tr("Flat List"), this);
     m_flatListCheck->setChecked(AppSettings::testsFlatList());
+    m_flatListCheck->setVisible(false);
 
-    auto* btnCols = new QPushButton(tr("Columns ▾"), this);
+    m_btnCols = new QPushButton(tr("Columns ▾"), this);
 
-    root->addWidget(buildStandardModuleToolbar(this, {
+    // 2. Smart Unified Control & Metrics Strip (native Qt 6)
+    auto execBar = createModuleCommandBar(this, QStringLiteral("TestsExecutionBar"), true);
+
+    m_btnRunSelected = new QPushButton(IconProvider::testRun(), tr("Run Test"), execBar.rowWidget);
+    m_btnRunSelected->setObjectName(QStringLiteral("TestsRunSelectedBtn"));
+    m_btnRunSelected->setEnabled(false);
+    m_btnRunSelected->setToolTip(tr("Open the selected test case or test suite in a dockable Test Runner panel"));
+    styleToolbarButton(m_btnRunSelected);
+
+    auto* lblBuild = makeToolbarLabel(tr("Build:"), execBar.rowWidget);
+
+    m_execBuildCombo = new QComboBox(execBar.rowWidget);
+    m_execBuildCombo->setObjectName(QStringLiteral("TestsExecBuildCombo"));
+    m_execBuildCombo->setMinimumWidth(140);
+    m_execBuildCombo->setMaximumWidth(210);
+    styleToolbarInput(m_execBuildCombo);
+
+    m_btnAddBuild = new QPushButton(IconProvider::add(), QString(), execBar.rowWidget);
+    m_btnAddBuild->setObjectName(QStringLiteral("TestsAddBuildBtn"));
+    m_btnAddBuild->setToolTip(tr("Add Build to Selected Test Plan"));
+    m_btnAddBuild->setEnabled(false);
+    styleToolbarButton(m_btnAddBuild, true);
+
+    m_btnEditPlan = new QPushButton(IconProvider::testPlan(), tr("Edit Plan..."), execBar.rowWidget);
+    m_btnEditPlan->setObjectName(QStringLiteral("TestsEditPlanBtn"));
+    m_btnEditPlan->setEnabled(false);
+    styleToolbarButton(m_btnEditPlan);
+
+    m_statusProgressBar = new QProgressBar(execBar.rowWidget);
+    m_statusProgressBar->setObjectName(QStringLiteral("TestsCoverageProgressBar"));
+    m_statusProgressBar->setFixedHeight(18);
+    m_statusProgressBar->setFixedWidth(145);
+    m_statusProgressBar->setTextVisible(true);
+    m_statusProgressBar->setRange(0, 1);
+    m_statusProgressBar->setValue(0);
+    m_statusProgressBar->setFormat(tr("%p% Covered"));
+
+    m_statusSummaryLabel = new QLabel(tr("Reqs: 0/0 covered · Pass: 0 · Fail: 0 · Blocked: 0"), execBar.rowWidget);
+    m_statusSummaryLabel->setObjectName(QStringLiteral("TestsCoverageSummaryLabel"));
+    m_statusSummaryLabel->setForegroundRole(QPalette::WindowText);
+    m_statusSummaryLabel->setMinimumWidth(0);
+    m_statusSummaryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+
+    m_btnToggleHistory = new QPushButton(IconProvider::inspector(), tr("History (0)"), execBar.rowWidget);
+    m_btnToggleHistory->setObjectName(QStringLiteral("TestsHistoryToggleBtn"));
+    m_btnToggleHistory->setCheckable(true);
+    m_btnToggleHistory->setChecked(false);
+    m_btnToggleHistory->setToolTip(tr("Show or hide the Execution History drawer"));
+    styleToolbarButton(m_btnToggleHistory);
+
+    execBar.rowLayout->addWidget(m_btnRunSelected);
+    execBar.rowLayout->addWidget(makeToolbarSeparator(execBar.rowWidget));
+    execBar.rowLayout->addWidget(lblBuild);
+    execBar.rowLayout->addWidget(m_execBuildCombo);
+    execBar.rowLayout->addWidget(m_btnAddBuild);
+    execBar.rowLayout->addWidget(m_btnEditPlan);
+    execBar.rowLayout->addWidget(makeToolbarSeparator(execBar.rowWidget));
+    execBar.rowLayout->addWidget(m_statusProgressBar);
+    execBar.rowLayout->addWidget(m_statusSummaryLabel, 1);
+    execBar.rowLayout->addWidget(makeToolbarSeparator(execBar.rowWidget));
+    execBar.rowLayout->addWidget(m_btnToggleHistory);
+    finalizeModuleCommandBar(execBar);
+    root->addWidget(execBar.container);
+
+    auto* contentLay = new QVBoxLayout();
+    contentLay->setContentsMargins(kModuleContentMargin, kModuleContentMargin,
+                                   kModuleContentMargin, kModuleContentMargin);
+    contentLay->setSpacing(6);
+    contentLay->addWidget(m_filterBar);
+
+    // 3. Main Vertical Splitter: Unified Library/Execution Table + Collapsible History Drawer (ZERO inner tabs!)
+    m_mainSplitter = new QSplitter(Qt::Vertical, this);
+    m_mainSplitter->setObjectName(QStringLiteral("TestsMainSplitter"));
+    m_mainSplitter->setChildrenCollapsible(false);
+
+    // Top: Unified Test Library & Execution Table (13 columns, 9 visible by default; Suites live in OutlineDock)
+    auto* connTree = new ConnectedTreeWidget(m_mainSplitter);
+    m_casesTree = connTree;
+    m_casesTree->setObjectName(QStringLiteral("TestsSpecTree"));
+    m_casesTree->setIndentation(16);
+    m_casesTree->setRootIsDecorated(false);
+
+    m_expandBar = createHierarchyExpandBar(connTree, 3, QStringLiteral("TestsExpandLevelBar"), this);
+    m_expandBar->setVisible(false);
+    m_expandBar->setEnabled(false);
+    root->insertWidget(0, buildStandardModuleToolbar(this, {
         btnCreate,
         m_filterBar->viewCombo(),
         m_filterBar->toggleButton(),
@@ -150,99 +235,584 @@ TestsView::TestsView(WorkspaceService* workspace, QWidget* parent)
         m_globalFilterEdit,
         m_filterFieldCombo,
         m_includeSubsCheck,
-        m_flatListCheck,
-        btnCols
+        nullptr,
+        m_btnCols,
+        nullptr,
+        nullptr
     }));
-    root->addWidget(m_filterBar);
+    m_casesTree->setHeaderLabels({
+        tr("ID"),            // 0
+        tr("Title"),         // 1
+        tr("Verified Reqs"), // 2
+        tr("Last Result"),   // 3
+        tr("Last Run"),      // 4
+        tr("Priority"),      // 5
+        tr("Status"),        // 6
+        tr("Test Suite"),    // 7 (hidden by default)
+        tr("Test Plans"),    // 8 (hidden by default)
+        tr("Project"),       // 9 (hidden by default)
+        tr("Level"),            // 10 (hidden by default)
+        tr("Execution Method"), // 11
+        tr("Tags")              // 12
+    });
+    registerWrappableView(QStringLiteral("tests"), m_casesTree, {3, 5, 6, 12});
+    m_casesTree->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_casesTree));
+    m_casesTree->setItemDelegateForColumn(5, new BeveledBadgeDelegate(BadgeMode::Priority, m_casesTree));
+    m_casesTree->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_casesTree));
+    m_casesTree->setItemDelegateForColumn(12, new TagPillDelegate(m_casesTree));
+    connTree->setHierarchySettingsKey(QStringLiteral("tests/hierarchy_column"));
+    connTree->applySavedHierarchyColumn();
+    m_casesTree->setUniformRowHeights(AppSettings::testsWrappedColumns().isEmpty());
+    applyWrappedColumns(m_casesTree, AppSettings::testsWrappedColumns(), {3, 5, 6, 12}, true);
+    m_casesTree->setSortingEnabled(true);
+    m_casesTree->setTextElideMode(Qt::ElideRight);
+    configureInteractiveHeader(m_casesTree->header(), 48);
+    m_casesTree->header()->setSortIndicatorShown(true);
+    m_casesTree->header()->setSortIndicator(-1, Qt::AscendingOrder);
+    m_casesTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_casesCols = new ConfigurableColumnsHelper(
+        m_casesTree->header(), QStringLiteral("tests_unified_tree_v8"), {7, 8, 9, 10}, m_casesTree);
 
-    // 4 flat, single-purpose tabs (zero nested stacks or TOC sidebars)
-    m_tabs = new QTabWidget(this);
-    auto* casesTab   = new QWidget(m_tabs);
-    auto* runTab     = new QWidget(m_tabs);
-    auto* plansTab   = new QWidget(m_tabs);
-    auto* historyTab = new QWidget(m_tabs);
+    m_mainSplitter->addWidget(m_casesTree);
 
-    setupCasesTab(casesTab);
-    setupRunTab(runTab);
-    setupPlansTab(plansTab);
-    setupHistoryTab(historyTab);
+    // Bottom: Collapsible Contextual Execution History Drawer (hidden by default)
+    m_historyPane = new QWidget(m_mainSplitter);
+    m_historyPane->setObjectName(QStringLiteral("TestsHistoryPane"));
+    auto* hLay = new QVBoxLayout(m_historyPane);
+    hLay->setContentsMargins(0, 4, 0, 0);
+    hLay->setSpacing(4);
 
-    m_tabs->addTab(casesTab,   IconProvider::testCase(),      tr("Test Cases"));
-    m_tabs->addTab(runTab,     IconProvider::testRun(),       tr("Run Tests"));
-    m_tabs->addTab(plansTab,   IconProvider::testPlan(),      tr("Test Plans"));
-    m_tabs->addTab(historyTab, IconProvider::fmeaWorksheet(), tr("Execution History"));
-    root->addWidget(m_tabs, 1);
+    auto* hHeaderRow = new QHBoxLayout();
+    hHeaderRow->setContentsMargins(0, 0, 0, 0);
+    hHeaderRow->setSpacing(6);
+
+    m_historyTitleLabel = new QLabel(tr("Execution History — All Cases (0)"), m_historyPane);
+    m_historyTitleLabel->setFont(AppSettings::makeBoldFont(m_historyTitleLabel->font()));
+    m_historyTitleLabel->setMinimumWidth(0);
+    m_historyTitleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+
+    m_historyAllCasesCheck = new QCheckBox(tr("All Cases"), m_historyPane);
+    m_historyAllCasesCheck->setObjectName(QStringLiteral("TestsHistoryAllCasesCheck"));
+    m_historyAllCasesCheck->setChecked(false);
+
+    m_btnViewExecDetails = new QPushButton(tr("Details..."), m_historyPane);
+    m_btnViewExecDetails->setObjectName(QStringLiteral("TestsViewExecDetailsBtn"));
+    m_btnViewExecDetails->setEnabled(false);
+
+    auto* btnHideHistory = new QPushButton(tr("Hide"), m_historyPane);
+    btnHideHistory->setObjectName(QStringLiteral("TestsHideHistoryBtn"));
+
+    hHeaderRow->addWidget(m_historyTitleLabel, 1);
+    hHeaderRow->addWidget(m_historyAllCasesCheck);
+    hHeaderRow->addWidget(m_btnViewExecDetails);
+    hHeaderRow->addWidget(btnHideHistory);
+    hLay->addLayout(hHeaderRow);
+
+    m_historyTable = new QTableWidget(0, 10, m_historyPane);
+    m_historyTable->setObjectName(QStringLiteral("TestsHistoryTable"));
+    m_historyTable->setHorizontalHeaderLabels({
+        tr("Execution ID"), tr("Test Case"), tr("Plan"), tr("Build"),
+        tr("Unit / Serial"), tr("Tester"), tr("Result"), tr("Date"),
+        tr("Evidence"), tr("Final Comment")
+    });
+    m_historyTable->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_historyTable));
+    styleCompactTable(m_historyTable);
+    m_historyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_historyTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_historyTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    configureInteractiveHeader(m_historyTable->horizontalHeader(), 40);
+    m_historyTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_historyCols = new ConfigurableColumnsHelper(
+        m_historyTable->horizontalHeader(), QStringLiteral("tests_history_table_v7"), {}, m_historyTable);
+    hLay->addWidget(m_historyTable, 1);
+
+    m_historyPane->setVisible(false);
+    m_mainSplitter->addWidget(m_historyPane);
+    m_mainSplitter->setStretchFactor(0, 3);
+    m_mainSplitter->setStretchFactor(1, 1);
+    bindPersistentSplitter(m_mainSplitter, QStringLiteral("tests_main"));
+    contentLay->addWidget(m_mainSplitter, 1);
+    root->addLayout(contentLay, 1);
 
     syncFilterFieldCombo();
+    updateToolbarState();
 
     // Column helpers sync
     if (m_casesCols) {
         connect(m_casesCols, &ConfigurableColumnsHelper::columnsChanged, this, [this]() {
-            if (m_tabs->currentIndex() == 0) syncFilterFieldCombo();
+            syncFilterFieldCombo();
             rebuildCasesTree();
-        });
-    }
-    if (m_execCols) {
-        connect(m_execCols, &ConfigurableColumnsHelper::columnsChanged, this, [this]() {
-            if (m_tabs->currentIndex() == 1) syncFilterFieldCombo();
-            rebuildExecutionTree();
-        });
-    }
-    if (m_plansCols) {
-        connect(m_plansCols, &ConfigurableColumnsHelper::columnsChanged, this, [this]() {
-            if (m_tabs->currentIndex() == 2) syncFilterFieldCombo();
-            rebuildPlansTable();
         });
     }
     if (m_historyCols) {
         connect(m_historyCols, &ConfigurableColumnsHelper::columnsChanged, this, [this]() {
-            if (m_tabs->currentIndex() == 3) syncFilterFieldCombo();
             rebuildHistoryTable();
         });
     }
 
-    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) {
-        syncFilterFieldCombo();
-        if (!m_globalFilterEdit->text().trimmed().isEmpty()) {
-            rebuildAllViews();
+    // Toolbar connections
+    connect(m_btnCols, &QPushButton::clicked, this, [this]() {
+        if (m_casesCols) {
+            m_casesCols->showColumnsMenuUnder(m_btnCols);
         }
     });
-
-    connect(btnCols, &QPushButton::clicked, this, [this, btnCols]() {
-        switch (m_tabs->currentIndex()) {
-        case 0: if (m_casesCols)   m_casesCols->showColumnsMenuUnder(btnCols); break;
-        case 1: if (m_execCols)    m_execCols->showColumnsMenuUnder(btnCols); break;
-        case 2: if (m_plansCols)   m_plansCols->showColumnsMenuUnder(btnCols); break;
-        case 3: if (m_historyCols) m_historyCols->showColumnsMenuUnder(btnCols); break;
-        default: break;
-        }
-    });
-
     connect(m_planFilterCombo, &QComboBox::currentIndexChanged, this, [this]() {
+        m_activeSuiteFilterId.clear();
         rebuildExecBuildCombo();
+        updateToolbarState();
         rebuildAllViews();
+        emit planSelectionChanged(activePlanFilterId());
     });
     connect(m_includeSubsCheck, &QCheckBox::toggled, this, &TestsView::refresh);
     connect(m_flatListCheck, &QCheckBox::toggled, this, [this](bool v) {
         AppSettings::setTestsFlatList(v);
         rebuildCasesTree();
-        rebuildExecutionTree();
     });
     connect(m_globalFilterEdit, &QLineEdit::textChanged, this, &TestsView::rebuildAllViews);
     connect(m_filterFieldCombo, &QComboBox::currentIndexChanged, this, &TestsView::rebuildAllViews);
     connect(m_filterBar, &CustomFilterBar::filtersChanged, this, &TestsView::rebuildAllViews);
+
+    // Control & Metrics Strip connections
+    connect(m_execBuildCombo, &QComboBox::currentIndexChanged, this, [this]() {
+        rebuildCasesTree();
+        rebuildHistoryTable();
+    });
+    connect(m_btnAddBuild, &QPushButton::clicked, this, [this]() {
+        promptQuickAddBuild();
+    });
+    connect(m_btnEditPlan, &QPushButton::clicked, this, [this]() {
+        const QString pid = activePlanFilterId();
+        if (!pid.isEmpty()) openPlanDialog(pid);
+    });
+    connect(m_btnRunSelected, &QPushButton::clicked, this, [this]() {
+        if (!m_selectedCaseId.isEmpty()) {
+            emit requestOpenTestRunner(m_selectedCaseId,
+                                       activePlanFilterId(),
+                                       activeBuildId(),
+                                       currentExecutionQueueCaseIds());
+        } else if (!m_selectedSuiteId.isEmpty()) {
+            runSuiteFromOutline(m_selectedSuiteId);
+        }
+    });
+
+    connect(m_btnToggleHistory, &QPushButton::toggled, this, [this](bool checked) {
+        if (m_historyPane) {
+            m_historyPane->setVisible(checked);
+            if (checked && m_mainSplitter) {
+                const auto sizes = m_mainSplitter->sizes();
+                if (sizes.size() == 2 && sizes[1] < 60) {
+                    m_mainSplitter->setSizes({440, 210});
+                }
+            }
+        }
+    });
+    connect(btnHideHistory, &QPushButton::clicked, this, [this]() {
+        if (m_btnToggleHistory) m_btnToggleHistory->setChecked(false);
+    });
+
+    // Unified Test Cases Tree wiring
+    // Single-click ONLY selects the test case, enables ▶ Run Test, updates History (N) & contextual history — NEVER auto-enters runner!
+    connect(m_casesTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* cur, QTreeWidgetItem*) {
+        if (!cur) {
+            m_selectedCaseId.clear();
+            updateToolbarState();
+            rebuildHistoryTable();
+            return;
+        }
+        const QString prevSuiteId = m_selectedSuiteId;
+        const QString id = cur->data(0, kRoleNodeId).toString();
+        const bool isSuite = cur->data(0, kRoleIsSuite).toBool();
+        if (isSuite) {
+            m_selectedSuiteId = id;
+            m_selectedCaseId.clear();
+            updateToolbarState();
+            rebuildHistoryTable();
+            if (m_selectedSuiteId != prevSuiteId) {
+                emit suiteSelectionChanged(m_selectedSuiteId);
+            }
+            if (!id.isEmpty()) emit artifactSelected(id);
+        } else {
+            m_selectedCaseId = id;
+            if (const auto tc = m_ws ? m_ws->findTestCaseById(id) : std::nullopt) {
+                m_selectedSuiteId = tc->suiteId;
+            }
+            updateToolbarState();
+            rebuildHistoryTable();
+            if (m_selectedSuiteId != prevSuiteId) {
+                emit suiteSelectionChanged(m_selectedSuiteId);
+            }
+            if (!id.isEmpty()) emit artifactSelected(id);
+        }
+    });
+
+    // Double-click opens Artifact Editor (consistent with Requirements, Tasks, FMEA)
+    connect(m_casesTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        if (!item || item->data(0, kRoleIsSuite).toBool()) return;
+        const QString id = item->data(0, kRoleNodeId).toString();
+        if (!id.isEmpty()) emit requestOpenArtifactEditor(id);
+    });
+
+    connect(m_casesTree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        auto* item = m_casesTree->itemAt(pos);
+        auto makeAct = [](const QString& objName, const QString& text, const QIcon& icon,
+                          std::function<void()> fn, bool enabled = true, bool sepAfter = false) {
+            ExtraMenuAction ea;
+            ea.objectName = objName;
+            ea.text = text;
+            ea.icon = icon;
+            ea.triggered = std::move(fn);
+            ea.enabled = enabled;
+            ea.separatorAfter = sepAfter;
+            return ea;
+        };
+
+        ArtifactMenuRequest req;
+        req.ws = m_ws;
+        req.parent = this;
+        req.globalPos = m_casesTree->viewport()->mapToGlobal(pos);
+        req.source = ArtifactMenuSource::TestsModule;
+        if (m_casesCols) {
+            req.onConfigureColumns = [this](const QPoint& gpos) { m_casesCols->showColumnsMenu(gpos); };
+        }
+
+        const QString nodeId = item ? item->data(0, kRoleNodeId).toString() : QString();
+        const bool isSuite = item && item->data(0, kRoleIsSuite).toBool();
+
+        if (item && !isSuite && !nodeId.isEmpty()) {
+            req.artifactId = nodeId;
+            req.onOpen = [this](const QString& artId) { emit requestOpenArtifactEditor(artId); };
+            req.onRunTestCase = [this](const QString& artId) {
+                emit requestOpenTestRunner(artId, activePlanFilterId(), activeBuildId(), currentExecutionQueueCaseIds());
+            };
+            req.onDelete = [this](const QString& artId) { deleteSuiteOrCase(artId, false); };
+            req.onMutated = [this](const QString&) { refresh(); };
+
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.showExecutionHistory"),
+                tr("Show Execution History"),
+                IconProvider::inspector(),
+                [this, item]() {
+                    m_casesTree->setCurrentItem(item);
+                    if (m_btnToggleHistory) m_btnToggleHistory->setChecked(true);
+                }));
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.reportDefect"),
+                tr("Report Defect..."),
+                IconProvider::workItemType(QStringLiteral("Defect")),
+                [this, nodeId]() { reportDefectFromFailure(nodeId); }));
+        } else if (isSuite && !nodeId.isEmpty()) {
+            const QString suiteId = nodeId;
+            const QStringList suiteCases = caseIdsInSuite(suiteId);
+            req.artifactId = suiteId;
+            req.showOpen = false;
+            req.onDelete = [this](const QString& artId) { deleteSuiteOrCase(artId, true); };
+            req.onMutated = [this](const QString&) { refresh(); };
+
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.runSuite"),
+                suiteCases.isEmpty() ? tr("Run Test Suite") : tr("Run Test Suite (%1)").arg(suiteCases.size()),
+                IconProvider::testRun(),
+                [this, suiteId]() { runSuiteFromOutline(suiteId); },
+                !suiteCases.isEmpty(),
+                true));
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.newTestCase"),
+                tr("New Test Case..."),
+                IconProvider::testCase(),
+                [this, suiteId]() { promptNewTestCase(suiteId); }));
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.newChildSuite"),
+                tr("New Child Test Suite..."),
+                IconProvider::testSuite(),
+                [this, suiteId]() { promptNewSuite(suiteId); }));
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.renameSuite"),
+                tr("Rename Test Suite..."),
+                IconProvider::editPage(),
+                [this, suiteId]() { promptRenameSuite(suiteId); }));
+        } else {
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.newTestCase"),
+                tr("New Test Case..."),
+                IconProvider::testCase(),
+                [this]() { promptNewTestCase(m_activeSuiteFilterId); }));
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.newTestSuite"),
+                tr("New Test Suite..."),
+                IconProvider::testSuite(),
+                [this]() { promptNewSuite(QString()); }));
+        }
+
+        ArtifactContextMenuEngine::execMenu(req);
+    });
+
+    // Contextual Execution History Drawer connections
+    connect(m_historyAllCasesCheck, &QCheckBox::toggled, this, [this](bool) {
+        rebuildHistoryTable();
+    });
+    auto updateHistorySelection = [this]() {
+        const int row = m_historyTable->currentRow();
+        const bool hasRow = (row >= 0 && m_historyTable->item(row, 0) != nullptr);
+        m_btnViewExecDetails->setEnabled(hasRow);
+        if (hasRow) {
+            const QString execId = m_historyTable->item(row, 0)->text();
+            if (!execId.isEmpty()) emit artifactSelected(execId);
+        }
+    };
+    connect(m_historyTable, &QTableWidget::currentCellChanged, this,
+            [updateHistorySelection](int, int, int, int) { updateHistorySelection(); });
+    connect(m_historyTable, &QTableWidget::itemSelectionChanged, this, updateHistorySelection);
+    auto openEvidencePicker = [this](QTableWidgetItem* it) {
+        if (!it) return;
+        const QStringList paths = it->data(Qt::UserRole).toStringList();
+        const QStringList labels = it->data(Qt::UserRole + 1).toStringList();
+        if (paths.isEmpty()) return;
+        if (paths.size() == 1) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(paths.first()));
+            return;
+        }
+        QMenu menu(this);
+        for (int i = 0; i < paths.size(); ++i) {
+            const QString lbl = (i < labels.size() && !labels[i].isEmpty())
+                ? labels[i]
+                : QFileInfo(paths[i]).fileName();
+            const QString p = paths[i];
+            menu.addAction(IconProvider::attachment(), lbl, this, [p]() {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(p));
+            });
+        }
+        menu.addSeparator();
+        menu.addAction(tr("Open All (%1)").arg(paths.size()), this, [paths]() {
+            for (const QString& p : paths) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(p));
+            }
+        });
+        menu.exec(QCursor::pos());
+    };
+
+    connect(m_historyTable, &QTableWidget::cellClicked, this, [this, openEvidencePicker](int row, int col) {
+        if (row < 0 || !m_historyTable->item(row, 0)) return;
+        const QString execId = m_historyTable->item(row, 0)->text();
+        if (execId.isEmpty()) return;
+        emit artifactSelected(execId);
+        if (col == 0) {
+            openExecutionDetailsDialog(execId);
+        } else if (col == 8) {
+            openEvidencePicker(m_historyTable->item(row, 8));
+        }
+    });
+    connect(m_btnViewExecDetails, &QPushButton::clicked, this, [this]() {
+        const int row = m_historyTable->currentRow();
+        if (row < 0 || !m_historyTable->item(row, 0)) return;
+        openExecutionDetailsDialog(m_historyTable->item(row, 0)->text());
+    });
+    connect(m_historyTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int col) {
+        if (row < 0 || col == 0 || col == 8 || !m_historyTable->item(row, 0)) return;
+        openExecutionDetailsDialog(m_historyTable->item(row, 0)->text());
+    });
+    connect(m_historyTable, &QTableWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        const int row = m_historyTable->rowAt(pos.y());
+        ArtifactMenuRequest req;
+        req.ws = m_ws;
+        req.parent = this;
+        req.globalPos = m_historyTable->viewport()->mapToGlobal(pos);
+        req.source = ArtifactMenuSource::TestsModule;
+        req.showDelete = false;
+        if (m_historyCols) {
+            req.onConfigureColumns = [this](const QPoint& gpos) { m_historyCols->showColumnsMenu(gpos); };
+        }
+
+        if (row >= 0 && m_historyTable->item(row, 0) && m_historyTable->item(row, 1)) {
+            const QString execId = m_historyTable->item(row, 0)->text();
+            const QString tcId = m_historyTable->item(row, 1)->data(Qt::UserRole).toString();
+            req.artifactId = !tcId.isEmpty() ? tcId : execId;
+            if (!tcId.isEmpty()) {
+                req.onOpen = [this](const QString& artId) { emit requestOpenArtifactEditor(artId); };
+                req.onRunTestCase = [this](const QString& artId) {
+                    emit requestOpenTestRunner(artId, activePlanFilterId(), activeBuildId(), currentExecutionQueueCaseIds());
+                };
+            } else {
+                req.onOpen = [this, execId](const QString&) { openExecutionDetailsDialog(execId); };
+            }
+            req.onMutated = [this](const QString&) { refresh(); };
+
+            ExtraMenuAction detailsAct;
+            detailsAct.objectName = QStringLiteral("ctx.viewExecutionDetails");
+            detailsAct.text = tr("View Execution Details...");
+            detailsAct.icon = IconProvider::inspector();
+            detailsAct.triggered = [this, execId]() { openExecutionDetailsDialog(execId); };
+            req.primaryActions.append(detailsAct);
+
+            ExtraMenuAction defectAct;
+            defectAct.objectName = QStringLiteral("ctx.reportDefect");
+            defectAct.text = tr("Report Defect...");
+            defectAct.icon = IconProvider::workItemType(QStringLiteral("Defect"));
+            defectAct.enabled = !tcId.isEmpty();
+            defectAct.triggered = [this, tcId]() { reportDefectFromFailure(tcId); };
+            req.primaryActions.append(defectAct);
+        }
+
+        ArtifactContextMenuEngine::execMenu(req);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// OutlineDock Bridge Slots
+// ---------------------------------------------------------------------------
+void TestsView::selectAllFromOutline() {
+    m_activeSuiteFilterId.clear();
+    if (m_planFilterCombo && m_planFilterCombo->currentIndex() != 0) {
+        const QSignalBlocker b(m_planFilterCombo);
+        m_planFilterCombo->setCurrentIndex(0);
+    }
+    rebuildExecBuildCombo();
+    updateToolbarState();
+    rebuildAllViews();
+}
+
+void TestsView::selectPlanFromOutline(const QString& planId) {
+    m_activeSuiteFilterId.clear();
+    if (m_planFilterCombo) {
+        const int idx = planId.isEmpty() ? 0 : m_planFilterCombo->findData(planId);
+        if (idx >= 0) {
+            const QSignalBlocker b(m_planFilterCombo);
+            m_planFilterCombo->setCurrentIndex(idx);
+        }
+    }
+    rebuildExecBuildCombo();
+    updateToolbarState();
+    rebuildAllViews();
+}
+
+void TestsView::selectSuiteFromOutline(const QString& suiteId) {
+    m_activeSuiteFilterId = suiteId;
+    if (!suiteId.isEmpty()) {
+        m_selectedSuiteId = suiteId;
+    }
+    if (m_planFilterCombo && m_planFilterCombo->currentIndex() != 0) {
+        const QSignalBlocker b(m_planFilterCombo);
+        m_planFilterCombo->setCurrentIndex(0);
+    }
+    rebuildExecBuildCombo();
+    updateToolbarState();
+    rebuildAllViews();
+    if (!suiteId.isEmpty()) {
+        emit artifactSelected(suiteId);
+    }
+}
+
+void TestsView::promptNewPlanFromOutline() {
+    promptNewPlan();
+}
+
+void TestsView::editPlanFromOutline(const QString& planId) {
+    openPlanDialog(planId);
+}
+
+void TestsView::addBuildFromOutline(const QString& planId) {
+    promptQuickAddBuild(planId);
+}
+
+void TestsView::deletePlanFromOutline(const QString& planId) {
+    deletePlan(planId);
+}
+
+void TestsView::promptNewSuiteFromOutline(const QString& parentSuiteId) {
+    promptNewSuite(parentSuiteId);
+}
+
+void TestsView::promptRenameSuiteFromOutline(const QString& suiteId) {
+    promptRenameSuite(suiteId);
+}
+
+void TestsView::deleteSuiteFromOutline(const QString& suiteId) {
+    deleteSuiteOrCase(suiteId, true);
+}
+
+void TestsView::promptNewTestCaseFromOutline(const QString& suiteId) {
+    promptNewTestCase(suiteId);
+}
+
+void TestsView::runSuiteFromOutline(const QString& suiteId) {
+    if (suiteId.isEmpty()) return;
+    const QStringList suiteCases = caseIdsInSuite(suiteId);
+    if (suiteCases.isEmpty()) return;
+    emit requestOpenTestRunner(suiteCases.first(), activePlanFilterId(), activeBuildId(), suiteCases);
+}
+
+void TestsView::runPlanFromOutline(const QString& planId) {
+    if (planId.isEmpty()) return;
+    selectPlanFromOutline(planId);
+    QStringList planCases;
+    for (const auto& p : m_plans) {
+        if (p.id == planId) {
+            planCases = p.testCaseIds;
+            break;
+        }
+    }
+    if (planCases.isEmpty()) return;
+    emit requestOpenTestRunner(planCases.first(), planId, activeBuildId(), planCases);
+}
+
+// ---------------------------------------------------------------------------
+// Toolbar, Filter Combo & Smart Metrics State
+// ---------------------------------------------------------------------------
+void TestsView::updateToolbarState() {
+    const bool hasPlan = !activePlanFilterId().isEmpty();
+    if (m_actNewBuild)    m_actNewBuild->setEnabled(hasPlan);
+    if (m_btnAddBuild)    m_btnAddBuild->setEnabled(hasPlan);
+    if (m_btnEditPlan)    m_btnEditPlan->setEnabled(hasPlan);
+    if (m_btnCols)        m_btnCols->setEnabled(true);
+    if (m_expandBar) {
+        m_expandBar->setVisible(false);
+        m_expandBar->setEnabled(false);
+    }
+    if (m_btnRunSelected) {
+        if (!m_selectedCaseId.isEmpty()) {
+            m_btnRunSelected->setText(tr("Run Test"));
+            m_btnRunSelected->setEnabled(true);
+        } else if (!m_selectedSuiteId.isEmpty()) {
+            const int cnt = caseIdsInSuite(m_selectedSuiteId).size();
+            m_btnRunSelected->setText(cnt > 0 ? tr("Run Suite (%1)").arg(cnt) : tr("Run Suite"));
+            m_btnRunSelected->setEnabled(cnt > 0);
+        } else {
+            m_btnRunSelected->setText(tr("Run Test"));
+            m_btnRunSelected->setEnabled(false);
+        }
+    }
+}
+
+void TestsView::updateStatusMetrics() {
+    if (!m_statusProgressBar || !m_statusSummaryLabel) return;
+    const bool hasPlan = !activePlanFilterId().isEmpty();
+    if (!hasPlan) {
+        m_statusProgressBar->setFormat(tr("%p% Covered"));
+        m_statusProgressBar->setRange(0, qMax(1, m_totalReqs));
+        m_statusProgressBar->setValue(m_totalReqs > 0 ? m_coveredReqs : 0);
+        m_statusSummaryLabel->setText(
+            tr("Reqs: %1/%2 covered · Pass: %3 · Fail: %4 · Blocked: %5")
+                .arg(m_coveredReqs)
+                .arg(m_totalReqs)
+                .arg(m_visibleCasesPassed)
+                .arg(m_visibleCasesFailed)
+                .arg(m_visibleCasesBlocked));
+    } else {
+        const int notRun = qMax(0, m_visibleCasesTotal - m_visibleCasesPassed - m_visibleCasesFailed - m_visibleCasesBlocked);
+        m_statusProgressBar->setFormat(tr("%p% Passed"));
+        m_statusProgressBar->setRange(0, qMax(1, m_visibleCasesTotal));
+        m_statusProgressBar->setValue(m_visibleCasesPassed);
+        m_statusSummaryLabel->setText(
+            tr("Pass: %1 · Fail: %2 · Blocked: %3 · Not Run: %4")
+                .arg(m_visibleCasesPassed)
+                .arg(m_visibleCasesFailed)
+                .arg(m_visibleCasesBlocked)
+                .arg(notRun));
+    }
 }
 
 void TestsView::syncFilterFieldCombo() {
-    if (!m_filterFieldCombo || !m_tabs) return;
-    QHeaderView* header = nullptr;
-    switch (m_tabs->currentIndex()) {
-    case 0: if (m_casesTree)    header = m_casesTree->header(); break;
-    case 1: if (m_execTree)     header = m_execTree->header(); break;
-    case 2: if (m_plansTable)   header = m_plansTable->horizontalHeader(); break;
-    case 3: if (m_historyTable) header = m_historyTable->horizontalHeader(); break;
-    default: break;
-    }
+    if (!m_filterFieldCombo) return;
+    QHeaderView* header = m_casesTree ? m_casesTree->header() : nullptr;
     if (!header || !header->model()) return;
 
     const int prevCol = (m_filterFieldCombo->count() > 0) ? m_filterFieldCombo->currentData().toInt() : -1;
@@ -260,520 +830,125 @@ void TestsView::syncFilterFieldCombo() {
 }
 
 // ---------------------------------------------------------------------------
-// Tab 0: Test Cases (Full-Width Standardized Tree / Flat Table)
+// Data Loading, Refresh & Shared Helpers
 // ---------------------------------------------------------------------------
-void TestsView::setupCasesTab(QWidget* tab) {
-    auto* lay = new QVBoxLayout(tab);
-    lay->setContentsMargins(0, 0, 0, 0);
+void TestsView::setProject(const QString& projectRelPath) {
+    m_projectPath = projectRelPath;
+    m_activeSuiteFilterId.clear();
+    refresh();
+}
 
-    auto* connTree = new ConnectedTreeWidget(tab);
-    m_casesTree = connTree;
-    m_casesTree->setObjectName(QStringLiteral("TestsSpecTree"));
-    m_casesTree->setIndentation(18);
-    m_casesTree->setHeaderLabels({
-        tr("ID"),
-        tr("Title"),
-        tr("Project"),
-        tr("Priority"),
-        tr("Level"),
-        tr("Status"),
-        tr("Last Result"),
-        tr("Test Plans"),
-        tr("Type"),
-        tr("Tags")
+void TestsView::setIncludeSubprojects(bool include) {
+    if (!m_includeSubsCheck || m_includeSubsCheck->isChecked() == include) return;
+    m_includeSubsCheck->setChecked(include);
+}
+
+void TestsView::setGlobalScopeManaged(bool managed) {
+    if (m_includeSubsCheck) {
+        m_includeSubsCheck->setVisible(!managed);
+    }
+}
+
+void TestsView::scheduleRefresh() {
+    if (m_refreshPending) return;
+    m_refreshPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        if (m_refreshPending) refresh();
     });
-    m_casesTree->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Priority, m_casesTree));
-    m_casesTree->setItemDelegateForColumn(5, new BeveledBadgeDelegate(BadgeMode::Status, m_casesTree));
-    m_casesTree->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_casesTree));
-    m_casesTree->setItemDelegateForColumn(9, new TagPillDelegate(m_casesTree));
-    connTree->setHierarchySettingsKey(QStringLiteral("tests/hierarchy_column"));
-    connTree->applySavedHierarchyColumn();
-    m_casesTree->setSortingEnabled(true);
-    m_casesTree->setTextElideMode(Qt::ElideRight);
-    configureInteractiveHeader(m_casesTree->header(), 48);
-    m_casesTree->header()->setSortIndicatorShown(true);
-    m_casesTree->header()->setSortIndicator(-1, Qt::AscendingOrder);
-    m_casesTree->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_casesCols = new ConfigurableColumnsHelper(
-        m_casesTree->header(), QStringLiteral("tests_cases_tree_v5"), {2, 4, 7}, m_casesTree);
+}
 
-    lay->addWidget(m_casesTree, 1);
+void TestsView::selectArtifact(const QString& id) {
+    if (id.isEmpty()) return;
 
-    connect(m_casesTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* cur, QTreeWidgetItem*) {
-        if (!cur) return;
-        const QString id = cur->data(0, kRoleNodeId).toString();
-        const bool isSuite = cur->data(0, kRoleIsSuite).toBool();
-        if (isSuite) {
-            m_selectedSuiteId = id;
-            m_selectedCaseId.clear();
-        } else {
-            m_selectedCaseId = id;
-            if (const auto tc = m_ws ? m_ws->findTestCaseById(id) : std::nullopt) {
-                m_selectedSuiteId = tc->suiteId;
-            }
-            emit artifactSelected(id);
+    // 1. TestPlan -> select via Outline bridge & notify OutlineDock
+    for (const auto& p : m_plans) {
+        if (p.id == id) {
+            selectPlanFromOutline(id);
+            emit planSelectionChanged(id);
+            return;
         }
-    });
+    }
 
-    connect(m_casesTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
-        if (!item || item->data(0, kRoleIsSuite).toBool()) return;
-        const QString id = item->data(0, kRoleNodeId).toString();
-        if (!id.isEmpty()) emit requestOpenArtifactEditor(id);
-    });
+    // 1b. TestSuite -> filter by suite & sync OutlineDock (Suites live in OutlineDock)
+    for (const auto& s : m_suites) {
+        if (s.id == id) {
+            selectSuiteFromOutline(id);
+            emit suiteSelectionChanged(id);
+            return;
+        }
+    }
 
-    connect(m_casesTree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        auto* item = m_casesTree->itemAt(pos);
-        QMenu menu(this);
-        if (item && !item->data(0, kRoleIsSuite).toBool()) {
-            const QString id = item->data(0, kRoleNodeId).toString();
-            menu.addAction(IconProvider::testRun(), tr("Run Test"), this, [this, id]() {
-                m_tabs->setCurrentIndex(1);
-                loadCaseIntoExecutionRunner(id);
-                // Highlight in exec tree if visible
-                auto findInTree = [&](const auto& self, QTreeWidgetItem* p) -> QTreeWidgetItem* {
-                    if (p->data(0, kRoleNodeId).toString() == id && !p->data(0, kRoleIsSuite).toBool()) return p;
+    // 1c. TestBuild -> select the first TestPlan containing this build and pick the build in combo
+    if (m_ws && m_ws->findTestBuildById(id).has_value()) {
+        for (const auto& p : m_plans) {
+            if (p.buildIds.contains(id)) {
+                selectPlanFromOutline(p.id);
+                emit planSelectionChanged(p.id);
+                if (m_execBuildCombo) {
+                    const int bIdx = m_execBuildCombo->findData(id);
+                    if (bIdx >= 0) m_execBuildCombo->setCurrentIndex(bIdx);
+                }
+                return;
+            }
+        }
+        return;
+    }
+
+    // 2. TestExecution -> open History drawer, select its test case in m_casesTree, highlight execution row
+    for (const auto& ex : m_execs) {
+        if (ex.id == id) {
+            m_activeSuiteFilterId.clear();
+            if (!ex.testPlanId.isEmpty() && activePlanFilterId() != ex.testPlanId) {
+                const int idx = m_planFilterCombo->findData(ex.testPlanId);
+                if (idx >= 0) m_planFilterCombo->setCurrentIndex(idx);
+            } else if (ex.testPlanId.isEmpty() && !activePlanFilterId().isEmpty()) {
+                m_planFilterCombo->setCurrentIndex(0);
+            }
+            if (m_btnToggleHistory) {
+                m_btnToggleHistory->setChecked(true);
+            }
+            if (!ex.testCaseId.isEmpty()) {
+                m_selectedCaseId = ex.testCaseId;
+                updateToolbarState();
+                auto findCaseItem = [&](const auto& self, QTreeWidgetItem* p) -> QTreeWidgetItem* {
+                    if (p->data(0, kRoleNodeId).toString() == ex.testCaseId && !p->data(0, kRoleIsSuite).toBool()) return p;
                     for (int i = 0; i < p->childCount(); ++i) {
                         if (auto* r = self(self, p->child(i))) return r;
                     }
                     return nullptr;
                 };
-                for (int i = 0; i < m_execTree->topLevelItemCount(); ++i) {
-                    if (auto* found = findInTree(findInTree, m_execTree->topLevelItem(i))) {
-                        m_execTree->setCurrentItem(found);
+                for (int i = 0; i < m_casesTree->topLevelItemCount(); ++i) {
+                    if (auto* found = findCaseItem(findCaseItem, m_casesTree->topLevelItem(i))) {
+                        const QSignalBlocker b(m_casesTree);
+                        for (QTreeWidgetItem* p = found->parent(); p; p = p->parent()) {
+                            p->setExpanded(true);
+                        }
+                        m_casesTree->setCurrentItem(found);
+                        m_casesTree->scrollToItem(found, QAbstractItemView::PositionAtCenter);
                         break;
                     }
                 }
-            });
-            menu.addAction(IconProvider::editPage(), tr("Open Editor"), this, [this, id]() {
-                emit requestOpenArtifactEditor(id);
-            });
-
-            if (!m_plans.isEmpty()) {
-                auto* planMenu = menu.addMenu(IconProvider::testPlan(), tr("Test Plans"));
-                for (const auto& p : m_plans) {
-                    auto* act = planMenu->addAction(QStringLiteral("%1 — %2").arg(p.id, p.title));
-                    act->setCheckable(true);
-                    const bool inPlan = p.testCaseIds.contains(id);
-                    act->setChecked(inPlan);
-                    const QString pid = p.id;
-                    connect(act, &QAction::triggered, this, [this, id, pid](bool checked) {
-                        toggleCaseInPlan(id, pid, checked);
-                    });
+                rebuildHistoryTable();
+            }
+            auto selectExecRow = [&]() -> bool {
+                for (int r = 0; r < m_historyTable->rowCount(); ++r) {
+                    if (m_historyTable->item(r, 0) && m_historyTable->item(r, 0)->text() == id) {
+                        m_historyTable->setCurrentCell(r, 0);
+                        m_historyTable->scrollToItem(m_historyTable->item(r, 0), QAbstractItemView::PositionAtCenter);
+                        return true;
+                    }
                 }
+                return false;
+            };
+            if (!selectExecRow() && m_historyAllCasesCheck && !m_historyAllCasesCheck->isChecked()) {
+                m_historyAllCasesCheck->setChecked(true);
+                selectExecRow();
             }
-
-            menu.addAction(IconProvider::workItemType(QStringLiteral("Defect")), tr("Report Defect..."), this, [this, id]() {
-                reportDefectFromFailure(id);
-            });
-            menu.addSeparator();
-            menu.addAction(IconProvider::del(), tr("Delete Test Case"), this, [this, id]() {
-                deleteSuiteOrCase(id, false);
-            });
-        } else {
-            const QString suiteId = item ? item->data(0, kRoleNodeId).toString() : QString();
-            menu.addAction(IconProvider::testCase(), tr("New Test Case..."), this, [this, suiteId]() {
-                promptNewTestCase(suiteId);
-            });
-            menu.addAction(IconProvider::testSuite(),
-                           suiteId.isEmpty() ? tr("New Test Suite...") : tr("New Child Test Suite..."),
-                           this, [this, suiteId]() { promptNewSuite(suiteId); });
-            if (!suiteId.isEmpty()) {
-                menu.addAction(IconProvider::editPage(), tr("Rename Test Suite..."), this, [this, suiteId]() {
-                    promptRenameSuite(suiteId);
-                });
-                menu.addSeparator();
-                menu.addAction(IconProvider::del(), tr("Delete Test Suite"), this, [this, suiteId]() {
-                    deleteSuiteOrCase(suiteId, true);
-                });
-            }
+            return;
         }
-        menu.addSeparator();
-        menu.addAction(tr("Configure Columns..."), this, [this, pos]() {
-            m_casesCols->showColumnsMenu(m_casesTree->viewport()->mapToGlobal(pos));
-        });
-        menu.exec(m_casesTree->viewport()->mapToGlobal(pos));
-    });
-}
+    }
 
-// ---------------------------------------------------------------------------
-// Tab 1: Run Tests (Clean 2-Pane Runner)
-// ---------------------------------------------------------------------------
-void TestsView::setupRunTab(QWidget* tab) {
-    auto* lay = new QVBoxLayout(tab);
-    lay->setContentsMargins(6, 6, 6, 6);
-    lay->setSpacing(6);
-
-    // Compact status & build bar
-    auto* topBar = new QHBoxLayout();
-    topBar->setSpacing(6);
-
-    auto* lblBuild = new QLabel(tr("Build:"), tab);
-    lblBuild->setForegroundRole(QPalette::PlaceholderText);
-    m_execBuildCombo = new QComboBox(tab);
-    m_execBuildCombo->setMinimumWidth(160);
-    m_execBuildCombo->setMaximumWidth(240);
-
-    m_btnAddBuild = new QPushButton(IconProvider::add(), QString(), tab);
-    m_btnAddBuild->setToolTip(tr("Add Build to Selected Test Plan"));
-    m_btnAddBuild->setFixedWidth(28);
-    m_btnAddBuild->setEnabled(false);
-
-    m_execProgressBar = new QProgressBar(tab);
-    m_execProgressBar->setFixedWidth(150);
-    m_execProgressBar->setTextVisible(true);
-    m_execProgressBar->setFormat(tr("%p% Passed"));
-
-    m_execProgressLabel = new QLabel(tab);
-    m_execProgressLabel->setMinimumWidth(0);
-    m_execProgressLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-
-    topBar->addWidget(lblBuild);
-    topBar->addWidget(m_execBuildCombo);
-    topBar->addWidget(m_btnAddBuild);
-    topBar->addSpacing(12);
-    topBar->addWidget(m_execProgressBar);
-    topBar->addWidget(m_execProgressLabel, 1);
-    lay->addLayout(topBar);
-
-    auto* split = new QSplitter(Qt::Horizontal, tab);
-    split->setObjectName(QStringLiteral("TestsRunSplitter"));
-    split->setChildrenCollapsible(false);
-
-    // Left: Cases to Execute
-    auto* execConn = new ConnectedTreeWidget(split);
-    m_execTree = execConn;
-    m_execTree->setObjectName(QStringLiteral("TestsExecTree"));
-    m_execTree->setIndentation(16);
-    m_execTree->setMinimumWidth(160);
-    m_execTree->setTextElideMode(Qt::ElideRight);
-    m_execTree->setHeaderLabels({tr("ID"), tr("Title"), tr("Result"), tr("Type")});
-    m_execTree->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::Status, m_execTree));
-    execConn->setHierarchySettingsKey(QStringLiteral("tests/hierarchy_column"));
-    execConn->applySavedHierarchyColumn();
-    m_execTree->setSortingEnabled(true);
-    configureInteractiveHeader(m_execTree->header(), 44);
-    m_execTree->header()->setSortIndicatorShown(true);
-    m_execTree->header()->setSortIndicator(-1, Qt::AscendingOrder);
-    m_execTree->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_execCols = new ConfigurableColumnsHelper(
-        m_execTree->header(), QStringLiteral("tests_exec_tree_v6"), {}, m_execTree);
-    split->addWidget(m_execTree);
-
-    // Right: Empty state (0) + Direct Step Runner (1)
-    m_runnerStack = new QStackedWidget(split);
-    m_runnerStack->setMinimumWidth(260);
-
-    auto* emptyPage = new QWidget(m_runnerStack);
-    auto* eLay = new QVBoxLayout(emptyPage);
-    auto* eLbl = new QLabel(tr("Select a test case"), emptyPage);
-    eLbl->setAlignment(Qt::AlignCenter);
-    eLbl->setForegroundRole(QPalette::PlaceholderText);
-    eLay->addStretch();
-    eLay->addWidget(eLbl);
-    eLay->addStretch();
-    m_runnerStack->addWidget(emptyPage);
-
-    auto* runnerW = new QWidget(m_runnerStack);
-    auto* rLay = new QVBoxLayout(runnerW);
-    rLay->setContentsMargins(6, 0, 0, 0);
-    rLay->setSpacing(6);
-
-    // Compact 1-line title header
-    auto* hdrRow = new QHBoxLayout();
-    m_runnerTitleLabel = new QLabel(runnerW);
-    m_runnerTitleLabel->setMinimumWidth(0);
-    m_runnerTitleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    QFont tf = m_runnerTitleLabel->font();
-    tf.setBold(true);
-    tf.setPointSize(tf.pointSize() + 1);
-    m_runnerTitleLabel->setFont(tf);
-    auto* btnOpenEd = new QPushButton(IconProvider::editPage(), tr("Open Editor"), runnerW);
-    hdrRow->addWidget(m_runnerTitleLabel, 1);
-    hdrRow->addWidget(btnOpenEd);
-    rLay->addLayout(hdrRow);
-
-    // Optional 1-line preconditions/equipment strip (hidden when empty)
-    m_runnerContextLabel = new QLabel(runnerW);
-    m_runnerContextLabel->setMinimumWidth(0);
-    m_runnerContextLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_runnerContextLabel->setWordWrap(true);
-    m_runnerContextLabel->setForegroundRole(QPalette::PlaceholderText);
-    m_runnerContextLabel->setVisible(false);
-    rLay->addWidget(m_runnerContextLabel);
-
-    // Compact single-row execution context strip
-    auto* metaFrame = new QFrame(runnerW);
-    metaFrame->setMinimumWidth(0);
-    metaFrame->setFrameShape(QFrame::StyledPanel);
-    metaFrame->setFrameShadow(QFrame::Plain);
-    auto* metaLay = new QHBoxLayout(metaFrame);
-    metaLay->setContentsMargins(6, 4, 6, 4);
-    metaLay->setSpacing(6);
-
-    m_runnerSerialEdit = new QLineEdit(metaFrame);
-    m_runnerSerialEdit->setMinimumWidth(36);
-    m_runnerSerialEdit->setPlaceholderText(tr("Unit / Serial"));
-    m_runnerTesterEdit = new QLineEdit(defaultTesterName(), metaFrame);
-    m_runnerTesterEdit->setMinimumWidth(36);
-    m_runnerTesterEdit->setPlaceholderText(tr("Tester"));
-    m_runnerEnvEdit = new QLineEdit(metaFrame);
-    m_runnerEnvEdit->setMinimumWidth(36);
-    m_runnerEnvEdit->setPlaceholderText(tr("Environment"));
-    m_runnerDurationSpin = new QSpinBox(metaFrame);
-    m_runnerDurationSpin->setRange(0, 2880);
-    m_runnerDurationSpin->setSuffix(tr(" min"));
-    m_runnerDurationSpin->setFixedWidth(74);
-
-    auto makeFieldLbl = [&](const QString& text) {
-        auto* l = new QLabel(text, metaFrame);
-        l->setForegroundRole(QPalette::PlaceholderText);
-        return l;
-    };
-    metaLay->addWidget(makeFieldLbl(tr("Unit:")));
-    metaLay->addWidget(m_runnerSerialEdit, 1);
-    metaLay->addWidget(makeFieldLbl(tr("Tester:")));
-    metaLay->addWidget(m_runnerTesterEdit, 1);
-    metaLay->addWidget(makeFieldLbl(tr("Env:")));
-    metaLay->addWidget(m_runnerEnvEdit, 1);
-    metaLay->addWidget(makeFieldLbl(tr("Duration:")));
-    metaLay->addWidget(m_runnerDurationSpin);
-    rLay->addWidget(metaFrame);
-
-    // Steps table
-    m_runnerStepsTable = new QTableWidget(0, 6, runnerW);
-    m_runnerStepsTable->setMinimumWidth(0);
-    m_runnerStepsTable->setHorizontalHeaderLabels({
-        tr("#"), tr("Action"), tr("Expected Result"),
-        tr("Actual Result"), tr("Measured"), tr("Verdict")
-    });
-    styleCompactTable(m_runnerStepsTable);
-    configureInteractiveHeader(m_runnerStepsTable->horizontalHeader(), 32);
-    m_runnerStepsTable->setColumnWidth(0, 36);
-    m_runnerStepsTable->setColumnWidth(1, 220);
-    m_runnerStepsTable->setColumnWidth(2, 180);
-    m_runnerStepsTable->setColumnWidth(3, 220);
-    m_runnerStepsTable->setColumnWidth(4, 100);
-    m_runnerStepsTable->setColumnWidth(5, 100);
-    rLay->addWidget(m_runnerStepsTable, 1);
-
-    // Compact notes box
-    m_runnerNotesEdit = new QTextEdit(runnerW);
-    m_runnerNotesEdit->setMaximumHeight(46);
-    m_runnerNotesEdit->setPlaceholderText(tr("Notes..."));
-    rLay->addWidget(m_runnerNotesEdit);
-
-    // Direct, self-explanatory action bar
-    auto* actionBar = new QHBoxLayout();
-    actionBar->setSpacing(4);
-    auto* btnPass = new QPushButton(IconProvider::testResult(QStringLiteral("Pass")), tr("Pass"), runnerW);
-    auto* btnFail = new QPushButton(IconProvider::testResult(QStringLiteral("Fail")), tr("Fail"), runnerW);
-    auto* btnBlocked = new QPushButton(IconProvider::testResult(QStringLiteral("Blocked")), tr("Blocked"), runnerW);
-    auto* btnSaveSteps = new QPushButton(IconProvider::save(), tr("Save"), runnerW);
-    btnSaveSteps->setToolTip(tr("Save step verdicts"));
-    m_runnerStatusLabel = new QLabel(runnerW);
-    m_runnerStatusLabel->setMinimumWidth(0);
-    m_runnerStatusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_runnerStatusLabel->setForegroundRole(QPalette::PlaceholderText);
-
-    auto* btnAttachEv = new QPushButton(IconProvider::attachment(), tr("Evidence"), runnerW);
-    btnAttachEv->setToolTip(tr("Attach evidence file"));
-    auto* btnReportBug = new QPushButton(IconProvider::workItemType(QStringLiteral("Defect")), tr("Defect"), runnerW);
-    btnReportBug->setToolTip(tr("Report defect"));
-
-    actionBar->addWidget(btnPass);
-    actionBar->addWidget(btnFail);
-    actionBar->addWidget(btnBlocked);
-    actionBar->addWidget(btnSaveSteps);
-    actionBar->addSpacing(6);
-    actionBar->addWidget(m_runnerStatusLabel, 1);
-    actionBar->addWidget(btnAttachEv);
-    actionBar->addWidget(btnReportBug);
-    rLay->addLayout(actionBar);
-
-    m_runnerStack->addWidget(runnerW);
-    m_runnerStack->setCurrentIndex(0);
-    split->addWidget(m_runnerStack);
-    split->setStretchFactor(0, 0);
-    split->setStretchFactor(1, 1);
-    split->setSizes({340, 860});
-    lay->addWidget(split, 1);
-
-    // Connections
-    connect(m_execBuildCombo, &QComboBox::currentIndexChanged, this, &TestsView::rebuildExecutionTree);
-    connect(m_btnAddBuild, &QPushButton::clicked, this, &TestsView::promptQuickAddBuild);
-    connect(btnOpenEd, &QPushButton::clicked, this, [this]() {
-        if (!m_runnerCaseId.isEmpty()) emit requestOpenArtifactEditor(m_runnerCaseId);
-    });
-
-    connect(m_execTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* cur, QTreeWidgetItem*) {
-        if (!cur || cur->data(0, kRoleIsSuite).toBool()) return;
-        const QString tcId = cur->data(0, kRoleNodeId).toString();
-        loadCaseIntoExecutionRunner(tcId);
-        emit artifactSelected(tcId);
-    });
-    connect(m_execTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
-        if (!item || item->data(0, kRoleIsSuite).toBool()) return;
-        const QString tcId = item->data(0, kRoleNodeId).toString();
-        if (!tcId.isEmpty()) emit requestOpenArtifactEditor(tcId);
-    });
-    connect(m_execTree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        auto* it = m_execTree->itemAt(pos);
-        QMenu menu(this);
-        if (it && !it->data(0, kRoleIsSuite).toBool()) {
-            const QString tcId = it->data(0, kRoleNodeId).toString();
-            menu.addAction(IconProvider::editPage(), tr("Open Editor"), this, [this, tcId]() {
-                emit requestOpenArtifactEditor(tcId);
-            });
-            menu.addAction(IconProvider::workItemType(QStringLiteral("Defect")), tr("Report Defect..."), this, [this, tcId]() {
-                reportDefectFromFailure(tcId);
-            });
-            menu.addSeparator();
-        }
-        menu.addAction(tr("Configure Columns..."), this, [this, pos]() {
-            m_execCols->showColumnsMenu(m_execTree->viewport()->mapToGlobal(pos));
-        });
-        menu.exec(m_execTree->viewport()->mapToGlobal(pos));
-    });
-
-    connect(btnPass,      &QPushButton::clicked, this, [this]() { recordExecutionWithStatus(QStringLiteral("Pass")); });
-    connect(btnFail,      &QPushButton::clicked, this, [this]() { recordExecutionWithStatus(QStringLiteral("Fail")); });
-    connect(btnBlocked,   &QPushButton::clicked, this, [this]() { recordExecutionWithStatus(QStringLiteral("Blocked")); });
-    connect(btnSaveSteps, &QPushButton::clicked, this, [this]() { recordExecutionWithStatus(); });
-    connect(btnAttachEv,  &QPushButton::clicked, this, &TestsView::attachEvidenceToLastExecution);
-    connect(btnReportBug, &QPushButton::clicked, this, [this]() { reportDefectFromFailure(); });
-}
-
-// ---------------------------------------------------------------------------
-// Tab 2: Test Plans (Clean Full-Width Table + Modal Edit Dialog)
-// ---------------------------------------------------------------------------
-void TestsView::setupPlansTab(QWidget* tab) {
-    auto* lay = new QVBoxLayout(tab);
-    lay->setContentsMargins(0, 0, 0, 0);
-
-    m_plansTable = new QTableWidget(0, 8, tab);
-    m_plansTable->setHorizontalHeaderLabels({
-        tr("ID"), tr("Title"), tr("Milestone"), tr("Builds"),
-        tr("Cases"), tr("Pass Rate"), tr("Project"), tr("Type")
-    });
-    styleCompactTable(m_plansTable);
-    m_plansTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_plansTable->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_plansTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    configureInteractiveHeader(m_plansTable->horizontalHeader(), 40);
-    m_plansTable->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_plansCols = new ConfigurableColumnsHelper(
-        m_plansTable->horizontalHeader(), QStringLiteral("tests_plans_table_v5"), {6}, m_plansTable);
-    lay->addWidget(m_plansTable, 1);
-
-    connect(m_plansTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-        if (row < 0 || !m_plansTable->item(row, 0)) return;
-        openPlanDialog(m_plansTable->item(row, 0)->text());
-    });
-
-    connect(m_plansTable, &QTableWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        const int row = m_plansTable->rowAt(pos.y());
-        QMenu menu(this);
-        if (row >= 0 && m_plansTable->item(row, 0)) {
-            const QString planId = m_plansTable->item(row, 0)->text();
-            menu.addAction(IconProvider::editPage(), tr("Edit Test Plan..."), this, [this, planId]() {
-                openPlanDialog(planId);
-            });
-            menu.addAction(IconProvider::testRun(), tr("Run This Plan"), this, [this, planId]() {
-                const int idx = m_planFilterCombo->findData(planId);
-                if (idx >= 0) m_planFilterCombo->setCurrentIndex(idx);
-                m_tabs->setCurrentIndex(1);
-            });
-            menu.addAction(IconProvider::testCase(), tr("Show Assigned Cases"), this, [this, planId]() {
-                const int idx = m_planFilterCombo->findData(planId);
-                if (idx >= 0) m_planFilterCombo->setCurrentIndex(idx);
-                m_tabs->setCurrentIndex(0);
-            });
-            menu.addSeparator();
-            menu.addAction(IconProvider::del(), tr("Delete Test Plan"), this, [this, planId]() {
-                deletePlan(planId);
-            });
-            menu.addSeparator();
-        }
-        menu.addAction(IconProvider::testPlan(), tr("New Test Plan..."), this, &TestsView::promptNewPlan);
-        menu.addSeparator();
-        menu.addAction(tr("Configure Columns..."), this, [this, pos]() {
-            m_plansCols->showColumnsMenu(m_plansTable->viewport()->mapToGlobal(pos));
-        });
-        menu.exec(m_plansTable->viewport()->mapToGlobal(pos));
-    });
-}
-
-// ---------------------------------------------------------------------------
-// Tab 3: Execution History (Clean Full-Width Table + Details Dialog)
-// ---------------------------------------------------------------------------
-void TestsView::setupHistoryTab(QWidget* tab) {
-    auto* lay = new QVBoxLayout(tab);
-    lay->setContentsMargins(0, 0, 0, 0);
-
-    m_historyTable = new QTableWidget(0, 10, tab);
-    m_historyTable->setHorizontalHeaderLabels({
-        tr("Execution ID"), tr("Test Case"), tr("Test Plan"), tr("Build"),
-        tr("Unit / Serial"), tr("Tester"), tr("Result"), tr("Date"), tr("Project"), tr("Type")
-    });
-    m_historyTable->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, m_historyTable));
-    styleCompactTable(m_historyTable);
-    m_historyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_historyTable->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_historyTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    configureInteractiveHeader(m_historyTable->horizontalHeader(), 40);
-    m_historyTable->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_historyCols = new ConfigurableColumnsHelper(
-        m_historyTable->horizontalHeader(), QStringLiteral("tests_history_table_v5"), {8}, m_historyTable);
-    lay->addWidget(m_historyTable, 1);
-
-    connect(m_historyTable, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
-        if (row < 0 || !m_historyTable->item(row, 1)) return;
-        const QString tcId = m_historyTable->item(row, 1)->data(Qt::UserRole).toString();
-        if (!tcId.isEmpty()) emit artifactSelected(tcId);
-    });
-
-    connect(m_historyTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-        if (row < 0 || !m_historyTable->item(row, 0)) return;
-        openExecutionDetailsDialog(m_historyTable->item(row, 0)->text());
-    });
-
-    connect(m_historyTable, &QTableWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        const int row = m_historyTable->rowAt(pos.y());
-        QMenu menu(this);
-        if (row >= 0 && m_historyTable->item(row, 0) && m_historyTable->item(row, 1)) {
-            const QString execId = m_historyTable->item(row, 0)->text();
-            const QString tcId = m_historyTable->item(row, 1)->data(Qt::UserRole).toString();
-            menu.addAction(IconProvider::inspector(), tr("View Details..."), this, [this, execId]() {
-                openExecutionDetailsDialog(execId);
-            });
-            menu.addAction(IconProvider::editPage(), tr("Open Test Case"), this, [this, tcId]() {
-                if (!tcId.isEmpty()) emit requestOpenArtifactEditor(tcId);
-            });
-            menu.addAction(IconProvider::testRun(), tr("Run Test Again"), this, [this, tcId]() {
-                m_tabs->setCurrentIndex(1);
-                loadCaseIntoExecutionRunner(tcId);
-            });
-            menu.addAction(IconProvider::workItemType(QStringLiteral("Defect")), tr("Report Defect..."), this, [this, tcId]() {
-                reportDefectFromFailure(tcId);
-            });
-            menu.addSeparator();
-        }
-        menu.addAction(tr("Configure Columns..."), this, [this, pos]() {
-            m_historyCols->showColumnsMenu(m_historyTable->viewport()->mapToGlobal(pos));
-        });
-        menu.exec(m_historyTable->viewport()->mapToGlobal(pos));
-    });
-}
-
-// ---------------------------------------------------------------------------
-// Data Loading, Refresh & Shared Helpers
-// ---------------------------------------------------------------------------
-void TestsView::setProject(const QString& projectRelPath) {
-    m_projectPath = projectRelPath;
-    refresh();
-}
-
-void TestsView::selectArtifact(const QString& id) {
+    // 3. TestCase / TestSuite -> clear filters if needed, select in m_casesTree
     auto findInTree = [&](const auto& self, QTreeWidgetItem* p) -> QTreeWidgetItem* {
         if (p->data(0, kRoleNodeId).toString() == id) return p;
         for (int i = 0; i < p->childCount(); ++i) {
@@ -784,7 +959,6 @@ void TestsView::selectArtifact(const QString& id) {
     auto trySelect = [&]() -> bool {
         for (int i = 0; i < m_casesTree->topLevelItemCount(); ++i) {
             if (auto* found = findInTree(findInTree, m_casesTree->topLevelItem(i))) {
-                m_tabs->setCurrentIndex(0);
                 for (QTreeWidgetItem* p = found->parent(); p; p = p->parent()) {
                     p->setExpanded(true);
                 }
@@ -798,6 +972,10 @@ void TestsView::selectArtifact(const QString& id) {
     };
     if (!trySelect()) {
         bool changed = false;
+        if (!m_activeSuiteFilterId.isEmpty()) {
+            m_activeSuiteFilterId.clear();
+            changed = true;
+        }
         if (m_planFilterCombo && m_planFilterCombo->currentIndex() != 0) {
             const QSignalBlocker b(m_planFilterCombo);
             m_planFilterCombo->setCurrentIndex(0);
@@ -815,13 +993,16 @@ void TestsView::selectArtifact(const QString& id) {
         }
         if (changed) {
             rebuildExecBuildCombo();
+            updateToolbarState();
             rebuildAllViews();
+            emit planSelectionChanged(activePlanFilterId());
             trySelect();
         }
     }
 }
 
 void TestsView::refresh() {
+    m_refreshPending = false;
     if (!m_ws || !m_ws->isOpen()) return;
     if (m_flatListCheck) {
         const QSignalBlocker blocker(m_flatListCheck);
@@ -833,9 +1014,19 @@ void TestsView::refresh() {
     m_plans  = m_ws->collectTestPlans(m_projectPath, incSubs);
     m_execs  = m_ws->collectTestExecutions(m_projectPath, incSubs);
 
+    if (!m_activeSuiteFilterId.isEmpty()) {
+        const bool exists = std::any_of(m_suites.cbegin(), m_suites.cend(), [&](const TestSuite& s) {
+            return s.id == m_activeSuiteFilterId;
+        });
+        if (!exists) m_activeSuiteFilterId.clear();
+    }
+
     rebuildPlanFilterCombo();
     rebuildExecBuildCombo();
+    updateToolbarState();
+
     if (m_filterBar) {
+        const auto verifiedByCase = collectVerifiedReqsByCase();
         QMap<QString, QStringList> suggestions;
         for (const auto& tc : m_cases) {
             suggestions[QStringLiteral("id")].append(tc.id);
@@ -843,6 +1034,10 @@ void TestsView::refresh() {
             suggestions[QStringLiteral("discipline")].append(tc.discipline);
             suggestions[QStringLiteral("owner")].append(tc.owner);
             suggestions[QStringLiteral("project")].append(m_ws->projectDisplayLabel(tc.projectPath));
+            const QStringList vReqs = verifiedByCase.value(tc.id);
+            for (const QString& reqId : vReqs) {
+                suggestions[QStringLiteral("verifiedReqs")].append(reqId);
+            }
         }
         suggestions[QStringLiteral("tags")] =
             TagPillDelegate::combinedTagSuggestions(AppSettings::autoTagConfig(),
@@ -867,15 +1062,103 @@ void TestsView::rebuildPlanFilterCombo() {
     m_planFilterCombo->setCurrentIndex(restoreIdx);
 }
 
+void TestsView::rebuildExecBuildCombo() {
+    if (!m_execBuildCombo) return;
+    const QString prevBuild = m_execBuildCombo->currentData().toString();
+    const QString planId = activePlanFilterId();
+    QSignalBlocker blocker(m_execBuildCombo);
+    m_execBuildCombo->clear();
+
+    bool hasPlan = false;
+    if (!planId.isEmpty()) {
+        for (const auto& p : m_plans) {
+            if (p.id == planId) {
+                hasPlan = true;
+                for (const QString& bid : p.buildIds) {
+                    if (const auto bOpt = m_ws ? m_ws->findTestBuildById(bid) : std::nullopt) {
+                        const QString label = bOpt->name.isEmpty()
+                            ? bOpt->id
+                            : QStringLiteral("%1 (%2)").arg(bOpt->name, bOpt->id);
+                        m_execBuildCombo->addItem(label, bOpt->id);
+                    } else {
+                        m_execBuildCombo->addItem(bid, bid);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    if (m_execBuildCombo->count() == 0) {
+        m_execBuildCombo->addItem(tr("Default"), QStringLiteral("DEFAULT"));
+    }
+    const int restoreIdx = m_execBuildCombo->findData(prevBuild);
+    if (restoreIdx >= 0) m_execBuildCombo->setCurrentIndex(restoreIdx);
+    if (m_btnAddBuild) m_btnAddBuild->setEnabled(hasPlan);
+    if (m_btnEditPlan) m_btnEditPlan->setEnabled(hasPlan);
+    if (m_actNewBuild) m_actNewBuild->setEnabled(hasPlan);
+}
+
 void TestsView::rebuildAllViews() {
+    rebuildCoverageMetrics();
     rebuildCasesTree();
-    rebuildExecutionTree();
-    rebuildPlansTable();
     rebuildHistoryTable();
 }
 
 QString TestsView::activePlanFilterId() const {
     return m_planFilterCombo ? m_planFilterCombo->currentData().toString() : QString();
+}
+
+QString TestsView::activeBuildId() const {
+    return m_execBuildCombo ? m_execBuildCombo->currentData().toString() : QString();
+}
+
+QStringList TestsView::currentExecutionQueueCaseIds() const {
+    QStringList ids;
+    if (m_casesTree) {
+        auto walk = [&](const auto& self, QTreeWidgetItem* item) -> void {
+            if (!item) return;
+            if (!item->data(0, kRoleIsSuite).toBool()) {
+                const QString id = item->data(0, kRoleNodeId).toString();
+                if (!id.isEmpty()) ids.append(id);
+            }
+            for (int i = 0; i < item->childCount(); ++i) {
+                self(self, item->child(i));
+            }
+        };
+        for (int i = 0; i < m_casesTree->topLevelItemCount(); ++i) {
+            walk(walk, m_casesTree->topLevelItem(i));
+        }
+    }
+    return ids;
+}
+
+QStringList TestsView::caseIdsInSuite(const QString& suiteId) const {
+    if (suiteId.isEmpty()) return {};
+    QMap<QString, QStringList> childrenOf;
+    for (const auto& s : m_suites) {
+        if (!s.parentSuiteId.isEmpty() && s.parentSuiteId != s.id) {
+            childrenOf[s.parentSuiteId].append(s.id);
+        }
+    }
+    QSet<QString> targetSuites;
+    QStringList queue{suiteId};
+    while (!queue.isEmpty()) {
+        const QString cur = queue.takeFirst();
+        if (targetSuites.contains(cur)) continue;
+        targetSuites.insert(cur);
+        for (const QString& ch : childrenOf.value(cur)) {
+            if (!targetSuites.contains(ch)) queue.append(ch);
+        }
+    }
+    const QString planId = activePlanFilterId();
+    const QSet<QString> planAllowed = allowedCaseIdsForPlan(planId);
+    QStringList result;
+    for (const auto& tc : m_cases) {
+        if (!targetSuites.contains(tc.suiteId)) continue;
+        if (!planId.isEmpty() && !planAllowed.contains(tc.id)) continue;
+        result.append(tc.id);
+    }
+    return result;
 }
 
 QSet<QString> TestsView::allowedCaseIdsForPlan(const QString& planId) const {
@@ -890,7 +1173,31 @@ QSet<QString> TestsView::allowedCaseIdsForPlan(const QString& planId) const {
     return allowed;
 }
 
-QString TestsView::latestResultForCase(const QString& tcId, const QString& planId, const QString& buildId) const {
+QSet<QString> TestsView::allowedSuiteIdsForFilter() const {
+    QSet<QString> allowed;
+    if (m_activeSuiteFilterId.isEmpty()) return allowed;
+
+    QMap<QString, QStringList> childrenOf;
+    for (const auto& s : m_suites) {
+        if (!s.parentSuiteId.isEmpty() && s.parentSuiteId != s.id) {
+            childrenOf[s.parentSuiteId].append(s.id);
+        }
+    }
+    QStringList queue{m_activeSuiteFilterId};
+    while (!queue.isEmpty()) {
+        const QString cur = queue.takeFirst();
+        if (allowed.contains(cur)) continue;
+        allowed.insert(cur);
+        for (const QString& ch : childrenOf.value(cur)) {
+            if (!allowed.contains(ch)) queue.append(ch);
+        }
+    }
+    return allowed;
+}
+
+QPair<QString, QString> TestsView::latestExecutionForCase(const QString& tcId,
+                                                          const QString& planId,
+                                                          const QString& buildId) const {
     QString latestStatus = QStringLiteral("NotRun");
     QString latestTs;
     for (const auto& ex : m_execs) {
@@ -902,11 +1209,40 @@ QString TestsView::latestResultForCase(const QString& tcId, const QString& planI
             latestStatus = ex.overallStatus;
         }
     }
-    return latestStatus;
+    return {latestStatus, latestTs};
+}
+
+QString TestsView::latestResultForCase(const QString& tcId, const QString& planId, const QString& buildId) const {
+    return latestExecutionForCase(tcId, planId, buildId).first;
+}
+
+QMap<QString, QStringList> TestsView::collectVerifiedReqsByCase() const {
+    QMap<QString, QSet<QString>> reqSets;
+    if (m_ws && m_ws->isOpen()) {
+        for (const auto& lk : m_ws->allLinks()) {
+            if (lk.relation == QLatin1String("verifies") &&
+                lk.sourceType == ArtifactType::TestCase &&
+                lk.targetType == ArtifactType::Requirement) {
+                reqSets[lk.sourceId].insert(lk.targetId);
+            } else if (lk.relation == QLatin1String("verified_by") &&
+                       lk.sourceType == ArtifactType::Requirement &&
+                       lk.targetType == ArtifactType::TestCase) {
+                reqSets[lk.targetId].insert(lk.sourceId);
+            }
+        }
+    }
+    QMap<QString, QStringList> out;
+    for (auto it = reqSets.cbegin(); it != reqSets.cend(); ++it) {
+        QStringList ids(it.value().cbegin(), it.value().cend());
+        ids.sort();
+        out.insert(it.key(), ids);
+    }
+    return out;
 }
 
 bool TestsView::matchesCustomFilter(const TestCase& tc,
                                     const QString& resultStatus,
+                                    const QString& verifiedReqsText,
                                     const QSet<QString>& suspectIds,
                                     const AutoTagConfig& tagCfg,
                                     const LinkTagSummary& linkSummary) const {
@@ -916,49 +1252,91 @@ bool TestsView::matchesCustomFilter(const TestCase& tc,
         tc, tagCfg, linkSummary.linkedIds.contains(tc.id), linkSummary.suspectIds.contains(tc.id));
     const QString tagsText = AutoTagEngine::toFilterText(AutoTagEngine::mergeTags(tc.tags, autoTags));
     return m_filterBar->matches([&](const QString& key) -> QString {
-        if (key == QLatin1String("id"))         return tc.id;
-        if (key == QLatin1String("title"))      return tc.title;
-        if (key == QLatin1String("result"))     return resultStatus;
-        if (key == QLatin1String("priority"))   return tc.importance;
-        if (key == QLatin1String("testType"))   return tc.executionType;
-        if (key == QLatin1String("discipline")) return tc.discipline;
-        if (key == QLatin1String("owner"))      return tc.owner;
-        if (key == QLatin1String("project"))    return projLabel;
-        if (key == QLatin1String("tags"))       return tagsText;
-        if (key == QLatin1String("hasSuspect")) return suspectIds.contains(tc.id) ? QStringLiteral("true") : QStringLiteral("false");
+        if (key == QLatin1String("id"))           return tc.id;
+        if (key == QLatin1String("title"))        return tc.title;
+        if (key == QLatin1String("verifiedReqs")) return verifiedReqsText;
+        if (key == QLatin1String("result"))       return resultStatus;
+        if (key == QLatin1String("priority"))      return tc.importance;
+        if (key == QLatin1String("executionType")) return tc.executionType;
+        if (key == QLatin1String("testLevel"))     return tc.testLevel;
+        if (key == QLatin1String("testType"))      return tc.executionType;
+        if (key == QLatin1String("discipline"))    return tc.discipline;
+        if (key == QLatin1String("owner"))        return tc.owner;
+        if (key == QLatin1String("project"))      return projLabel;
+        if (key == QLatin1String("tags"))         return tagsText;
+        if (key == QLatin1String("hasSuspect"))   return suspectIds.contains(tc.id) ? QStringLiteral("true") : QStringLiteral("false");
         return {};
     });
 }
 
 // ---------------------------------------------------------------------------
-// Tab 0 Logic: Test Cases
+// Coverage Metrics
+// ---------------------------------------------------------------------------
+void TestsView::rebuildCoverageMetrics() {
+    m_totalReqs = 0;
+    m_coveredReqs = 0;
+
+    if (!m_ws || !m_ws->isOpen()) {
+        updateStatusMetrics();
+        return;
+    }
+
+    const bool incSubs = m_includeSubsCheck ? m_includeSubsCheck->isChecked() : true;
+    const auto reqs = m_ws->collectRequirements(m_projectPath, incSubs);
+
+    for (const auto& r : reqs) {
+        if (r.itemKind == QLatin1String("Heading")) continue;
+        ++m_totalReqs;
+        if (m_ws->index().hasTestCoverage(r.id)) {
+            ++m_coveredReqs;
+        }
+    }
+
+    updateStatusMetrics();
+}
+
+// ---------------------------------------------------------------------------
+// Unified Test Library & Execution Table (13 columns; Suites live in OutlineDock)
 // ---------------------------------------------------------------------------
 void TestsView::rebuildCasesTree() {
     const bool wasSorting = m_casesTree->isSortingEnabled();
     m_casesTree->setSortingEnabled(false);
-    m_casesTree->clear();
+    {
+        const QSignalBlocker b(m_casesTree);
+        m_casesTree->clear();
+    }
+
+    m_visibleCasesTotal = 0;
+    m_visibleCasesPassed = 0;
+    m_visibleCasesFailed = 0;
+    m_visibleCasesBlocked = 0;
+
     if (!m_ws || !m_ws->isOpen()) {
         m_casesTree->setSortingEnabled(wasSorting);
+        updateStatusMetrics();
         return;
     }
 
     const QString planId = activePlanFilterId();
+    const QString buildId = activeBuildId();
     const QSet<QString> planAllowed = allowedCaseIdsForPlan(planId);
+    const QSet<QString> suiteAllowed = allowedSuiteIdsForFilter();
+    const bool hasSuiteFilter = !m_activeSuiteFilterId.isEmpty();
+
     const QString q = m_globalFilterEdit->text().trimmed().toLower();
-    const int colIdx = (m_tabs && m_tabs->currentIndex() == 0 && m_filterFieldCombo)
-        ? m_filterFieldCombo->currentData().toInt()
-        : -1;
-    const bool flatList = AppSettings::testsFlatList();
+    const int colIdx = m_filterFieldCombo ? m_filterFieldCombo->currentData().toInt() : -1;
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
-    const bool isFiltered = !planId.isEmpty() || !q.isEmpty() || useCustomFilter;
     const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
     const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+    const auto verifiedReqsByCase = collectVerifiedReqsByCase();
+
     auto badgesForCase = [&](const TestCase& tc) -> QList<TagBadge> {
         const auto autoTags = AutoTagEngine::evaluateTestCase(
             tc, tagCfg, linkSummary.linkedIds.contains(tc.id), linkSummary.suspectIds.contains(tc.id));
         return AutoTagEngine::mergeTags(tc.tags, autoTags);
     };
-    m_casesTree->setRootIsDecorated(!flatList);
+    m_casesTree->setRootIsDecorated(false);
+    m_casesTree->setUniformRowHeights(AppSettings::testsWrappedColumns().isEmpty());
 
     QSet<QString> suspectIds;
     if (useCustomFilter) {
@@ -978,31 +1356,46 @@ void TestsView::rebuildCasesTree() {
     QMap<QString, TestSuite> suiteById;
     for (const auto& s : m_suites) suiteById.insert(s.id, s);
 
+    auto suiteLabelFor = [&](const QString& suiteId) -> QString {
+        if (suiteId.isEmpty()) return QStringLiteral("—");
+        const auto it = suiteById.constFind(suiteId);
+        if (it == suiteById.constEnd()) return suiteId;
+        const QString t = it.value().title.trimmed();
+        return t.isEmpty() ? it.value().id : t;
+    };
+
     QList<TestCase> matchedCases;
-    QSet<QString> neededSuites;
     for (const auto& tc : m_cases) {
         if (!planId.isEmpty() && !planAllowed.contains(tc.id)) continue;
+        if (hasSuiteFilter && !suiteAllowed.contains(tc.suiteId)) continue;
 
-        const QString lastRes = latestResultForCase(tc.id, planId);
+        const auto [lastRes, lastTs] = latestExecutionForCase(tc.id, planId, buildId);
+        const QString lastRunDate = lastTs.isEmpty() ? QStringLiteral("—") : lastTs.left(10);
+        const QString verifiedStr = verifiedReqsByCase.value(tc.id).join(QStringLiteral(", "));
+        const QString suiteStr = suiteLabelFor(tc.suiteId);
         const QString projLabel = m_ws->projectDisplayLabel(tc.projectPath);
         const QString statusSteps = AppSettings::testsShowStepCount()
             ? QStringLiteral("%1 (%2)").arg(tc.status).arg(tc.steps.size())
             : tc.status;
         const QString plansStr = plansByCase.value(tc.id).join(QStringLiteral(", "));
+        const QString typeStr = tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType;
 
         if (!q.isEmpty()) {
             auto colText = [&](int col) -> QString {
                 switch (col) {
-                case 0: return tc.id;
-                case 1: return tc.title;
-                case 2: return projLabel;
-                case 3: return tc.importance;
-                case 4: return tc.testLevel;
-                case 5: return statusSteps;
-                case 6: return lastRes;
-                case 7: return plansStr;
-                case 8: return tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType;
-                case 9: return AutoTagEngine::toPlainText(badgesForCase(tc));
+                case 0:  return tc.id;
+                case 1:  return tc.title;
+                case 2:  return verifiedStr;
+                case 3:  return lastRes;
+                case 4:  return lastRunDate;
+                case 5:  return tc.importance;
+                case 6:  return statusSteps;
+                case 7:  return suiteStr;
+                case 8:  return plansStr;
+                case 9:  return projLabel;
+                case 10: return tc.testLevel;
+                case 11: return typeStr;
+                case 12: return AutoTagEngine::toPlainText(badgesForCase(tc));
                 default: return {};
                 }
             };
@@ -1020,94 +1413,73 @@ void TestsView::rebuildCasesTree() {
             }
             if (!match) continue;
         }
-        if (!matchesCustomFilter(tc, lastRes, suspectIds, tagCfg, linkSummary)) continue;
+        if (!matchesCustomFilter(tc, lastRes, verifiedStr, suspectIds, tagCfg, linkSummary)) continue;
+
+        ++m_visibleCasesTotal;
+        if (lastRes == QLatin1String("Pass")) ++m_visibleCasesPassed;
+        else if (lastRes == QLatin1String("Fail")) ++m_visibleCasesFailed;
+        else if (lastRes == QLatin1String("Blocked")) ++m_visibleCasesBlocked;
 
         matchedCases.append(tc);
-        if (!flatList && !tc.suiteId.isEmpty()) {
-            QString cur = tc.suiteId;
-            QSet<QString> guard;
-            while (!cur.isEmpty() && suiteById.contains(cur) && !guard.contains(cur)) {
-                guard.insert(cur);
-                neededSuites.insert(cur);
-                cur = suiteById.value(cur).parentSuiteId;
-            }
-        }
     }
 
-    const bool boldSuites = AppSettings::testsBoldSuites();
-    const QFont suiteFont = AppSettings::makeBoldFont(m_casesTree->font());
-    QMap<QString, QTreeWidgetItem*> suiteNodes;
-    if (!flatList) {
-        for (const auto& s : m_suites) {
-            if (isFiltered && !neededSuites.contains(s.id)) continue;
-            auto* item = new SortableTreeWidgetItem();
-            item->setText(0, s.id);
-            item->setIcon(0, IconProvider::testSuite());
-            item->setText(1, s.title);
-            item->setText(2, m_ws->projectDisplayLabel(s.projectPath));
-            item->setText(3, QStringLiteral("—"));
-            item->setText(4, QStringLiteral("—"));
-            item->setText(5, tr("Suite"));
-            item->setText(6, QStringLiteral("—"));
-            item->setText(7, QStringLiteral("—"));
-            item->setText(8, tr("Test Suite"));
-            item->setIcon(8, IconProvider::testSuite());
-            item->setData(0, kRoleNodeId, s.id);
-            item->setData(0, kRoleIsSuite, true);
-            if (boldSuites) {
-                item->setFont(0, suiteFont);
-                item->setFont(1, suiteFont);
-            }
-            suiteNodes.insert(s.id, item);
-        }
-
-        for (const auto& s : m_suites) {
-            if (!suiteNodes.contains(s.id)) continue;
-            if (!s.parentSuiteId.isEmpty() && suiteNodes.contains(s.parentSuiteId) && s.parentSuiteId != s.id) {
-                suiteNodes[s.parentSuiteId]->addChild(suiteNodes[s.id]);
-            } else {
-                m_casesTree->addTopLevelItem(suiteNodes[s.id]);
-            }
-        }
-    }
-
+    const bool showTitleIcons = AppSettings::showTitleIcons();
+    QTreeWidgetItem* activeCaseItem = nullptr;
     for (const auto& tc : matchedCases) {
-        const QString lastRes = latestResultForCase(tc.id, planId);
+        const auto [lastRes, lastTs] = latestExecutionForCase(tc.id, planId, buildId);
+        const QString lastRunDate = lastTs.isEmpty() ? QStringLiteral("—") : lastTs.left(10);
+        const QString verifiedStr = verifiedReqsByCase.value(tc.id).join(QStringLiteral(", "));
+        const QString suiteStr = suiteLabelFor(tc.suiteId);
         const QString projLabel = m_ws->projectDisplayLabel(tc.projectPath);
         const QString statusSteps = AppSettings::testsShowStepCount()
             ? QStringLiteral("%1 (%2)").arg(tc.status).arg(tc.steps.size())
             : tc.status;
         const QString plansStr = plansByCase.value(tc.id).join(QStringLiteral(", "));
+        const QString typeStr = tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType;
 
         auto* item = new SortableTreeWidgetItem();
         item->setText(0, tc.id);
-        item->setIcon(0, IconProvider::testCase());
         item->setText(1, tc.title);
-        item->setText(2, projLabel);
-        item->setText(3, tc.importance);
-        item->setText(4, tc.testLevel);
-        item->setText(5, statusSteps);
-        item->setText(6, lastRes);
-        item->setIcon(6, IconProvider::testResult(lastRes));
-        item->setText(7, plansStr.isEmpty() ? QStringLiteral("—") : plansStr);
-        item->setText(8, tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType);
-        item->setIcon(8, IconProvider::testCase());
-        TagPillDelegate::setBadges(item, 9, badgesForCase(tc));
+        if (showTitleIcons) {
+            item->setIcon(1, IconProvider::testCase());
+        }
+        item->setText(2, verifiedStr.isEmpty() ? QStringLiteral("—") : verifiedStr);
+        item->setText(3, lastRes);
+        item->setIcon(3, IconProvider::testResult(lastRes));
+        item->setText(4, lastRunDate);
+        item->setData(4, kSortKeyRole, lastTs);
+        item->setText(5, tc.importance);
+        item->setText(6, statusSteps);
+        item->setText(7, suiteStr);
+        item->setText(8, plansStr.isEmpty() ? QStringLiteral("—") : plansStr);
+        item->setText(9, projLabel);
+        item->setText(10, tc.testLevel);
+        item->setText(11, typeStr);
+        item->setIcon(11, IconProvider::testCase());
+        const QList<TagBadge> badges = badgesForCase(tc);
+        TagPillDelegate::setBadges(item, 12, badges);
+        if (AppSettings::highlightAutoTagText()) {
+            if (const auto tagColor = TagRenderer::dominantAutoTagTextColor(badges, m_casesTree->palette())) {
+                const QBrush tagBrush(*tagColor);
+                item->setForeground(0, tagBrush);
+                item->setForeground(1, tagBrush);
+            }
+        }
 
         const QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, tc.id);
         item->setToolTip(0, tip);
         item->setToolTip(1, tip);
+        if (!verifiedStr.isEmpty()) item->setToolTip(2, verifiedStr);
         item->setData(0, kRoleNodeId, tc.id);
         item->setData(0, kRoleIsSuite, false);
 
-        if (!flatList && !tc.suiteId.isEmpty() && suiteNodes.contains(tc.suiteId)) {
-            suiteNodes[tc.suiteId]->addChild(item);
-        } else {
-            m_casesTree->addTopLevelItem(item);
+        m_casesTree->addTopLevelItem(item);
+
+        if (!m_selectedCaseId.isEmpty() && tc.id == m_selectedCaseId) {
+            activeCaseItem = item;
         }
     }
 
-    if (!flatList) m_casesTree->expandAll();
     m_casesTree->setSortingEnabled(wasSorting);
     if (m_casesCols && m_casesCols->hasSavedWidths()) {
         m_casesCols->applySavedWidths();
@@ -1118,8 +1490,21 @@ void TestsView::rebuildCasesTree() {
         if (m_casesCols) m_casesCols->runWithoutSaving(doFit);
         else doFit();
     }
+    applyWrappedColumns(m_casesTree, AppSettings::testsWrappedColumns(), {3, 5, 6, 12}, true);
+
+    if (activeCaseItem) {
+        const QSignalBlocker b(m_casesTree);
+        m_casesTree->setCurrentItem(activeCaseItem);
+    } else {
+        m_selectedCaseId.clear();
+    }
+    updateToolbarState();
+    updateStatusMetrics();
 }
 
+// ---------------------------------------------------------------------------
+// Suite & Test Case CRUD
+// ---------------------------------------------------------------------------
 void TestsView::promptNewSuite(const QString& parentSuiteId) {
     if (!m_ws || !m_ws->isOpen()) return;
     bool ok = false;
@@ -1136,8 +1521,8 @@ void TestsView::promptNewSuite(const QString& parentSuiteId) {
     s.parentSuiteId = parentSuiteId;
     s.title = title.trimmed();
     m_ws->saveTestSuite(m_projectPath, s);
-    m_tabs->setCurrentIndex(0);
     refresh();
+    emit testStructureChanged();
 }
 
 void TestsView::promptRenameSuite(const QString& suiteId) {
@@ -1151,6 +1536,7 @@ void TestsView::promptRenameSuite(const QString& suiteId) {
         s.title = title.trimmed();
         m_ws->saveTestSuite(s.projectPath, s);
         refresh();
+        emit testStructureChanged();
         return;
     }
 }
@@ -1175,8 +1561,18 @@ void TestsView::promptNewTestCase(const QString& suiteIdOverride) {
     titleEdit->setPlaceholderText(tr("e.g., Verify Contactor Opening Time Under Overtemperature"));
 
     auto* levelCombo = new QComboBox(&dlg);
-    levelCombo->addItems(testLevels());
-    levelCombo->setCurrentText(QStringLiteral("System"));
+    for (const QString& code : testLevels()) {
+        levelCombo->addItem(testLevelDisplayName(code), code);
+    }
+    const int sysLvlIdx = levelCombo->findData(QStringLiteral("System"));
+    if (sysLvlIdx >= 0) levelCombo->setCurrentIndex(sysLvlIdx);
+
+    auto* levelHintLbl = new QLabel(testLevelShortDescription(levelCombo->currentData().toString()), &dlg);
+    levelHintLbl->setWordWrap(true);
+    levelHintLbl->setForegroundRole(QPalette::PlaceholderText);
+    connect(levelCombo, &QComboBox::currentIndexChanged, &dlg, [levelCombo, levelHintLbl]() {
+        levelHintLbl->setText(testLevelShortDescription(levelCombo->currentData().toString()));
+    });
 
     auto* execCombo = new QComboBox(&dlg);
     for (const QString& code : testExecutionTypes()) {
@@ -1193,13 +1589,14 @@ void TestsView::promptNewTestCase(const QString& suiteIdOverride) {
     form->addRow(tr("Test Suite:"), suiteCombo);
     form->addRow(tr("Title *:"), titleEdit);
     form->addRow(tr("Verification Level *:"), levelCombo);
+    form->addRow(QString(), levelHintLbl);
     form->addRow(tr("Execution Method *:"), execCombo);
     form->addRow(QString(), hintLbl);
     form->addRow(tr("Execution Detail:"), execDetailEdit);
 
     auto adaptExec = [&]() {
         const QString et = execCombo->currentData().toString();
-        hintLbl->setText(testCaseExecutionGuidance(et));
+        hintLbl->setText(testExecutionTypeShortDescription(et));
         const auto defs = testCaseExecutionFields(et);
         if (!defs.isEmpty()) {
             activeDetailKey = defs.first().key;
@@ -1233,7 +1630,7 @@ void TestsView::promptNewTestCase(const QString& suiteIdOverride) {
     tc.id = m_ws->repo().nextArtifactId(m_projectPath, prefix, QStringLiteral("TC"), QStringLiteral("tests/cases"));
     tc.suiteId = suiteCombo->currentData().toString();
     tc.title = titleEdit->text().trimmed();
-    tc.testLevel = levelCombo->currentText();
+    tc.testLevel = levelCombo->currentData().toString();
     tc.executionType = execCombo->currentData().toString();
     if (!activeDetailKey.isEmpty() && !execDetailEdit->text().trimmed().isEmpty()) {
         tc.typeFields.insert(activeDetailKey, execDetailEdit->text().trimmed());
@@ -1241,7 +1638,7 @@ void TestsView::promptNewTestCase(const QString& suiteIdOverride) {
     tc.steps.append({1, tr("Apply test stimulus"), {}, tr("System responds within specification")});
     m_ws->saveTestCase(m_projectPath, tc);
 
-    // If a specific Test Plan is active in the toolbar, automatically include the new case in it
+    // If a specific Test Plan is active, automatically include the new case in it
     const QString activePlan = activePlanFilterId();
     if (!activePlan.isEmpty()) {
         if (auto tp = m_ws->findTestPlanById(activePlan)) {
@@ -1253,6 +1650,7 @@ void TestsView::promptNewTestCase(const QString& suiteIdOverride) {
     }
 
     refresh();
+    emit testStructureChanged();
     emit requestOpenNewArtifactEditor(tc.id);
 }
 
@@ -1264,12 +1662,12 @@ void TestsView::deleteSuiteOrCase(const QString& id, bool isSuite) {
         if (QMessageBox::question(this, tr("Delete Test Case"),
                                   tr("Delete Test Case %1?").arg(tc->id)) != QMessageBox::Yes) return;
         m_ws->deleteTestCase(tc->projectPath, tc->id);
-        if (m_selectedCaseId == id) m_selectedCaseId.clear();
-        if (m_runnerCaseId == id) {
-            m_runnerCaseId.clear();
-            m_runnerStack->setCurrentIndex(0);
+        if (m_selectedCaseId == id) {
+            m_selectedCaseId.clear();
+            updateToolbarState();
         }
         refresh();
+        emit testStructureChanged();
     } else {
         for (const auto& s : m_suites) {
             if (s.id != id) continue;
@@ -1277,7 +1675,9 @@ void TestsView::deleteSuiteOrCase(const QString& id, bool isSuite) {
                                       tr("Delete Test Suite %1?").arg(s.id)) != QMessageBox::Yes) return;
             m_ws->deleteTestSuite(s.projectPath, s.id);
             if (m_selectedSuiteId == id) m_selectedSuiteId.clear();
+            if (m_activeSuiteFilterId == id) m_activeSuiteFilterId.clear();
             refresh();
+            emit testStructureChanged();
             return;
         }
     }
@@ -1294,340 +1694,15 @@ void TestsView::toggleCaseInPlan(const QString& tcId, const QString& planId, boo
     }
     m_ws->saveTestPlan(tp->projectPath, *tp);
     refresh();
+    emit testStructureChanged();
 }
 
 // ---------------------------------------------------------------------------
-// Tab 1 Logic: Run Tests
+// Test Plans & Builds CRUD
 // ---------------------------------------------------------------------------
-void TestsView::rebuildExecBuildCombo() {
-    const QString prevBuild = m_execBuildCombo->currentData().toString();
-    const QString planId = activePlanFilterId();
-    QSignalBlocker blocker(m_execBuildCombo);
-    m_execBuildCombo->clear();
-
-    bool hasPlan = false;
-    if (!planId.isEmpty()) {
-        for (const auto& p : m_plans) {
-            if (p.id == planId) {
-                hasPlan = true;
-                for (const auto& b : p.builds) {
-                    m_execBuildCombo->addItem(QStringLiteral("%1 (%2)").arg(b.name, b.id), b.id);
-                }
-                break;
-            }
-        }
-    }
-    if (m_execBuildCombo->count() == 0) {
-        m_execBuildCombo->addItem(tr("Default"), QStringLiteral("DEFAULT"));
-    }
-    const int restoreIdx = m_execBuildCombo->findData(prevBuild);
-    if (restoreIdx >= 0) m_execBuildCombo->setCurrentIndex(restoreIdx);
-    m_btnAddBuild->setEnabled(hasPlan);
-}
-
-void TestsView::rebuildExecutionTree() {
-    const bool wasSorting = m_execTree->isSortingEnabled();
-    m_execTree->setSortingEnabled(false);
-    m_execTree->clear();
-
-    const QString planId = activePlanFilterId();
-    const QString buildId = m_execBuildCombo->currentData().toString();
-    const QSet<QString> allowedCases = allowedCaseIdsForPlan(planId);
-    const bool flatList = AppSettings::testsFlatList();
-    m_execTree->setRootIsDecorated(!flatList);
-
-    const bool boldSuites = AppSettings::testsBoldSuites();
-    const QFont suiteFont = AppSettings::makeBoldFont(m_execTree->font());
-    QMap<QString, QTreeWidgetItem*> suiteNodes;
-    if (!flatList) {
-        for (const auto& s : m_suites) {
-            auto* item = new SortableTreeWidgetItem();
-            item->setText(0, s.id);
-            item->setIcon(0, IconProvider::testSuite());
-            item->setText(1, s.title);
-            item->setText(2, QStringLiteral("—"));
-            item->setText(3, tr("Test Suite"));
-            item->setIcon(3, IconProvider::testSuite());
-            item->setData(0, kRoleNodeId, s.id);
-            item->setData(0, kRoleIsSuite, true);
-            if (boldSuites) {
-                item->setFont(0, suiteFont);
-                item->setFont(1, suiteFont);
-            }
-            suiteNodes.insert(s.id, item);
-        }
-    }
-
-    int total = 0, passed = 0, failed = 0, blocked = 0;
-    QTreeWidgetItem* firstCaseItem = nullptr;
-    QTreeWidgetItem* activeCaseItem = nullptr;
-
-    const QString q = m_globalFilterEdit->text().trimmed().toLower();
-    const int colIdx = (m_tabs && m_tabs->currentIndex() == 1 && m_filterFieldCombo)
-        ? m_filterFieldCombo->currentData().toInt()
-        : -1;
-    const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
-    const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
-    const LinkTagSummary linkSummary = m_ws ? m_ws->collectLinkTagSummary() : LinkTagSummary{};
-
-    QSet<QString> suspectIds;
-    if (useCustomFilter && m_ws && m_ws->isOpen()) {
-        for (const auto& sl : m_ws->index().allSuspectLinks()) {
-            suspectIds.insert(sl.sourceId);
-            suspectIds.insert(sl.targetId);
-        }
-    }
-
-    QMap<QString, TestSuite> suiteById;
-    for (const auto& s : m_suites) suiteById.insert(s.id, s);
-    QSet<QString> neededSuites;
-
-    for (const auto& tc : m_cases) {
-        if (!planId.isEmpty() && !allowedCases.contains(tc.id)) continue;
-        const QString status = latestResultForCase(tc.id, planId, buildId);
-        if (!q.isEmpty()) {
-            auto execColText = [&](int col) -> QString {
-                switch (col) {
-                case 0: return tc.id;
-                case 1: return tc.title;
-                case 2: return status;
-                case 3: return tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType;
-                default: return {};
-                }
-            };
-            bool match = false;
-            if (colIdx >= 0) {
-                match = execColText(colIdx).toLower().contains(q);
-            } else {
-                for (int c = 0; c < m_execTree->columnCount(); ++c) {
-                    if (m_execTree->isColumnHidden(c)) continue;
-                    if (execColText(c).toLower().contains(q)) {
-                        match = true;
-                        break;
-                    }
-                }
-            }
-            if (!match) continue;
-        }
-        if (!matchesCustomFilter(tc, status, suspectIds, tagCfg, linkSummary)) continue;
-
-        ++total;
-        if (status == QLatin1String("Pass")) ++passed;
-        else if (status == QLatin1String("Fail")) ++failed;
-        else if (status == QLatin1String("Blocked")) ++blocked;
-
-        auto* item = new SortableTreeWidgetItem();
-        item->setText(0, tc.id);
-        item->setIcon(0, IconProvider::testCase());
-        item->setText(1, tc.title);
-        item->setText(2, status);
-        item->setIcon(2, IconProvider::testResult(status));
-        item->setText(3, tc.executionType.trimmed().isEmpty() ? tr("Test Case") : tc.executionType);
-        item->setIcon(3, IconProvider::testCase());
-        item->setData(0, kRoleNodeId, tc.id);
-        item->setData(0, kRoleIsSuite, false);
-        const QString tip = ArtifactHoverHelper::buildRichHoverHtml(m_ws, tc.id);
-        item->setToolTip(0, tip);
-        item->setToolTip(1, tip);
-
-        if (!flatList && !tc.suiteId.isEmpty() && suiteNodes.contains(tc.suiteId)) {
-            suiteNodes[tc.suiteId]->addChild(item);
-            QString cur = tc.suiteId;
-            QSet<QString> guard;
-            while (!cur.isEmpty() && suiteById.contains(cur) && !guard.contains(cur)) {
-                guard.insert(cur);
-                neededSuites.insert(cur);
-                cur = suiteById.value(cur).parentSuiteId;
-            }
-        } else {
-            m_execTree->addTopLevelItem(item);
-        }
-        if (!firstCaseItem) firstCaseItem = item;
-        if (tc.id == m_runnerCaseId) activeCaseItem = item;
-    }
-
-    if (!flatList) {
-        for (const auto& s : m_suites) {
-            auto* node = suiteNodes[s.id];
-            if (neededSuites.contains(s.id)) {
-                if (!s.parentSuiteId.isEmpty() && suiteNodes.contains(s.parentSuiteId) &&
-                    neededSuites.contains(s.parentSuiteId) && s.parentSuiteId != s.id) {
-                    suiteNodes[s.parentSuiteId]->addChild(node);
-                } else {
-                    m_execTree->addTopLevelItem(node);
-                }
-            } else {
-                delete node;
-            }
-        }
-        m_execTree->expandAll();
-    }
-
-    m_execTree->setSortingEnabled(wasSorting);
-    if (m_execCols && m_execCols->hasSavedWidths()) {
-        m_execCols->applySavedWidths();
-    } else {
-        auto doFit = [&]() {
-            m_execTree->resizeColumnToContents(0);
-            m_execTree->resizeColumnToContents(2);
-            m_execTree->resizeColumnToContents(3);
-            m_execTree->setColumnWidth(0, qBound(70, m_execTree->columnWidth(0), 115));
-            m_execTree->setColumnWidth(2, qBound(68, m_execTree->columnWidth(2), 110));
-            m_execTree->setColumnWidth(3, qBound(70, m_execTree->columnWidth(3), 110));
-            const int vpW = m_execTree->viewport() ? m_execTree->viewport()->width() : 0;
-            m_execTree->setColumnWidth(1, std::max(180, vpW - m_execTree->columnWidth(0) - m_execTree->columnWidth(2) - m_execTree->columnWidth(3) - 8));
-        };
-        if (m_execCols) m_execCols->runWithoutSaving(doFit);
-        else doFit();
-    }
-
-    const int notRun = total - passed - failed - blocked;
-    m_execProgressBar->setRange(0, qMax(1, total));
-    m_execProgressBar->setValue(passed);
-    m_execProgressLabel->setText(
-        tr("Pass: %1  ·  Fail: %2  ·  Blocked: %3  ·  Not Run: %4")
-            .arg(passed).arg(failed).arg(blocked).arg(notRun));
-
-    if (activeCaseItem) {
-        const QSignalBlocker b(m_execTree);
-        m_execTree->setCurrentItem(activeCaseItem);
-    } else if (firstCaseItem && m_runnerCaseId.isEmpty()) {
-        m_execTree->setCurrentItem(firstCaseItem);
-    } else if (total == 0) {
-        m_runnerCaseId.clear();
-        m_runnerStack->setCurrentIndex(0);
-    }
-}
-
-void TestsView::loadCaseIntoExecutionRunner(const QString& testCaseId) {
-    m_runnerCaseId = testCaseId;
-    m_lastSavedExecutionId.clear();
-    m_runnerStatusLabel->clear();
-
-    if (!m_ws || testCaseId.isEmpty()) {
-        m_runnerStack->setCurrentIndex(0);
-        return;
-    }
-    const auto tcOpt = m_ws->findTestCaseById(testCaseId);
-    if (!tcOpt) {
-        m_runnerStack->setCurrentIndex(0);
-        return;
-    }
-
-    m_runnerStack->setCurrentIndex(1);
-    const TestCase& tc = *tcOpt;
-
-    m_runnerTitleLabel->setText(QStringLiteral("%1 — %2  (v%3)").arg(tc.id, tc.title, tc.version));
-
-    QStringList ctxParts;
-    if (!tc.preconditions.trimmed().isEmpty()) {
-        ctxParts.append(tr("Preconditions: %1").arg(tc.preconditions.trimmed()));
-    }
-    if (!tc.testEquipment.isEmpty()) {
-        ctxParts.append(tr("Equipment: %1").arg(tc.testEquipment.join(QStringLiteral(", "))));
-    }
-    m_runnerContextLabel->setText(ctxParts.join(QStringLiteral("   ·   ")));
-    m_runnerContextLabel->setVisible(!ctxParts.isEmpty());
-
-    m_runnerDurationSpin->setValue(tc.estimatedDurationMin);
-    m_runnerNotesEdit->clear();
-
-    m_runnerStepsTable->setRowCount(tc.steps.size());
-    for (int i = 0; i < tc.steps.size(); ++i) {
-        const auto& st = tc.steps[i];
-        auto* numIt = new QTableWidgetItem(QString::number(i + 1));
-        numIt->setFlags(numIt->flags() & ~Qt::ItemIsEditable);
-        auto* actIt = new QTableWidgetItem(st.action);
-        actIt->setFlags(actIt->flags() & ~Qt::ItemIsEditable);
-        auto* expIt = new QTableWidgetItem(st.expectedResult);
-        expIt->setFlags(expIt->flags() & ~Qt::ItemIsEditable);
-
-        m_runnerStepsTable->setItem(i, 0, numIt);
-        m_runnerStepsTable->setItem(i, 1, actIt);
-        m_runnerStepsTable->setItem(i, 2, expIt);
-        m_runnerStepsTable->setItem(i, 3, new QTableWidgetItem());
-        m_runnerStepsTable->setItem(i, 4, new QTableWidgetItem());
-
-        auto* resCombo = new QComboBox(m_runnerStepsTable);
-        resCombo->addItems(testExecutionStatuses());
-        resCombo->setCurrentText(QStringLiteral("Pass"));
-        m_runnerStepsTable->setCellWidget(i, 5, resCombo);
-    }
-}
-
-void TestsView::recordExecutionWithStatus(const QString& forcedOverallStatus) {
-    if (!m_ws || m_runnerCaseId.isEmpty()) return;
-
-    const auto tcOpt = m_ws->findTestCaseById(m_runnerCaseId);
-    if (!tcOpt) return;
-
-    TestExecution ex;
-    const QString prefix = projectPrefixFor(m_ws, tcOpt->projectPath);
-    ex.id = m_ws->repo().nextArtifactId(tcOpt->projectPath, prefix, QStringLiteral("TEX"), QStringLiteral("tests/executions"));
-    ex.testCaseId = tcOpt->id;
-    ex.testCaseVersion = tcOpt->version;
-    ex.testPlanId = activePlanFilterId();
-    ex.buildId = m_execBuildCombo->currentData().toString();
-    ex.executedBy = m_runnerTesterEdit->text().trimmed();
-    ex.uutId = m_runnerSerialEdit->text().trimmed();
-    ex.environmentUsed = m_runnerEnvEdit->text().trimmed();
-    ex.actualDurationMin = m_runnerDurationSpin->value();
-    ex.summaryNotes = m_runnerNotesEdit->toPlainText();
-
-    bool anyFail = false;
-    bool anyBlocked = false;
-    bool allPass = (m_runnerStepsTable->rowCount() > 0);
-
-    for (int i = 0; i < m_runnerStepsTable->rowCount(); ++i) {
-        auto* combo = qobject_cast<QComboBox*>(m_runnerStepsTable->cellWidget(i, 5));
-        QString stepStatus = combo ? combo->currentText() : QStringLiteral("Pass");
-        if (forcedOverallStatus == QLatin1String("Pass")) {
-            stepStatus = QStringLiteral("Pass");
-            if (combo) combo->setCurrentText(stepStatus);
-        }
-        if (stepStatus == QLatin1String("Fail")) { anyFail = true; allPass = false; }
-        else if (stepStatus == QLatin1String("Blocked")) { anyBlocked = true; allPass = false; }
-        else if (stepStatus != QLatin1String("Pass")) { allPass = false; }
-
-        TestStepResult sr;
-        sr.stepNumber = i + 1;
-        sr.actualResult = m_runnerStepsTable->item(i, 3) ? m_runnerStepsTable->item(i, 3)->text() : QString();
-        sr.measuredValue = m_runnerStepsTable->item(i, 4) ? m_runnerStepsTable->item(i, 4)->text() : QString();
-        sr.status = stepStatus;
-        ex.stepResults.append(sr);
-    }
-
-    if (!forcedOverallStatus.isEmpty()) {
-        ex.overallStatus = forcedOverallStatus;
-    } else if (anyFail) {
-        ex.overallStatus = QStringLiteral("Fail");
-    } else if (anyBlocked) {
-        ex.overallStatus = QStringLiteral("Blocked");
-    } else if (allPass) {
-        ex.overallStatus = QStringLiteral("Pass");
-    } else {
-        ex.overallStatus = QStringLiteral("NotRun");
-    }
-
-    m_ws->saveTestExecution(tcOpt->projectPath, ex);
-    m_lastSavedExecutionId = ex.id;
-    refresh();
-    m_runnerStatusLabel->setText(tr("Saved %1 (%2)").arg(ex.id, ex.overallStatus));
-}
-
-void TestsView::attachEvidenceToLastExecution() {
-    if (!m_ws || m_runnerCaseId.isEmpty()) return;
-    const QString file = QFileDialog::getOpenFileName(this, tr("Attach Evidence"));
-    if (file.isEmpty()) return;
-    const QString targetId = m_lastSavedExecutionId.isEmpty() ? m_runnerCaseId : m_lastSavedExecutionId;
-    m_ws->attachFileToArtifact(targetId, file, true);
-    m_runnerStatusLabel->setText(tr("Attached to %1").arg(targetId));
-}
-
 void TestsView::reportDefectFromFailure(const QString& explicitCaseId) {
-    const QString tcId = explicitCaseId.isEmpty() ? m_runnerCaseId : explicitCaseId;
-    if (!m_ws || tcId.isEmpty()) return;
-    const auto tcOpt = m_ws->findTestCaseById(tcId);
+    if (!m_ws || explicitCaseId.isEmpty()) return;
+    const auto tcOpt = m_ws->findTestCaseById(explicitCaseId);
     if (!tcOpt) return;
 
     WorkItem defect;
@@ -1637,139 +1712,111 @@ void TestsView::reportDefectFromFailure(const QString& explicitCaseId) {
     defect.summary = tr("Test Failure: %1 — %2").arg(tcOpt->id, tcOpt->title);
     defect.priority = QStringLiteral("P2-High");
     defect.severity = QStringLiteral("Critical");
-    defect.foundIn = m_execBuildCombo->currentText();
-    defect.environment = m_runnerEnvEdit->text().trimmed();
-    defect.description = tr("Test Case: %1\nUnit: %2\nNotes:\n%3")
-        .arg(tcOpt->id, m_runnerSerialEdit->text().trimmed(), m_runnerNotesEdit->toPlainText());
+    defect.foundIn = m_execBuildCombo ? m_execBuildCombo->currentText() : QString();
+    defect.description = tr("Test Case: %1\nTitle: %2").arg(tcOpt->id, tcOpt->title);
     m_ws->saveWorkItem(tcOpt->projectPath, defect);
     m_ws->addLink(defect.id, tcOpt->id, QStringLiteral("relates_to"));
     emit requestOpenNewArtifactEditor(defect.id);
 }
 
-void TestsView::promptQuickAddBuild() {
-    const QString planId = activePlanFilterId();
+void TestsView::promptQuickAddBuild(const QString& planIdOverride) {
+    const QString planId = planIdOverride.isEmpty() ? activePlanFilterId() : planIdOverride;
     if (!m_ws || planId.isEmpty()) return;
     auto tpOpt = m_ws->findTestPlanById(planId);
     if (!tpOpt) return;
 
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("Add Build"));
+    dlg.setWindowTitle(tr("Add / Attach Test Build"));
+    dlg.resize(460, 290);
     auto* form = new QFormLayout(&dlg);
-    auto* idEd = new QLineEdit(QStringLiteral("BUILD-%1").arg(tpOpt->builds.size() + 1, 2, 10, QLatin1Char('0')), &dlg);
+
+    auto* modeCombo = new QComboBox(&dlg);
+    modeCombo->addItem(tr("Create New Test Build"), QStringLiteral("new"));
+    const QList<TestBuild> allBuilds = m_ws->collectTestBuilds(QString(), true);
+    QList<TestBuild> attachable;
+    for (const auto& b : allBuilds) {
+        if (!tpOpt->buildIds.contains(b.id)) attachable.append(b);
+    }
+    if (!attachable.isEmpty()) {
+        modeCombo->addItem(tr("Attach Existing Test Build"), QStringLiteral("existing"));
+    }
+
+    auto* existingCombo = new QComboBox(&dlg);
+    for (const auto& b : attachable) {
+        existingCombo->addItem(QStringLiteral("%1 — %2 (HW: %3, FW: %4)")
+                                   .arg(b.id, b.name,
+                                        b.hardwareRev.isEmpty() ? QStringLiteral("—") : b.hardwareRev,
+                                        b.firmwareRev.isEmpty() ? QStringLiteral("—") : b.firmwareRev),
+                               b.id);
+    }
+
     auto* nameEd = new QLineEdit(&dlg);
+    nameEd->setPlaceholderText(tr("e.g., Proto Rev B / FW v1.2"));
+    auto* statusCombo = new QComboBox(&dlg);
+    statusCombo->addItems(testBuildStatuses());
+    statusCombo->setCurrentText(QStringLiteral("Active"));
     auto* hwEd = new QLineEdit(&dlg);
     auto* fwEd = new QLineEdit(&dlg);
     auto* dateEd = new QLineEdit(QDate::currentDate().toString(Qt::ISODate), &dlg);
-    form->addRow(tr("Build ID *:"), idEd);
-    form->addRow(tr("Name *:"), nameEd);
+
+    form->addRow(tr("Mode:"), modeCombo);
+    form->addRow(tr("Existing Build:"), existingCombo);
+    form->addRow(tr("Build Name *:"), nameEd);
+    form->addRow(tr("Status:"), statusCombo);
     form->addRow(tr("Hardware Rev:"), hwEd);
     form->addRow(tr("Firmware / SW:"), fwEd);
-    form->addRow(tr("Date:"), dateEd);
+    form->addRow(tr("Release Date:"), dateEd);
+
+    auto syncMode = [&]() {
+        const bool isNew = (modeCombo->currentData().toString() == QLatin1String("new"));
+        form->setRowVisible(existingCombo, !isNew);
+        form->setRowVisible(nameEd, isNew);
+        form->setRowVisible(statusCombo, isNew);
+        form->setRowVisible(hwEd, isNew);
+        form->setRowVisible(fwEd, isNew);
+        form->setRowVisible(dateEd, isNew);
+    };
+    connect(modeCombo, &QComboBox::currentIndexChanged, &dlg, syncMode);
+    syncMode();
 
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
     form->addRow(bb);
     connect(bb, &QDialogButtonBox::accepted, &dlg, [&]() {
-        if (idEd->text().trimmed().isEmpty() || nameEd->text().trimmed().isEmpty()) return;
+        if (modeCombo->currentData().toString() == QLatin1String("new") && nameEd->text().trimmed().isEmpty()) {
+            nameEd->setFocus();
+            return;
+        }
         dlg.accept();
     });
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return;
 
-    tpOpt->builds.append({
-        idEd->text().trimmed(), nameEd->text().trimmed(),
-        dateEd->text().trimmed(), hwEd->text().trimmed(), fwEd->text().trimmed(), {}
-    });
-    m_ws->saveTestPlan(tpOpt->projectPath, *tpOpt);
-    refresh();
-    const int idx = m_execBuildCombo->findData(idEd->text().trimmed());
-    if (idx >= 0) m_execBuildCombo->setCurrentIndex(idx);
-}
-
-// ---------------------------------------------------------------------------
-// Tab 2 Logic: Test Plans
-// ---------------------------------------------------------------------------
-void TestsView::rebuildPlansTable() {
-    const QString q = m_globalFilterEdit->text().trimmed().toLower();
-    const int colIdx = (m_tabs && m_tabs->currentIndex() == 2 && m_filterFieldCombo)
-        ? m_filterFieldCombo->currentData().toInt()
-        : -1;
-
-    m_plansTable->setSortingEnabled(false);
-    m_plansTable->setRowCount(0);
-
-    for (const auto& p : m_plans) {
-        int passed = 0;
-        int failed = 0;
-        for (const QString& tcId : p.testCaseIds) {
-            const QString res = latestResultForCase(tcId, p.id);
-            if (res == QLatin1String("Pass")) ++passed;
-            else if (res == QLatin1String("Fail")) ++failed;
-        }
-        const int total = p.testCaseIds.size();
-        const int pct = total > 0 ? (passed * 100 / total) : 0;
-        const QString progressText = QStringLiteral("%1% (%2/%3)").arg(pct).arg(passed).arg(total);
-        const QString projLabel = m_ws ? m_ws->projectDisplayLabel(p.projectPath) : p.projectPath;
-
-        if (!q.isEmpty()) {
-            auto planColText = [&](int col) -> QString {
-                switch (col) {
-                case 0: return p.id;
-                case 1: return p.title;
-                case 2: return p.milestoneId;
-                case 3: return QString::number(p.builds.size());
-                case 4: return QString::number(total);
-                case 5: return progressText;
-                case 6: return projLabel;
-                case 7: return tr("Test Plan");
-                default: return {};
-                }
-            };
-            bool match = false;
-            if (colIdx >= 0) {
-                match = planColText(colIdx).toLower().contains(q);
-            } else {
-                for (int c = 0; c < m_plansTable->columnCount(); ++c) {
-                    if (m_plansTable->isColumnHidden(c)) continue;
-                    if (planColText(c).toLower().contains(q)) {
-                        match = true;
-                        break;
-                    }
-                }
-            }
-            if (!match) continue;
-        }
-
-        const int row = m_plansTable->rowCount();
-        m_plansTable->insertRow(row);
-        m_plansTable->setItem(row, 0, new QTableWidgetItem(IconProvider::testPlan(), p.id));
-        m_plansTable->setItem(row, 1, new QTableWidgetItem(p.title));
-        m_plansTable->setItem(row, 2, new QTableWidgetItem(p.milestoneId));
-        m_plansTable->setItem(row, 3, new QTableWidgetItem(QString::number(p.builds.size())));
-        m_plansTable->setItem(row, 4, new QTableWidgetItem(QString::number(total)));
-        auto* progIt = new QTableWidgetItem(progressText);
-        if (AppSettings::testsColorizeResults() && total > 0) {
-            if (failed > 0) {
-                progIt->setBackground(statusBgColor(QStringLiteral("Fail")));
-                progIt->setForeground(Qt::black);
-            } else if (passed == total) {
-                progIt->setBackground(statusBgColor(QStringLiteral("Pass")));
-                progIt->setForeground(Qt::black);
-            }
-        }
-        m_plansTable->setItem(row, 5, progIt);
-        m_plansTable->setItem(row, 6, new QTableWidgetItem(projLabel));
-        m_plansTable->setItem(row, 7, new QTableWidgetItem(IconProvider::testPlan(), tr("Test Plan")));
+    QString targetBuildId;
+    if (modeCombo->currentData().toString() == QLatin1String("new")) {
+        const QString targetProj = tpOpt->projectPath.isEmpty() ? m_projectPath : tpOpt->projectPath;
+        const QString prefix = projectPrefixFor(m_ws, targetProj);
+        TestBuild b;
+        b.id = m_ws->nextArtifactId(targetProj, prefix, QStringLiteral("BLD"), QStringLiteral("tests/builds"));
+        b.name = nameEd->text().trimmed();
+        b.status = statusCombo->currentText();
+        b.hardwareRev = hwEd->text().trimmed();
+        b.firmwareRev = fwEd->text().trimmed();
+        b.releaseDate = dateEd->text().trimmed();
+        if (!m_ws->saveTestBuild(targetProj, b)) return;
+        targetBuildId = b.id;
+    } else {
+        targetBuildId = existingCombo->currentData().toString();
     }
 
-    m_plansTable->setSortingEnabled(true);
-    if (m_plansCols && m_plansCols->hasSavedWidths()) {
-        m_plansCols->applySavedWidths();
-    } else {
-        auto doFit = [&]() {
-            fitInteractiveTableColumns(m_plansTable, 1, 240);
-        };
-        if (m_plansCols) m_plansCols->runWithoutSaving(doFit);
-        else doFit();
+    if (!targetBuildId.isEmpty() && !tpOpt->buildIds.contains(targetBuildId)) {
+        tpOpt->buildIds.append(targetBuildId);
+        m_ws->saveTestPlan(tpOpt->projectPath, *tpOpt);
+    }
+    refresh();
+    emit testStructureChanged();
+    if (activePlanFilterId() == planId && m_execBuildCombo && !targetBuildId.isEmpty()) {
+        const int idx = m_execBuildCombo->findData(targetBuildId);
+        if (idx >= 0) m_execBuildCombo->setCurrentIndex(idx);
     }
 }
 
@@ -1809,14 +1856,27 @@ void TestsView::promptNewPlan() {
     tp.title = titleEd->text().trimmed();
     tp.milestoneId = msEd->text().trimmed();
     tp.scope = scopeEd->toPlainText();
-    tp.builds.append({
-        QStringLiteral("BUILD-01"),
-        buildEd->text().trimmed().isEmpty() ? tr("Initial Build") : buildEd->text().trimmed(),
-        QDate::currentDate().toString(Qt::ISODate), QStringLiteral("Rev A"), QStringLiteral("0.1.0"), {}
-    });
+
+    const QString initialBuildName = buildEd->text().trimmed();
+    if (!initialBuildName.isEmpty()) {
+        TestBuild initBuild;
+        initBuild.id = m_ws->nextArtifactId(m_projectPath, prefix, QStringLiteral("BLD"), QStringLiteral("tests/builds"));
+        initBuild.name = initialBuildName;
+        initBuild.status = QStringLiteral("Active");
+        initBuild.hardwareRev = QStringLiteral("Rev A");
+        initBuild.firmwareRev = QStringLiteral("0.1.0");
+        initBuild.releaseDate = QDate::currentDate().toString(Qt::ISODate);
+        if (m_ws->saveTestBuild(m_projectPath, initBuild)) {
+            tp.buildIds.append(initBuild.id);
+        }
+    }
+
     m_ws->saveTestPlan(m_projectPath, tp);
-    m_tabs->setCurrentIndex(2);
+    m_activeSuiteFilterId.clear();
     refresh();
+    const int idx = m_planFilterCombo->findData(tp.id);
+    if (idx >= 0) m_planFilterCombo->setCurrentIndex(idx);
+    emit testStructureChanged();
 }
 
 void TestsView::openPlanDialog(const QString& planId) {
@@ -1827,51 +1887,192 @@ void TestsView::openPlanDialog(const QString& planId) {
 
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("%1 — %2").arg(plan.id, plan.title));
-    dlg.resize(680, 480);
+    dlg.resize(860, 560);
     auto* root = new QVBoxLayout(&dlg);
+    root->setSpacing(8);
 
-    auto* tabs = new QTabWidget(&dlg);
+    // Single-page horizontal splitter (zero nested tabs)
+    auto* split = new QSplitter(Qt::Horizontal, &dlg);
+    split->setChildrenCollapsible(false);
 
-    // Dialog Tab 0: Details
-    auto* detTab = new QWidget(tabs);
-    auto* form = new QFormLayout(detTab);
-    auto* titleEd = new QLineEdit(plan.title, detTab);
-    auto* msEd    = new QLineEdit(plan.milestoneId, detTab);
-    auto* scopeEd = new QTextEdit(detTab); scopeEd->setPlainText(plan.scope); scopeEd->setMaximumHeight(80);
-    auto* entryEd = new QTextEdit(detTab); entryEd->setPlainText(plan.entryCriteria); entryEd->setMaximumHeight(65);
-    auto* exitEd  = new QTextEdit(detTab); exitEd->setPlainText(plan.exitCriteria); exitEd->setMaximumHeight(65);
+    // Left pane: Plan Details + First-Class Test Builds
+    auto* leftPane = new QWidget(split);
+    auto* leftLay = new QVBoxLayout(leftPane);
+    leftLay->setContentsMargins(0, 0, 4, 0);
+    leftLay->setSpacing(8);
+
+    auto* detBox = new QGroupBox(tr("Plan Details"), leftPane);
+    auto* form = new QFormLayout(detBox);
+    auto* titleEd = new QLineEdit(plan.title, detBox);
+    auto* msEd    = new QLineEdit(plan.milestoneId, detBox);
+    auto* scopeEd = new QTextEdit(detBox); scopeEd->setPlainText(plan.scope); scopeEd->setMaximumHeight(64);
+    auto* entryEd = new QTextEdit(detBox); entryEd->setPlainText(plan.entryCriteria); entryEd->setMaximumHeight(52);
+    auto* exitEd  = new QTextEdit(detBox); exitEd->setPlainText(plan.exitCriteria); exitEd->setMaximumHeight(52);
     form->addRow(tr("Title *:"), titleEd);
     form->addRow(tr("Milestone:"), msEd);
     form->addRow(tr("Scope:"), scopeEd);
     form->addRow(tr("Entry Criteria:"), entryEd);
     form->addRow(tr("Exit Criteria:"), exitEd);
-    tabs->addTab(detTab, IconProvider::testPlan(), tr("Details"));
+    leftLay->addWidget(detBox);
 
-    // Dialog Tab 1: Test Cases (checkable suite tree)
-    auto* casesTab = new QWidget(tabs);
-    auto* cLay = new QVBoxLayout(casesTab);
+    auto* buildsBox = new QGroupBox(tr("Attached Test Builds"), leftPane);
+    auto* bLay = new QVBoxLayout(buildsBox);
+    auto* bBar = new QHBoxLayout();
+    auto* btnNewB = new QPushButton(IconProvider::add(), tr("New Build..."), buildsBox);
+    auto* btnAttachB = new QPushButton(IconProvider::link(), tr("Attach Existing..."), buildsBox);
+    auto* btnOpenB = new QPushButton(IconProvider::editPage(), tr("Open Build"), buildsBox);
+    auto* btnRemB = new QPushButton(IconProvider::del(), tr("Detach"), buildsBox);
+    bBar->addWidget(btnNewB);
+    bBar->addWidget(btnAttachB);
+    bBar->addWidget(btnOpenB);
+    bBar->addWidget(btnRemB);
+    bBar->addStretch();
+    bLay->addLayout(bBar);
+
+    auto* bTable = new QTableWidget(0, 5, buildsBox);
+    bTable->setHorizontalHeaderLabels({tr("Build ID"), tr("Name"), tr("Hardware Rev"), tr("Firmware / SW"), tr("Date")});
+    styleCompactTable(bTable);
+    bTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    bTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    bTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    configureInteractiveHeader(bTable->horizontalHeader(), 40);
+    bTable->setColumnWidth(0, 96);
+    bTable->setColumnWidth(1, 130);
+    bTable->setColumnWidth(2, 82);
+    bTable->setColumnWidth(3, 82);
+    bTable->setColumnWidth(4, 86);
+
+    auto appendBuildRow = [&](const QString& bid) {
+        const int r = bTable->rowCount();
+        bTable->insertRow(r);
+        if (const auto bOpt = m_ws->findTestBuildById(bid)) {
+            bTable->setItem(r, 0, new QTableWidgetItem(IconProvider::testBuild(), bOpt->id));
+            bTable->setItem(r, 1, new QTableWidgetItem(bOpt->name));
+            bTable->setItem(r, 2, new QTableWidgetItem(bOpt->hardwareRev));
+            bTable->setItem(r, 3, new QTableWidgetItem(bOpt->firmwareRev));
+            bTable->setItem(r, 4, new QTableWidgetItem(bOpt->releaseDate));
+        } else {
+            bTable->setItem(r, 0, new QTableWidgetItem(bid));
+            bTable->setItem(r, 1, new QTableWidgetItem(tr("(Missing build artifact)")));
+            bTable->setItem(r, 2, new QTableWidgetItem());
+            bTable->setItem(r, 3, new QTableWidgetItem());
+            bTable->setItem(r, 4, new QTableWidgetItem());
+        }
+    };
+    for (const QString& bid : plan.buildIds) {
+        appendBuildRow(bid);
+    }
+    bLay->addWidget(bTable, 1);
+    leftLay->addWidget(buildsBox, 1);
+
+    auto attachedBuildIds = [bTable]() -> QStringList {
+        QStringList ids;
+        for (int r = 0; r < bTable->rowCount(); ++r) {
+            const QString bid = bTable->item(r, 0) ? bTable->item(r, 0)->text().trimmed() : QString();
+            if (!bid.isEmpty() && !ids.contains(bid)) ids.append(bid);
+        }
+        return ids;
+    };
+
+    connect(btnNewB, &QPushButton::clicked, &dlg, [&]() {
+        QDialog nbDlg(&dlg);
+        nbDlg.setWindowTitle(tr("New Test Build"));
+        auto* nbForm = new QFormLayout(&nbDlg);
+        auto* nbName = new QLineEdit(&nbDlg);
+        auto* nbHw = new QLineEdit(&nbDlg);
+        auto* nbFw = new QLineEdit(&nbDlg);
+        auto* nbDate = new QLineEdit(QDate::currentDate().toString(Qt::ISODate), &nbDlg);
+        nbForm->addRow(tr("Name *:"), nbName);
+        nbForm->addRow(tr("Hardware Rev:"), nbHw);
+        nbForm->addRow(tr("Firmware / SW:"), nbFw);
+        nbForm->addRow(tr("Release Date:"), nbDate);
+        auto* nbBb = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &nbDlg);
+        nbForm->addRow(nbBb);
+        connect(nbBb, &QDialogButtonBox::accepted, &nbDlg, [&]() {
+            if (!nbName->text().trimmed().isEmpty()) nbDlg.accept();
+        });
+        connect(nbBb, &QDialogButtonBox::rejected, &nbDlg, &QDialog::reject);
+        if (nbDlg.exec() != QDialog::Accepted) return;
+
+        const QString targetProj = plan.projectPath.isEmpty() ? m_projectPath : plan.projectPath;
+        const QString prefix = projectPrefixFor(m_ws, targetProj);
+        TestBuild b;
+        b.id = m_ws->nextArtifactId(targetProj, prefix, QStringLiteral("BLD"), QStringLiteral("tests/builds"));
+        b.name = nbName->text().trimmed();
+        b.status = QStringLiteral("Active");
+        b.hardwareRev = nbHw->text().trimmed();
+        b.firmwareRev = nbFw->text().trimmed();
+        b.releaseDate = nbDate->text().trimmed();
+        if (m_ws->saveTestBuild(targetProj, b)) {
+            appendBuildRow(b.id);
+        }
+    });
+
+    connect(btnAttachB, &QPushButton::clicked, &dlg, [&]() {
+        const QStringList existing = attachedBuildIds();
+        QStringList labels;
+        QStringList ids;
+        for (const auto& b : m_ws->collectTestBuilds(QString(), true)) {
+            if (existing.contains(b.id)) continue;
+            labels.append(QStringLiteral("%1 — %2").arg(b.id, b.name));
+            ids.append(b.id);
+        }
+        if (ids.isEmpty()) {
+            QMessageBox::information(&dlg, tr("Attach Existing Build"),
+                                     tr("All workspace Test Builds are already attached to this Test Plan."));
+            return;
+        }
+        bool ok = false;
+        const QString chosen = QInputDialog::getItem(&dlg, tr("Attach Existing Test Build"),
+                                                     tr("Select Test Build:"), labels, 0, false, &ok);
+        if (!ok) return;
+        const int idx = labels.indexOf(chosen);
+        if (idx >= 0) appendBuildRow(ids.at(idx));
+    });
+
+    QString buildToOpenAfterDialog;
+    auto openSelectedBuild = [&]() {
+        const int r = bTable->currentRow();
+        if (r < 0 || !bTable->item(r, 0)) return;
+        const QString bid = bTable->item(r, 0)->text().trimmed();
+        if (!bid.isEmpty() && m_ws->findTestBuildById(bid).has_value()) {
+            buildToOpenAfterDialog = bid;
+            dlg.accept();
+        }
+    };
+    connect(btnOpenB, &QPushButton::clicked, &dlg, openSelectedBuild);
+    connect(bTable, &QTableWidget::cellDoubleClicked, &dlg, [&](int, int) { openSelectedBuild(); });
+    connect(btnRemB, &QPushButton::clicked, &dlg, [bTable]() {
+        const int r = bTable->currentRow();
+        if (r >= 0) bTable->removeRow(r);
+    });
+
+    split->addWidget(leftPane);
+
+    // Right pane: Assigned Test Cases (cascading checkable suite/case tree)
+    auto* casesBox = new QGroupBox(tr("Assigned Test Cases"), split);
+    auto* cLay = new QVBoxLayout(casesBox);
     auto* cBar = new QHBoxLayout();
-    auto* caseFilterEd = new QLineEdit(casesTab);
+    auto* caseFilterEd = new QLineEdit(casesBox);
     caseFilterEd->setPlaceholderText(tr("Filter test cases..."));
     caseFilterEd->setClearButtonEnabled(true);
-    auto* btnSelAll = new QPushButton(tr("Select All"), casesTab);
-    auto* btnSelNone = new QPushButton(tr("Clear"), casesTab);
+    auto* btnSelAll = new QPushButton(tr("Select All"), casesBox);
+    auto* btnSelNone = new QPushButton(tr("Clear"), casesBox);
     cBar->addWidget(caseFilterEd, 1);
     cBar->addWidget(btnSelAll);
     cBar->addWidget(btnSelNone);
     cLay->addLayout(cBar);
 
-    auto* caseTree = new QTreeWidget(casesTab);
+    auto* caseTree = new QTreeWidget(casesBox);
     caseTree->setHeaderLabels({tr("Suite / Test Case"), tr("Project")});
     configureInteractiveHeader(caseTree->header(), 40);
-    caseTree->setColumnWidth(0, 280);
-    caseTree->setColumnWidth(1, 110);
+    caseTree->setColumnWidth(0, 260);
+    caseTree->setColumnWidth(1, 100);
     const QSet<QString> assigned(plan.testCaseIds.begin(), plan.testCaseIds.end());
     QMap<QString, QTreeWidgetItem*> suiteNodes;
     for (const auto& s : m_suites) {
         auto* item = new QTreeWidgetItem();
         item->setText(0, QStringLiteral("%1 — %2").arg(s.id, s.title));
-        item->setIcon(0, IconProvider::testSuite());
         item->setText(1, m_ws->projectDisplayLabel(s.projectPath));
         item->setData(0, kRoleNodeId, s.id);
         item->setData(0, kRoleIsSuite, true);
@@ -1889,7 +2090,6 @@ void TestsView::openPlanDialog(const QString& planId) {
     for (const auto& tc : m_cases) {
         auto* item = new QTreeWidgetItem();
         item->setText(0, QStringLiteral("%1 — %2").arg(tc.id, tc.title));
-        item->setIcon(0, IconProvider::testCase());
         item->setText(1, m_ws->projectDisplayLabel(tc.projectPath));
         item->setData(0, kRoleNodeId, tc.id);
         item->setData(0, kRoleIsSuite, false);
@@ -1945,69 +2145,47 @@ void TestsView::openPlanDialog(const QString& planId) {
         };
         for (int i = 0; i < caseTree->topLevelItemCount(); ++i) applyVis(applyVis, caseTree->topLevelItem(i));
     });
-    tabs->addTab(casesTab, IconProvider::testCase(), tr("Test Cases (%1)").arg(plan.testCaseIds.size()));
 
-    // Dialog Tab 2: Builds
-    auto* buildsTab = new QWidget(tabs);
-    auto* bLay = new QVBoxLayout(buildsTab);
-    auto* bBar = new QHBoxLayout();
-    auto* btnAddB = new QPushButton(IconProvider::add(), tr("Add Build"), buildsTab);
-    auto* btnRemB = new QPushButton(IconProvider::del(), tr("Remove"), buildsTab);
-    bBar->addWidget(btnAddB);
-    bBar->addWidget(btnRemB);
-    bBar->addStretch();
-    bLay->addLayout(bBar);
+    split->addWidget(casesBox);
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 1);
+    split->setSizes({430, 390});
+    root->addWidget(split, 1);
 
-    auto* bTable = new QTableWidget(0, 5, buildsTab);
-    bTable->setHorizontalHeaderLabels({tr("Build ID"), tr("Name"), tr("Hardware Rev"), tr("Firmware / SW"), tr("Date")});
-    styleCompactTable(bTable);
-    bTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    configureInteractiveHeader(bTable->horizontalHeader(), 40);
-    bTable->setColumnWidth(0, 100);
-    bTable->setColumnWidth(1, 220);
-    bTable->setColumnWidth(2, 110);
-    bTable->setColumnWidth(3, 110);
-    bTable->setColumnWidth(4, 110);
-    for (const auto& b : plan.builds) {
-        const int r = bTable->rowCount();
-        bTable->insertRow(r);
-        bTable->setItem(r, 0, new QTableWidgetItem(b.id));
-        bTable->setItem(r, 1, new QTableWidgetItem(b.name));
-        bTable->setItem(r, 2, new QTableWidgetItem(b.hardwareRev));
-        bTable->setItem(r, 3, new QTableWidgetItem(b.firmwareRev));
-        bTable->setItem(r, 4, new QTableWidgetItem(b.releaseDate));
-    }
-    bLay->addWidget(bTable, 1);
-
-    connect(btnAddB, &QPushButton::clicked, &dlg, [bTable]() {
-        const int r = bTable->rowCount();
-        bTable->insertRow(r);
-        bTable->setItem(r, 0, new QTableWidgetItem(QStringLiteral("BUILD-%1").arg(r + 1, 2, 10, QLatin1Char('0'))));
-        bTable->setItem(r, 1, new QTableWidgetItem(QObject::tr("New Build")));
-        bTable->setItem(r, 2, new QTableWidgetItem());
-        bTable->setItem(r, 3, new QTableWidgetItem());
-        bTable->setItem(r, 4, new QTableWidgetItem(QDate::currentDate().toString(Qt::ISODate)));
-        bTable->editItem(bTable->item(r, 1));
-    });
-    connect(btnRemB, &QPushButton::clicked, &dlg, [bTable]() {
-        const int r = bTable->currentRow();
-        if (r >= 0) bTable->removeRow(r);
-    });
-    tabs->addTab(buildsTab, IconProvider::testBuild(), tr("Builds (%1)").arg(plan.builds.size()));
-
-    root->addWidget(tabs, 1);
+    // Bottom bar: Delete Plan on left | Save / Cancel on right
+    auto* bottomBar = new QHBoxLayout();
+    auto* btnDelete = new QPushButton(IconProvider::del(), tr("Delete Plan"), &dlg);
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dlg);
-    root->addWidget(bb);
+    bottomBar->addWidget(btnDelete);
+    bottomBar->addStretch(1);
+    bottomBar->addWidget(bb);
+    root->addLayout(bottomBar);
+
+    bool deleted = false;
+    connect(btnDelete, &QPushButton::clicked, &dlg, [&]() {
+        if (QMessageBox::question(&dlg, tr("Delete Test Plan"),
+                                  tr("Delete Test Plan %1?").arg(plan.id)) != QMessageBox::Yes) return;
+        m_ws->deleteTestPlan(plan.projectPath, plan.id);
+        deleted = true;
+        dlg.reject();
+    });
     connect(bb, &QDialogButtonBox::accepted, &dlg, [&]() {
         if (titleEd->text().trimmed().isEmpty()) {
-            tabs->setCurrentIndex(0);
             titleEd->setFocus();
             return;
         }
         dlg.accept();
     });
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return;
+
+    const int res = dlg.exec();
+    if (deleted) {
+        refresh();
+        emit planSelectionChanged(activePlanFilterId());
+        emit testStructureChanged();
+        return;
+    }
+    if (res != QDialog::Accepted) return;
 
     plan.title = titleEd->text().trimmed();
     plan.milestoneId = msEd->text().trimmed();
@@ -2025,23 +2203,14 @@ void TestsView::openPlanDialog(const QString& planId) {
     for (int i = 0; i < caseTree->topLevelItemCount(); ++i) collect(collect, caseTree->topLevelItem(i));
     plan.testCaseIds = checkedCases;
 
-    plan.builds.clear();
-    for (int r = 0; r < bTable->rowCount(); ++r) {
-        const QString bid = bTable->item(r, 0) ? bTable->item(r, 0)->text().trimmed() : QString();
-        const QString bname = bTable->item(r, 1) ? bTable->item(r, 1)->text().trimmed() : QString();
-        if (bid.isEmpty() && bname.isEmpty()) continue;
-        plan.builds.append({
-            bid.isEmpty() ? QStringLiteral("BUILD-%1").arg(r + 1, 2, 10, QLatin1Char('0')) : bid,
-            bname.isEmpty() ? bid : bname,
-            bTable->item(r, 4) ? bTable->item(r, 4)->text().trimmed() : QString(),
-            bTable->item(r, 2) ? bTable->item(r, 2)->text().trimmed() : QString(),
-            bTable->item(r, 3) ? bTable->item(r, 3)->text().trimmed() : QString(),
-            {}
-        });
-    }
+    plan.buildIds = attachedBuildIds();
 
     m_ws->saveTestPlan(plan.projectPath, plan);
     refresh();
+    emit testStructureChanged();
+    if (!buildToOpenAfterDialog.isEmpty()) {
+        emit requestOpenArtifactEditor(buildToOpenAfterDialog);
+    }
 }
 
 void TestsView::deletePlan(const QString& planId) {
@@ -2052,20 +2221,24 @@ void TestsView::deletePlan(const QString& planId) {
                               tr("Delete Test Plan %1?").arg(tp->id)) != QMessageBox::Yes) return;
     m_ws->deleteTestPlan(tp->projectPath, tp->id);
     refresh();
+    emit planSelectionChanged(activePlanFilterId());
+    emit testStructureChanged();
 }
 
 // ---------------------------------------------------------------------------
-// Tab 3 Logic: Execution History
+// Contextual Execution History Drawer
 // ---------------------------------------------------------------------------
 void TestsView::rebuildHistoryTable() {
+    if (!m_historyTable) return;
     const QString planId = activePlanFilterId();
-    const QString q = m_globalFilterEdit->text().trimmed().toLower();
-    const int colIdx = (m_tabs && m_tabs->currentIndex() == 3 && m_filterFieldCombo)
-        ? m_filterFieldCombo->currentData().toInt()
-        : -1;
-    const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
+    const bool showAll = (m_historyAllCasesCheck && m_historyAllCasesCheck->isChecked()) || m_selectedCaseId.isEmpty();
+    const QSet<QString> suiteAllowed = allowedSuiteIdsForFilter();
+    const bool hasSuiteFilter = !m_activeSuiteFilterId.isEmpty();
+    const QString q = m_globalFilterEdit ? m_globalFilterEdit->text().trimmed().toLower() : QString();
+    const bool useCustomFilter = showAll && m_filterBar && m_filterBar->hasActiveFilters();
     const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
-    const LinkTagSummary linkSummary = m_ws ? m_ws->collectLinkTagSummary() : LinkTagSummary{};
+    const LinkTagSummary linkSummary = (useCustomFilter && m_ws) ? m_ws->collectLinkTagSummary() : LinkTagSummary{};
+    const auto verifiedReqsByCase = useCustomFilter ? collectVerifiedReqsByCase() : QMap<QString, QStringList>{};
 
     QSet<QString> suspectIds;
     if (useCustomFilter && m_ws && m_ws->isOpen()) {
@@ -2078,20 +2251,30 @@ void TestsView::rebuildHistoryTable() {
     QMap<QString, TestCase> caseMap;
     for (const auto& c : m_cases) caseMap.insert(c.id, c);
 
+    // Sort newest-first by full timestamp
+    QList<TestExecution> sortedExecs = m_execs;
+    std::sort(sortedExecs.begin(), sortedExecs.end(), [](const TestExecution& a, const TestExecution& b) {
+        if (a.executedAt != b.executedAt) return a.executedAt > b.executedAt;
+        return a.id > b.id;
+    });
+
     m_historyTable->setSortingEnabled(false);
     m_historyTable->setRowCount(0);
+    const bool showTitleIcons = AppSettings::showTitleIcons();
 
-    for (const auto& ex : m_execs) {
+    for (const auto& ex : sortedExecs) {
         if (!planId.isEmpty() && ex.testPlanId != planId) continue;
+        if (!showAll && ex.testCaseId != m_selectedCaseId) continue;
 
         const TestCase tc = caseMap.value(ex.testCaseId);
+        if (showAll && hasSuiteFilter && !suiteAllowed.contains(tc.suiteId)) continue;
+
         const QString tcLabel = tc.id.isEmpty()
             ? ex.testCaseId
             : QStringLiteral("%1 — %2").arg(ex.testCaseId, tc.title);
         const QString dateStr = ex.executedAt.left(10);
-        const QString projLabel = m_ws ? m_ws->projectDisplayLabel(ex.projectPath) : ex.projectPath;
 
-        if (!q.isEmpty()) {
+        if (showAll && !q.isEmpty()) {
             auto histColText = [&](int col) -> QString {
                 switch (col) {
                 case 0: return ex.id;
@@ -2102,21 +2285,15 @@ void TestsView::rebuildHistoryTable() {
                 case 5: return ex.executedBy;
                 case 6: return ex.overallStatus;
                 case 7: return dateStr;
-                case 8: return projLabel;
-                case 9: return tr("Test Execution");
                 default: return {};
                 }
             };
             bool match = false;
-            if (colIdx >= 0) {
-                match = histColText(colIdx).toLower().contains(q);
-            } else {
-                for (int c = 0; c < m_historyTable->columnCount(); ++c) {
-                    if (m_historyTable->isColumnHidden(c)) continue;
-                    if (histColText(c).toLower().contains(q)) {
-                        match = true;
-                        break;
-                    }
+            for (int c = 0; c < m_historyTable->columnCount(); ++c) {
+                if (m_historyTable->isColumnHidden(c)) continue;
+                if (histColText(c).toLower().contains(q)) {
+                    match = true;
+                    break;
                 }
             }
             if (!match) continue;
@@ -2126,24 +2303,84 @@ void TestsView::rebuildHistoryTable() {
             if (proxy.id.isEmpty()) proxy.id = ex.testCaseId;
             if (proxy.owner.isEmpty()) proxy.owner = ex.executedBy;
             if (proxy.projectPath.isEmpty()) proxy.projectPath = ex.projectPath;
-            if (!matchesCustomFilter(proxy, ex.overallStatus, suspectIds, tagCfg, linkSummary)) continue;
+            const QString verifiedStr = verifiedReqsByCase.value(proxy.id).join(QStringLiteral(", "));
+            if (!matchesCustomFilter(proxy, ex.overallStatus, verifiedStr, suspectIds, tagCfg, linkSummary)) continue;
         }
 
         const int row = m_historyTable->rowCount();
         m_historyTable->insertRow(row);
-        m_historyTable->setItem(row, 0, new QTableWidgetItem(ex.id));
-        auto* tcIt = new QTableWidgetItem(IconProvider::testCase(), tcLabel);
+        auto* idIt = new SortableTableWidgetItem(ex.id);
+        QFont linkFont = m_historyTable->font();
+        linkFont.setUnderline(true);
+        idIt->setFont(linkFont);
+        idIt->setForeground(m_historyTable->palette().brush(QPalette::Link));
+        idIt->setToolTip(tr("Click to open full execution report for %1").arg(ex.id));
+        m_historyTable->setItem(row, 0, idIt);
+        auto* tcIt = new SortableTableWidgetItem(tcLabel);
+        if (showTitleIcons) {
+            tcIt->setIcon(IconProvider::testCase());
+        }
         tcIt->setData(Qt::UserRole, ex.testCaseId);
         m_historyTable->setItem(row, 1, tcIt);
-        m_historyTable->setItem(row, 2, new QTableWidgetItem(ex.testPlanId));
-        m_historyTable->setItem(row, 3, new QTableWidgetItem(ex.buildId));
-        m_historyTable->setItem(row, 4, new QTableWidgetItem(ex.uutId));
-        m_historyTable->setItem(row, 5, new QTableWidgetItem(ex.executedBy));
-        auto* resIt = new QTableWidgetItem(ex.overallStatus);
-        m_historyTable->setItem(row, 6, resIt);
-        m_historyTable->setItem(row, 7, new QTableWidgetItem(dateStr));
-        m_historyTable->setItem(row, 8, new QTableWidgetItem(projLabel));
-        m_historyTable->setItem(row, 9, new QTableWidgetItem(IconProvider::testRun(), tr("Test Execution")));
+        m_historyTable->setItem(row, 2, new SortableTableWidgetItem(ex.testPlanId));
+        m_historyTable->setItem(row, 3, new SortableTableWidgetItem(ex.buildId));
+        m_historyTable->setItem(row, 4, new SortableTableWidgetItem(ex.uutId));
+        m_historyTable->setItem(row, 5, new SortableTableWidgetItem(ex.executedBy));
+        m_historyTable->setItem(row, 6, new SortableTableWidgetItem(ex.overallStatus));
+        auto* dateIt = new SortableTableWidgetItem(dateStr);
+        dateIt->setData(kSortKeyRole, ex.executedAt);
+        m_historyTable->setItem(row, 7, dateIt);
+
+        QStringList evPaths;
+        QStringList evLabels;
+        QSet<QString> seenAbs;
+        auto addEv = [&](const AttachmentRef& att, const QString& prefix) {
+            const QString abs = m_ws ? m_ws->repo().resolveAttachmentAbsPath(ex.projectPath, att) : att.path;
+            const QString key = abs.isEmpty() ? (att.path.isEmpty() ? att.name : att.path) : abs;
+            if (key.isEmpty() || seenAbs.contains(key)) return;
+            seenAbs.insert(key);
+            evPaths.append(abs.isEmpty() ? key : abs);
+            const QString nm = att.name.isEmpty() ? QFileInfo(key).fileName() : att.name;
+            evLabels.append(prefix.isEmpty() ? nm : QStringLiteral("%1: %2").arg(prefix, nm));
+        };
+        for (const auto& sr : ex.stepResults) {
+            for (const auto& att : sr.attachments) addEv(att, tr("Step %1").arg(sr.stepNumber));
+        }
+        for (const auto& att : ex.attachments) addEv(att, tr("Overall"));
+
+        auto* evIt = new SortableTableWidgetItem(
+            evPaths.isEmpty()
+                ? QStringLiteral("—")
+                : (evPaths.size() == 1 ? QFileInfo(evPaths.first()).fileName()
+                                       : tr("%1 files ▾").arg(evPaths.size())));
+        if (!evPaths.isEmpty()) {
+            evIt->setIcon(IconProvider::attachment());
+            evIt->setFont(linkFont);
+            evIt->setForeground(m_historyTable->palette().brush(QPalette::Link));
+            evIt->setData(Qt::UserRole, evPaths);
+            evIt->setData(Qt::UserRole + 1, evLabels);
+            evIt->setToolTip(evPaths.size() == 1
+                ? tr("%1\nClick to open evidence file").arg(evLabels.first())
+                : tr("%1\nClick to choose evidence file to open").arg(evLabels.join(QLatin1Char('\n'))));
+        }
+        m_historyTable->setItem(row, 8, evIt);
+
+        const QString commentFlat = ex.summaryNotes.simplified();
+        auto* commentIt = new SortableTableWidgetItem(commentFlat.isEmpty() ? QStringLiteral("—") : commentFlat);
+        if (!ex.summaryNotes.trimmed().isEmpty()) commentIt->setToolTip(ex.summaryNotes.trimmed());
+        m_historyTable->setItem(row, 9, commentIt);
+    }
+
+    const int count = m_historyTable->rowCount();
+    if (m_btnToggleHistory) {
+        m_btnToggleHistory->setText(tr("History (%1)").arg(count));
+    }
+    if (m_historyTitleLabel) {
+        if (showAll) {
+            m_historyTitleLabel->setText(tr("Execution History — All Cases (%1)").arg(count));
+        } else {
+            m_historyTitleLabel->setText(tr("Execution History — %1 (%2)").arg(m_selectedCaseId).arg(count));
+        }
     }
 
     m_historyTable->setSortingEnabled(true);
@@ -2152,10 +2389,13 @@ void TestsView::rebuildHistoryTable() {
         m_historyCols->applySavedWidths();
     } else {
         auto doFit = [&]() {
-            fitInteractiveTableColumns(m_historyTable, 1, 240);
+            fitInteractiveTableColumns(m_historyTable, 1, 200);
         };
         if (m_historyCols) m_historyCols->runWithoutSaving(doFit);
         else doFit();
+    }
+    if (m_btnViewExecDetails) {
+        m_btnViewExecDetails->setEnabled(m_historyTable->currentRow() >= 0);
     }
 }
 
@@ -2189,27 +2429,91 @@ void TestsView::openExecutionDetailsDialog(const QString& executionId) {
     metaGrid->addLayout(fR, 1);
     lay->addLayout(metaGrid);
 
-    auto* stTable = new QTableWidget(ex.stepResults.size(), 5, &dlg);
-    stTable->setHorizontalHeaderLabels({tr("#"), tr("Action"), tr("Actual Result"), tr("Measured"), tr("Verdict")});
-    stTable->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Status, stTable));
+    auto* stTable = new QTableWidget(ex.stepResults.size(), 7, &dlg);
+    stTable->setHorizontalHeaderLabels({
+        tr("#"), tr("Action"), tr("Actual Result"), tr("Measured"), tr("Comment"), tr("Evidence"), tr("Verdict")
+    });
+    stTable->setItemDelegateForColumn(6, new BeveledBadgeDelegate(BadgeMode::Status, stTable));
     styleCompactTable(stTable);
+    stTable->verticalHeader()->setVisible(false);
+    stTable->setWordWrap(true);
     stTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     configureInteractiveHeader(stTable->horizontalHeader(), 32);
     stTable->setColumnWidth(0, 36);
-    stTable->setColumnWidth(1, 220);
-    stTable->setColumnWidth(2, 200);
-    stTable->setColumnWidth(3, 100);
-    stTable->setColumnWidth(4, 160);
+    stTable->setColumnWidth(1, 180);
+    stTable->setColumnWidth(2, 150);
+    stTable->setColumnWidth(3, 85);
+    stTable->setColumnWidth(4, 140);
+    stTable->setColumnWidth(5, 110);
+    stTable->setColumnWidth(6, 95);
     for (int i = 0; i < ex.stepResults.size(); ++i) {
         const auto& sr = ex.stepResults[i];
         QString actionText;
         if (tcOpt && i < tcOpt->steps.size()) actionText = tcOpt->steps[i].action;
+        QStringList evNames;
+        QStringList evPaths;
+        for (const auto& att : sr.attachments) {
+            const QString nm = att.name.isEmpty() ? QFileInfo(att.path).fileName() : att.name;
+            const QString abs = m_ws ? m_ws->repo().resolveAttachmentAbsPath(ex.projectPath, att) : att.path;
+            if (abs.isEmpty()) continue;
+            evNames.append(nm);
+            evPaths.append(abs);
+        }
         stTable->setItem(i, 0, new QTableWidgetItem(QString::number(sr.stepNumber)));
         stTable->setItem(i, 1, new QTableWidgetItem(actionText));
         stTable->setItem(i, 2, new QTableWidgetItem(sr.actualResult));
         stTable->setItem(i, 3, new QTableWidgetItem(sr.measuredValue));
-        stTable->setItem(i, 4, new QTableWidgetItem(sr.status));
+        stTable->setItem(i, 4, new QTableWidgetItem(sr.notes));
+        auto* evIt = new QTableWidgetItem(
+            evNames.isEmpty()
+                ? QStringLiteral("—")
+                : (evNames.size() == 1 ? evNames.first() : tr("%1 files ▾").arg(evNames.size())));
+        if (!evPaths.isEmpty()) {
+            QFont evFont = stTable->font();
+            evFont.setUnderline(true);
+            evIt->setFont(evFont);
+            evIt->setForeground(stTable->palette().brush(QPalette::Link));
+            evIt->setIcon(IconProvider::attachment());
+            evIt->setData(Qt::UserRole, evPaths);
+            evIt->setData(Qt::UserRole + 1, evNames);
+            evIt->setToolTip(evPaths.size() == 1
+                ? tr("%1\nClick to open evidence file").arg(evNames.first())
+                : tr("%1\nClick to choose which evidence file to open").arg(evNames.join(QLatin1Char('\n'))));
+        }
+        stTable->setItem(i, 5, evIt);
+        stTable->setItem(i, 6, new QTableWidgetItem(sr.status));
     }
+    stTable->resizeRowsToContents();
+    auto openDialogStepEvidence = [&dlg, stTable](int row, int col) {
+        if (col != 5 || row < 0) return;
+        auto* it = stTable->item(row, 5);
+        if (!it) return;
+        const QStringList paths = it->data(Qt::UserRole).toStringList();
+        const QStringList labels = it->data(Qt::UserRole + 1).toStringList();
+        if (paths.isEmpty()) return;
+        if (paths.size() == 1) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(paths.first()));
+            return;
+        }
+        QMenu menu(&dlg);
+        for (int i = 0; i < paths.size(); ++i) {
+            const QString lbl = (i < labels.size() && !labels[i].isEmpty())
+                ? labels[i]
+                : QFileInfo(paths[i]).fileName();
+            const QString p = paths[i];
+            menu.addAction(IconProvider::attachment(), lbl, &dlg, [p]() {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(p));
+            });
+        }
+        menu.addSeparator();
+        menu.addAction(TestsView::tr("Open All (%1)").arg(paths.size()), &dlg, [paths]() {
+            for (const QString& p : paths) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(p));
+            }
+        });
+        menu.exec(QCursor::pos());
+    };
+    connect(stTable, &QTableWidget::cellClicked, &dlg, openDialogStepEvidence);
     lay->addWidget(stTable, 1);
 
     if (!ex.summaryNotes.trimmed().isEmpty()) {

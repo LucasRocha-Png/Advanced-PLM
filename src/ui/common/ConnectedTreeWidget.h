@@ -5,6 +5,7 @@
 
 #include <QHeaderView>
 #include <QPainter>
+#include <QPolygonF>
 #include <QStyleOptionViewItem>
 #include <QTreeWidget>
 #include <algorithm>
@@ -27,9 +28,9 @@ public:
             int treePos = 0;
             if (!m_hierarchySettingsKey.isEmpty()) {
                 const QString col = AppSettings::store()
-                                        .value(m_hierarchySettingsKey, QStringLiteral("id"))
+                                        .value(m_hierarchySettingsKey, QStringLiteral("title"))
                                         .toString();
-                treePos = (col == QLatin1String("title")) ? 1 : 0;
+                treePos = (col == QLatin1String("id")) ? 0 : 1;
             }
             setTreePosition(treePos);
             if (rootIsDecorated() && header() && header()->isSectionHidden(treePos)) {
@@ -42,6 +43,10 @@ public:
 
     void applySavedHierarchyColumn() {
         applySettings();
+    }
+
+    void expandToDepthLevel(int maxDepth) {
+        expandTreeToDepthLevel(this, maxDepth);
     }
 
 protected:
@@ -59,10 +64,14 @@ protected:
         QStyleOptionViewItem opt;
         initViewItemOption(&opt);
         opt.rect = rect;
-        if (selectionModel() && selectionModel()->isSelected(index)) {
+        const bool selected = selectionModel() && selectionModel()->isSelected(index);
+        if (selected) {
             painter->fillRect(rect, opt.palette.highlight());
         } else {
-            const QVariant bg = index.data(Qt::BackgroundRole);
+            QVariant bg = index.data(Qt::BackgroundRole);
+            if (!bg.canConvert<QBrush>() || qvariant_cast<QBrush>(bg).style() == Qt::NoBrush) {
+                bg = index.siblingAtColumn(0).data(Qt::BackgroundRole);
+            }
             if (bg.canConvert<QBrush>() && qvariant_cast<QBrush>(bg).style() != Qt::NoBrush) {
                 painter->fillRect(rect, qvariant_cast<QBrush>(bg));
             }
@@ -83,49 +92,98 @@ protected:
             return idx.row() + 1 < model()->rowCount(idx.parent());
         };
 
-        const bool selected = selectionModel() && selectionModel()->isSelected(index);
-        const QColor lineColor = selected ? opt.palette.highlightedText().color() : QColor(145, 152, 162);
-        const QString lineStyle = AppSettings::branchLineStyle();
-        const bool drawLines = (lineStyle != QLatin1String("none"));
-        const Qt::PenStyle penStyle = (lineStyle == QLatin1String("solid")) ? Qt::SolidLine : Qt::DotLine;
-        const QPen branchPen(lineColor, 1, penStyle);
-        painter->setPen(branchPen);
-
-        // 1. Ancestor continuation trunks
-        if (drawLines) {
-            for (int a = 0; a <= depth - 2; ++a) {
-                if (hasNextSibling(chain[a + 1])) {
-                    const int ax = xForLevel(a);
-                    painter->drawLine(ax, rect.top(), ax, rect.bottom());
-                }
-            }
-        }
-
         const bool hasKids = model()->hasChildren(index);
         const int selfX = xForLevel(depth);
+        const QString lineStyle = AppSettings::branchLineStyle();
 
-        // 2. Direct parent-to-child elbow at parent's column xForLevel(depth - 1)
-        if (drawLines && depth >= 1) {
-            const int px = xForLevel(depth - 1);
-            painter->drawLine(px, rect.top(), px, hasNextSibling(index) ? rect.bottom() : midY);
-            const int armEndX = hasKids ? (selfX - 5) : (rect.right() - 2);
-            if (armEndX > px) {
-                painter->drawLine(px, midY, armEndX, midY);
+        if (lineStyle == QLatin1String("modern")) {
+            // Subtle 1px vertical indent guides for active ancestor levels only (no endless barcode lines)
+            if (depth >= 1) {
+                QColor guideColor = selected
+                    ? opt.palette.highlightedText().color()
+                    : opt.palette.color(QPalette::Text);
+                guideColor.setAlpha(selected ? 90 : 55);
+                painter->setRenderHint(QPainter::Antialiasing, false);
+                painter->setPen(QPen(guideColor, 1, Qt::SolidLine));
+                for (int a = 0; a <= depth - 2; ++a) {
+                    if (hasNextSibling(chain[a + 1])) {
+                        const int ax = xForLevel(a);
+                        painter->drawLine(ax, rect.top(), ax, rect.bottom());
+                    }
+                }
+                const int px = xForLevel(depth - 1);
+                painter->drawLine(px, rect.top(), px, hasNextSibling(index) ? rect.bottom() : midY);
             }
-        }
 
-        // 3. Own expand/collapse box + downward stem into children when expanded
-        if (hasKids) {
-            const QRect box(selfX - 4, midY - 4, 9, 9);
-            painter->fillRect(box, opt.palette.base());
-            painter->setPen(QPen(selected ? opt.palette.highlightedText().color() : QColor(115, 125, 138), 1));
-            painter->drawRect(box.adjusted(0, 0, -1, -1));
-            painter->drawLine(box.left() + 2, midY, box.right() - 2, midY);
-            if (!isExpanded(index)) {
-                painter->drawLine(selfX, box.top() + 2, selfX, box.bottom() - 2);
-            } else if (drawLines) {
-                painter->setPen(branchPen);
-                painter->drawLine(selfX, box.bottom() + 1, selfX, rect.bottom());
+            // Crisp anti-aliased vector chevrons for parent nodes
+            if (hasKids) {
+                painter->setRenderHint(QPainter::Antialiasing, true);
+                QColor chevronColor = selected
+                    ? opt.palette.highlightedText().color()
+                    : opt.palette.color(QPalette::Text);
+                chevronColor.setAlpha(selected ? 255 : 190);
+                painter->setPen(QPen(chevronColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter->setBrush(Qt::NoBrush);
+
+                const qreal cx = selfX;
+                const qreal cy = midY;
+                QPolygonF chevron;
+                if (isExpanded(index)) {
+                    chevron << QPointF(cx - 3.5, cy - 2.0)
+                            << QPointF(cx,       cy + 2.0)
+                            << QPointF(cx + 3.5, cy - 2.0);
+                } else {
+                    chevron << QPointF(cx - 2.0, cy - 3.5)
+                            << QPointF(cx + 2.0, cy)
+                            << QPointF(cx - 2.0, cy + 3.5);
+                }
+                painter->drawPolyline(chevron);
+            }
+        } else {
+            painter->setRenderHint(QPainter::Antialiasing, false);
+            const bool dark = opt.palette.color(QPalette::Base).lightness() < 128;
+            const QColor neutralLine = dark ? opt.palette.color(QPalette::Mid) : opt.palette.color(QPalette::Dark);
+            const QColor lineColor = selected ? opt.palette.highlightedText().color() : neutralLine;
+            const bool drawLines = (lineStyle != QLatin1String("none"));
+            const Qt::PenStyle penStyle = (lineStyle == QLatin1String("solid")) ? Qt::SolidLine : Qt::DotLine;
+            const QPen branchPen(lineColor, 1, penStyle);
+            painter->setPen(branchPen);
+
+            // 1. Ancestor continuation trunks
+            if (drawLines) {
+                for (int a = 0; a <= depth - 2; ++a) {
+                    if (hasNextSibling(chain[a + 1])) {
+                        const int ax = xForLevel(a);
+                        painter->drawLine(ax, rect.top(), ax, rect.bottom());
+                    }
+                }
+            }
+
+            // 2. Direct parent-to-child elbow at parent's column xForLevel(depth - 1)
+            if (drawLines && depth >= 1) {
+                const int px = xForLevel(depth - 1);
+                painter->drawLine(px, rect.top(), px, hasNextSibling(index) ? rect.bottom() : midY);
+                const int armEndX = hasKids ? (selfX - 5) : (rect.right() - 2);
+                if (armEndX > px) {
+                    painter->drawLine(px, midY, armEndX, midY);
+                }
+            }
+
+            // 3. Classic Win95 9x9 expand/collapse box + downward stem into children when expanded
+            if (hasKids) {
+                const QRect box(selfX - 4, midY - 4, 9, 9);
+                painter->fillRect(box, opt.palette.base());
+                const QColor boxBorder = dark ? opt.palette.color(QPalette::Mid) : opt.palette.color(QPalette::Dark);
+                painter->setPen(QPen(boxBorder, 1, Qt::SolidLine));
+                painter->drawRect(box.adjusted(0, 0, -1, -1));
+                painter->setPen(QPen(opt.palette.color(QPalette::Text), 1, Qt::SolidLine));
+                painter->drawLine(box.left() + 2, midY, box.right() - 2, midY);
+                if (!isExpanded(index)) {
+                    painter->drawLine(selfX, box.top() + 2, selfX, box.bottom() - 2);
+                } else if (drawLines) {
+                    painter->setPen(branchPen);
+                    painter->drawLine(selfX, box.bottom() + 1, selfX, rect.bottom());
+                }
             }
         }
 

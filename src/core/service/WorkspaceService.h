@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/index/SqliteIndex.h"
+#include "core/model/DashboardConfig.h"
 #include "core/model/FmeaArtifacts.h"
 #include "core/model/LifecycleArtifacts.h"
 #include "core/model/ProjectConfig.h"
@@ -44,6 +45,13 @@ public:
     const SqliteIndex& index() const { return m_index; }
     const ProjectNode* rootProject() const { return m_rootNode ? &(*m_rootNode) : nullptr; }
     const ProjectNode* findProjectNode(const QString& projectRelPath) const;
+    QList<ParseWarning> parseWarnings() const { return m_repo.parseWarnings(); }
+    void clearParseWarnings() { m_repo.clearParseWarnings(); }
+
+    QString nextArtifactId(const QString& projectRelPath,
+                           const QString& prefix,
+                           const QString& typeCode,
+                           const QString& subDir) const;
 
     // Project scope helpers & Subproject -> Parent Roll-up Aggregation
     QString projectDisplayLabel(const QString& projectRelPath) const;
@@ -61,12 +69,20 @@ public:
     std::optional<TestCase> findTestCaseById(const QString& id) const;
     QList<TestPlan> collectTestPlans(const QString& rootRelPath, bool includeSubprojects = true) const;
     std::optional<TestPlan> findTestPlanById(const QString& id) const;
+    QList<TestBuild> collectTestBuilds(const QString& rootRelPath, bool includeSubprojects = true) const;
+    std::optional<TestBuild> findTestBuildById(const QString& id) const;
     QList<TestExecution> collectTestExecutions(const QString& rootRelPath, bool includeSubprojects = true) const;
     std::optional<TestExecution> findTestExecutionById(const QString& id) const;
 
     QList<FmeaAnalysis> collectFmeaAnalyses(const QString& rootRelPath, bool includeSubprojects = true) const;
     QList<FmeaItem> collectFmeaItems(const QString& rootRelPath, bool includeSubprojects = true) const;
     std::optional<FmeaItem> findFmeaItemById(const QString& id) const;
+    QList<FmeaMitigation> collectFmeaMitigations(const QString& rootRelPath, bool includeSubprojects = true) const;
+    std::optional<FmeaMitigation> findFmeaMitigationById(const QString& id) const;
+
+    // Convenience FMEA <-> Mitigation traceability helpers
+    QList<FmeaMitigation> mitigationsForFmeaItem(const QString& fmeaItemId) const;
+    QList<FmeaItem> fmeaItemsForMitigation(const QString& mitigationId) const;
 
     QList<Milestone> collectMilestones(const QString& rootRelPath, bool includeSubprojects = true) const;
     QList<Sprint> collectSprints(const QString& rootRelPath, bool includeSubprojects = true) const;
@@ -75,6 +91,31 @@ public:
                           const QString& slug,
                           const ProjectConfig& subConfig,
                           QString* errorOut = nullptr);
+    bool isPrefixUnique(const QString& prefix, const QString& ignoreProjectRelPath = {}) const;
+    bool updateProjectConfig(const QString& projectRelPath,
+                             const ProjectConfig& updated,
+                             QString* errorOut = nullptr);
+    bool renameSubproject(const QString& projectRelPath,
+                          const QString& newName,
+                          QString* errorOut = nullptr);
+    bool deleteSubproject(const QString& projectRelPath,
+                          QString* errorOut = nullptr);
+
+    // Project Home / Customizable Dashboard (dashboard.yaml + subproject inheritance + home_assets/)
+    std::optional<DashboardConfig> loadDashboardConfig(const QString& projectRelPath) const;
+    DashboardConfig resolveDashboardConfig(const QString& projectRelPath,
+                                           bool* isInheritedOut = nullptr,
+                                           QString* sourceProjectPathOut = nullptr) const;
+    bool saveDashboardConfig(const QString& projectRelPath, DashboardConfig dashboard);
+    bool setDashboardInheritFromParent(const QString& projectRelPath, bool inherit);
+    std::optional<QString> importDashboardImage(const QString& projectRelPath,
+                                                const QString& sourceAbsFilePath);
+    bool removeDashboardImage(const QString& projectRelPath, const QString& imageRelativePath);
+
+    // Artifact Cloning (WorkItem, Requirement, TestCase, FmeaItem, FmeaMitigation)
+    std::optional<QString> cloneArtifact(const QString& sourceId,
+                                         const QString& targetProjectPath = {},
+                                         bool copyLinks = false);
 
     // Unified Save helpers (updates disk + rebuilds index + emits signals)
     bool saveWorkItem(const QString& projectRelPath, WorkItem item);
@@ -91,6 +132,8 @@ public:
     bool deleteTestCase(const QString& projectRelPath, const QString& id);
     bool saveTestPlan(const QString& projectRelPath, TestPlan plan);
     bool deleteTestPlan(const QString& projectRelPath, const QString& id);
+    bool saveTestBuild(const QString& projectRelPath, TestBuild build, QString* errorOut = nullptr);
+    bool deleteTestBuild(const QString& projectRelPath, const QString& id, QString* errorOut = nullptr);
     bool saveTestExecution(const QString& projectRelPath, TestExecution exec);
     bool deleteTestExecution(const QString& projectRelPath, const QString& id);
 
@@ -98,6 +141,8 @@ public:
     bool deleteFmeaAnalysis(const QString& projectRelPath, const QString& id);
     bool saveFmeaItem(const QString& projectRelPath, FmeaItem item);
     bool deleteFmeaItem(const QString& projectRelPath, const QString& id);
+    bool saveFmeaMitigation(const QString& projectRelPath, FmeaMitigation item, QString* errorOut = nullptr);
+    bool deleteFmeaMitigation(const QString& projectRelPath, const QString& id, QString* errorOut = nullptr);
 
     bool saveWikiPage(const QString& projectRelPath, const WikiPage& page);
     bool deleteWikiPage(const QString& projectRelPath, const QString& relMdPath);

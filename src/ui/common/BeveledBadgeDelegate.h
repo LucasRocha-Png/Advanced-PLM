@@ -12,7 +12,8 @@ namespace plm {
 
 enum class BadgeMode {
     Auto,
-    Status,
+    Status,      // Exception-based highlighting (attention/blocker statuses only)
+    StatusFull,  // Full semantic coloring for every status (e.g. Requirements)
     Priority,
     Risk
 };

@@ -1,7 +1,10 @@
 #include "ui/views/TasksView.h"
+#include "ui/views/KanbanBoardWidget.h"
 #include "core/model/ArtifactSchema.h"
+#include "core/service/SprintMetricsService.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/ArtifactContextMenuEngine.h"
 #include "ui/common/ArtifactHoverHelper.h"
 #include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
@@ -9,277 +12,48 @@
 #include "ui/common/CustomFilterBar.h"
 #include "ui/common/ModuleToolbarHelper.h"
 #include "ui/common/IconProvider.h"
+#include "ui/common/SemanticPalette.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
 #include "ui/common/TagPillDelegate.h"
+#include "ui/common/TagRenderer.h"
+#include "ui/common/WrappedColumnsHelper.h"
 
-#include <QApplication>
-#include <QCalendarWidget>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDate>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFontMetrics>
 #include <QFormLayout>
-#include <QGraphicsPolygonItem>
-#include <QGraphicsRectItem>
-#include <QGraphicsScene>
-#include <QGraphicsTextItem>
-#include <QGraphicsView>
-#include <QGroupBox>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMap>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPainter>
-#include <QProgressBar>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSignalBlocker>
-#include <QSplitter>
-#include <QStyledItemDelegate>
-#include <QTabWidget>
-#include <QTextCharFormat>
-#include <QTextLayout>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-#include <algorithm>
 
 namespace plm {
-
-namespace {
-constexpr int kRoleCardId       = Qt::UserRole;
-constexpr int kRoleCardSummary  = Qt::UserRole + 1;
-constexpr int kRoleCardPriority = Qt::UserRole + 2;
-constexpr int kRoleCardFooter   = Qt::UserRole + 3;
-constexpr int kRoleCardType     = Qt::UserRole + 4;
-
-QStringList buildWrappedLines(const QString& text, const QFont& font, int maxWidth, int maxLines) {
-    QString clean = text;
-    clean.replace(QLatin1Char('\n'), QLatin1Char(' '));
-    clean = clean.simplified();
-    if (clean.isEmpty() || maxLines <= 0 || maxWidth <= 0) {
-        return {};
-    }
-
-    QTextLayout layout(clean, font);
-    QTextOption opt;
-    opt.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-    layout.setTextOption(opt);
-
-    layout.beginLayout();
-    QList<QTextLine> lines;
-    for (int i = 0; i < maxLines; ++i) {
-        QTextLine line = layout.createLine();
-        if (!line.isValid()) {
-            break;
-        }
-        line.setLineWidth(maxWidth);
-        lines.append(line);
-    }
-    layout.endLayout();
-
-    QStringList result;
-    const QFontMetrics fm(font);
-    for (int i = 0; i < lines.size(); ++i) {
-        const QTextLine& line = lines[i];
-        const bool isLastAllowed = (i == maxLines - 1);
-        const int start = line.textStart();
-        const int len = line.textLength();
-        if (isLastAllowed && (start + len < clean.length())) {
-            const QString remainder = clean.mid(start).trimmed();
-            result.append(fm.elidedText(remainder, Qt::ElideRight, maxWidth));
-        } else {
-            result.append(clean.mid(start, len).trimmed());
-        }
-    }
-    return result;
-}
-
-int wrappedBlockHeight(const QStringList& lines, const QFontMetrics& fm) {
-    if (lines.size() <= 1) {
-        return fm.height();
-    }
-    return fm.lineSpacing() * (static_cast<int>(lines.size()) - 1) + fm.height();
-}
-
-// Classic precision engineering desktop PLM Kanban card renderer (0px sharp corners, 3D raised bevel)
-class KanbanCardDelegate : public QStyledItemDelegate {
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-
-    static int availableCardWidth(const QStyleOptionViewItem& opt) {
-        if (const auto* view = qobject_cast<const QAbstractItemView*>(opt.widget)) {
-            if (view->viewport() && view->viewport()->width() > 60) {
-                return view->viewport()->width();
-            }
-        }
-        return opt.rect.width() > 60 ? opt.rect.width() : 180;
-    }
-
-    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
-        p->save();
-        p->setClipRect(opt.rect);
-        p->setRenderHint(QPainter::Antialiasing, false);
-
-        const QRect card = opt.rect.adjusted(2, 3, -3, -3);
-        const bool selected = (opt.state & QStyle::State_Selected);
-        const bool dark = opt.palette.color(QPalette::Base).lightness() < 128;
-
-        const QColor surface = dark ? QColor(0x2B, 0x2A, 0x24) : QColor(0xFA, 0xF8, 0xDF);
-        const QColor bevelHighlight = dark ? QColor(0x4D, 0x4B, 0x40) : QColor(0xFF, 0xFF, 0xFF);
-        const QColor bevelShadow = dark ? QColor(0x14, 0x13, 0x10) : QColor(0x6E, 0x6E, 0x68);
-        const QColor divider = dark ? QColor(0x44, 0x42, 0x38) : QColor(0xDB, 0xD7, 0xBA);
-        const QColor fg = opt.palette.color(QPalette::Text);
-        const QColor muted = dark ? QColor(0xAA, 0xA6, 0x94) : QColor(0x62, 0x5E, 0x4E);
-
-        // Card fill + classic 3D QFrame::Raised bevel (0px corners)
-        p->fillRect(card, surface);
-
-        p->setPen(bevelHighlight);
-        p->drawLine(card.left(), card.top(), card.right() - 1, card.top());
-        p->drawLine(card.left(), card.top(), card.left(), card.bottom() - 1);
-
-        p->setPen(bevelShadow);
-        p->drawLine(card.left(), card.bottom(), card.right(), card.bottom());
-        p->drawLine(card.right(), card.top(), card.right(), card.bottom());
-
-        // Subtle outer border when selected
-        if (selected) {
-            const QRect selRect = card.adjusted(-1, -1, 1, 1);
-            p->setPen(opt.palette.highlight().color());
-            p->drawLine(selRect.left(), selRect.top(), selRect.right(), selRect.top());
-            p->drawLine(selRect.left(), selRect.bottom(), selRect.right(), selRect.bottom());
-            p->drawLine(selRect.left(), selRect.top(), selRect.left(), selRect.bottom());
-            p->drawLine(selRect.right(), selRect.top(), selRect.right(), selRect.bottom());
-        }
-
-        const int innerLeft = card.left() + 7;
-        const int innerRight = card.right() - 7;
-        const int innerW = std::max(40, innerRight - innerLeft + 1);
-        constexpr int kHeaderH = 24;
-
-        // Top header row: 16x16 icon + bold ID on left, 3D beveled Priority badge on right
-        const QIcon ic = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
-        if (!ic.isNull()) {
-            ic.paint(p, QRect(innerLeft, card.top() + (kHeaderH - 16) / 2, 16, 16));
-        }
-
-        QFont badgeFont = AppSettings::makeBoldFont(opt.font);
-        if (badgeFont.pointSizeF() > 8.0) {
-            badgeFont.setPointSizeF(std::max(8.0, badgeFont.pointSizeF() - 0.5));
-        }
-        const QFontMetrics bfm(badgeFont);
-        const QString prio = idx.data(kRoleCardPriority).toString().trimmed();
-        const int prioW = prio.isEmpty() ? 0 : std::min(104, bfm.horizontalAdvance(prio) + 12);
-        const int prioH = std::min(18, bfm.height() + 4);
-
-        const QFont idFont = AppSettings::makeBoldFont(opt.font);
-        const QFontMetrics idFm(idFont);
-        const int idAvailW = std::max(36, innerW - 20 - (prioW > 0 ? prioW + 6 : 0));
-        p->setRenderHint(QPainter::TextAntialiasing, true);
-        p->setFont(idFont);
-        p->setPen(fg);
-        const QString idText = idx.data(kRoleCardId).toString();
-        p->drawText(QRect(innerLeft + 20, card.top() + 2, idAvailW, kHeaderH - 4),
-                    Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                    idFm.elidedText(idText, Qt::ElideRight, idAvailW));
-
-        if (!prio.isEmpty() && prioW > 0) {
-            const QRect prioRect(innerRight - prioW + 1, card.top() + (kHeaderH - prioH) / 2, prioW, prioH);
-            BeveledBadgeDelegate::drawBeveledBadge(
-                p, prioRect, prio, opt.font, opt.palette, BadgeMode::Priority);
-        }
-
-        // Subtle 1px horizontal divider below header row
-        p->setRenderHint(QPainter::Antialiasing, false);
-        p->setPen(divider);
-        p->drawLine(card.left() + 1, card.top() + kHeaderH, card.right() - 1, card.top() + kHeaderH);
-
-        // Middle body: wrapped title (2 lines, clean elision) in high-contrast QPalette::Text
-        p->setRenderHint(QPainter::TextAntialiasing, true);
-        p->setFont(opt.font);
-        p->setPen(fg);
-        const QFontMetrics fm(opt.font);
-        const QString summary = idx.data(kRoleCardSummary).toString();
-        const QStringList bodyLines = buildWrappedLines(summary, opt.font, innerW, 2);
-        const int bodyTop = card.top() + kHeaderH + 5;
-        for (int i = 0; i < bodyLines.size(); ++i) {
-            p->drawText(QRect(innerLeft, bodyTop + i * fm.lineSpacing(), innerW, fm.height()),
-                        Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                        bodyLines[i]);
-        }
-        const int bodyH = wrappedBlockHeight(bodyLines, fm);
-
-        // Footer row (when enabled): 1px horizontal divider above + compact muted metadata
-        const QString footer = AppSettings::kanbanShowFooter() ? idx.data(kRoleCardFooter).toString().trimmed() : QString();
-        if (!footer.isEmpty()) {
-            const int footDividerY = bodyTop + bodyH + 5;
-            p->setRenderHint(QPainter::Antialiasing, false);
-            p->setPen(divider);
-            p->drawLine(card.left() + 1, footDividerY, card.right() - 1, footDividerY);
-
-            QFont smallFont = opt.font;
-            smallFont.setPointSizeF(std::max(7.5, smallFont.pointSizeF() - 1.0));
-            const QFontMetrics sfm(smallFont);
-            const QStringList footLines = buildWrappedLines(footer, smallFont, innerW, 2);
-            const int footTop = footDividerY + 4;
-            p->setRenderHint(QPainter::TextAntialiasing, true);
-            p->setFont(smallFont);
-            p->setPen(muted);
-            for (int i = 0; i < footLines.size(); ++i) {
-                p->drawText(QRect(innerLeft, footTop + i * sfm.lineSpacing(), innerW, sfm.height()),
-                            Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                            footLines[i]);
-            }
-        }
-        p->restore();
-    }
-
-    QSize sizeHint(const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
-        const int availW = availableCardWidth(opt);
-        const int innerW = std::max(40, availW - 19);
-        constexpr int kHeaderH = 24;
-
-        const QFontMetrics fm(opt.font);
-        const QString summary = idx.data(kRoleCardSummary).toString();
-        const QStringList bodyLines = buildWrappedLines(summary, opt.font, innerW, 2);
-        const int bodyH = wrappedBlockHeight(bodyLines, fm);
-
-        int cardH = kHeaderH + 5 + bodyH;
-        const QString footer = AppSettings::kanbanShowFooter() ? idx.data(kRoleCardFooter).toString().trimmed() : QString();
-        if (!footer.isEmpty()) {
-            QFont smallFont = opt.font;
-            smallFont.setPointSizeF(std::max(7.5, smallFont.pointSizeF() - 1.0));
-            const QFontMetrics sfm(smallFont);
-            const QStringList footLines = buildWrappedLines(footer, smallFont, innerW, 2);
-            const int footH = wrappedBlockHeight(footLines, sfm);
-            cardH += 5 + 1 + 4 + footH + 5;
-        } else {
-            cardH += 6;
-        }
-        return QSize(availW, std::max(64, 3 + cardH + 3));
-    }
-};
-} // namespace
 
 TasksView::TasksView(WorkspaceService* workspace, QWidget* parent)
     : QWidget(parent),
       m_ws(workspace) {
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(6, 6, 6, 6);
-    root->setSpacing(6);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
     // Calm top bar (minimal controls + right-click context menus)
     auto* btnCreate = new QPushButton(tr("Create"), this);
     auto* createMenu = new QMenu(btnCreate);
     createMenu->addAction(tr("New Work Item (Task / Defect / Story / Epic)..."), this, [this]() { promptNewWorkItem(); });
-    createMenu->addAction(tr("New Sprint..."), this, &TasksView::promptNewSprint);
     btnCreate->setMenu(createMenu);
 
     m_filterBar = new CustomFilterBar(
@@ -288,9 +62,7 @@ TasksView::TasksView(WorkspaceService* workspace, QWidget* parent)
             {QStringLiteral("id"),              tr("ID"),              FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("summary"),         tr("Summary"),         FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("type"),            tr("Type"),            FilterFieldDef::Kind::Enum,
-                {QStringLiteral("PortfolioEpic"), QStringLiteral("Epic"), QStringLiteral("Feature"),
-                 QStringLiteral("Story"), QStringLiteral("Task"), QStringLiteral("Defect"),
-                 QStringLiteral("Bug"), QStringLiteral("ECR"), QStringLiteral("ChangeRequest")}},
+                safeWorkItemTypes()},
             {QStringLiteral("status"),          tr("Status"),          FilterFieldDef::Kind::Enum,
                 {QStringLiteral("New"), QStringLiteral("Triaged"), QStringLiteral("Ready"),
                  QStringLiteral("InProgress"), QStringLiteral("InReview"), QStringLiteral("Blocked"),
@@ -315,8 +87,8 @@ TasksView::TasksView(WorkspaceService* workspace, QWidget* parent)
         {
             {tr("Critical & High Priority"), true, true,
                 {{QStringLiteral("priority"), QStringLiteral("in"), QStringLiteral("P1-Critical, P2-High")}}},
-            {tr("Open Defects & Bugs"), true, true,
-                {{QStringLiteral("type"), QStringLiteral("in"), QStringLiteral("Defect, Bug")},
+            {tr("Open Defects"), true, true,
+                {{QStringLiteral("type"), QStringLiteral("eq"), QStringLiteral("Defect")},
                  {QStringLiteral("status"), QStringLiteral("neq"), QStringLiteral("Closed")},
                  {QStringLiteral("status"), QStringLiteral("neq"), QStringLiteral("Resolved")},
                  {QStringLiteral("status"), QStringLiteral("neq"), QStringLiteral("Verified")}}},
@@ -339,7 +111,18 @@ TasksView::TasksView(WorkspaceService* workspace, QWidget* parent)
     m_flatListCheck->setToolTip(tr("Flatten parent-child hierarchy for global column sorting"));
     m_flatListCheck->setChecked(AppSettings::tasksFlatList());
 
-    auto* btnCols = new QPushButton(tr("Columns ▾"), this);
+    m_btnCols = new QPushButton(tr("Columns ▾"), this);
+
+    // 2 Standalone Work Views routed by MainWindow (Tasks Tree & Kanban Board)
+    m_planPages = new QStackedWidget(this);
+    m_planPages->setObjectName(QStringLiteral("TasksPagesStack"));
+    auto* treeTab = new QWidget(m_planPages);
+    auto* kbTab = new QWidget(m_planPages);
+
+    setupTreeTab(treeTab);
+    setupKanbanTab(kbTab);
+
+    m_expandBar = createHierarchyExpandBar(m_tree, 3, QStringLiteral("TasksExpandLevelBar"), this);
 
     root->addWidget(buildStandardModuleToolbar(this, {
         btnCreate,
@@ -350,32 +133,23 @@ TasksView::TasksView(WorkspaceService* workspace, QWidget* parent)
         m_filterFieldCombo,
         m_includeSubsCheck,
         m_flatListCheck,
-        btnCols
+        m_btnCols,
+        nullptr,
+        m_expandBar
     }));
     root->addWidget(m_filterBar);
 
-    // 3 Focused Work Views (Gantt & Calendar live in the dedicated Schedule module)
-    m_planTabs = new QTabWidget(this);
-    auto* treeTab = new QWidget(m_planTabs);
-    auto* spTab = new QWidget(m_planTabs);
-    auto* kbTab = new QWidget(m_planTabs);
+    m_planPages->addWidget(treeTab); // 0: Work Breakdown (Tree)
+    m_planPages->addWidget(kbTab);   // 1: Kanban Board
+    root->addWidget(m_planPages, 1);
 
-    setupTreeTab(treeTab);
-    setupSprintsTab(spTab);
-    setupKanbanTab(kbTab);
+    updateToolbarState();
 
-    m_planTabs->addTab(treeTab, IconProvider::tasks(), tr("Work Breakdown (Tree)"));
-    m_planTabs->addTab(spTab, IconProvider::sprint(), tr("Sprints && Backlog"));
-    m_planTabs->addTab(kbTab, IconProvider::fmeaWorksheet(), tr("Kanban Board"));
-    root->addWidget(m_planTabs, 1);
-
-    loadKanbanVisibleColumns();
-
-    connect(btnCols, &QPushButton::clicked, this, [this, btnCols]() {
-        if (m_planTabs && m_planTabs->currentIndex() == 2) {
-            showKanbanColumnsMenu(btnCols->mapToGlobal(QPoint(0, btnCols->height())));
-        } else if (m_colHelper) {
-            m_colHelper->showColumnsMenuUnder(btnCols);
+    connect(m_btnCols, &QPushButton::clicked, this, [this]() {
+        if (m_planPages && m_planPages->currentIndex() == 1 && m_kanbanBoard && m_btnCols) {
+            m_kanbanBoard->showColumnsAndWipMenu(m_btnCols->mapToGlobal(QPoint(0, m_btnCols->height())));
+        } else if (m_colHelper && m_btnCols) {
+            m_colHelper->showColumnsMenuUnder(m_btnCols);
         }
     });
     connect(m_includeSubsCheck, &QCheckBox::toggled, this, &TasksView::refresh);
@@ -388,95 +162,29 @@ TasksView::TasksView(WorkspaceService* workspace, QWidget* parent)
     connect(m_filterBar, &CustomFilterBar::filtersChanged, this, &TasksView::rebuildAllViews);
 }
 
-void TasksView::setupSprintsTab(QWidget* tab) {
-    auto* lay = new QVBoxLayout(tab);
-
-    auto* spHeader = new QHBoxLayout();
-    m_activeSprintCombo = new QComboBox(tab);
-    m_activeSprintCombo->setMinimumWidth(240);
-    auto* btnNewSp = new QPushButton(tr("+ New Sprint"), tab);
-    auto* btnEditSp = new QPushButton(tr("Edit Sprint"), tab);
-    m_sprintInfoLabel = new QLabel(tab);
-    m_sprintCapBar = new QProgressBar(tab);
-    m_sprintCapBar->setMaximumWidth(180);
-    m_sprintCapBar->setFormat(tr("%p% planned"));
-
-    spHeader->addWidget(new QLabel(tr("Sprint:"), tab));
-    spHeader->addWidget(m_activeSprintCombo);
-    spHeader->addWidget(btnNewSp);
-    spHeader->addWidget(btnEditSp);
-    spHeader->addSpacing(10);
-    spHeader->addWidget(m_sprintInfoLabel, 1);
-    spHeader->addWidget(m_sprintCapBar);
-    lay->addLayout(spHeader);
-
-    auto* split = new QSplitter(Qt::Horizontal, tab);
-
-    auto* leftBox = new QGroupBox(tr("Product Backlog (Unassigned to Sprint)"), split);
-    auto* leftLay = new QVBoxLayout(leftBox);
-    m_backlogList = new QListWidget(leftBox);
-    m_backlogList->setContextMenuPolicy(Qt::CustomContextMenu);
-    auto* btnMoveIn = new QPushButton(tr("Assign Selected to Sprint ->"), leftBox);
-    leftLay->addWidget(m_backlogList, 1);
-    leftLay->addWidget(btnMoveIn);
-
-    auto* rightBox = new QGroupBox(tr("Selected Sprint Backlog"), split);
-    auto* rightLay = new QVBoxLayout(rightBox);
-    m_sprintItemsList = new QListWidget(rightBox);
-    m_sprintItemsList->setContextMenuPolicy(Qt::CustomContextMenu);
-    auto* btnMoveOut = new QPushButton(tr("<- Return Selected to Backlog"), rightBox);
-    rightLay->addWidget(m_sprintItemsList, 1);
-    rightLay->addWidget(btnMoveOut);
-
-    split->addWidget(leftBox);
-    split->addWidget(rightBox);
-    lay->addWidget(split, 1);
-
-    connect(btnNewSp, &QPushButton::clicked, this, &TasksView::promptNewSprint);
-    connect(btnEditSp, &QPushButton::clicked, this, &TasksView::editSelectedSprint);
-    connect(m_activeSprintCombo, &QComboBox::currentIndexChanged, this, &TasksView::rebuildSprintsView);
-
-    connect(btnMoveIn, &QPushButton::clicked, this, [this]() {
-        if (!m_backlogList->currentItem() || m_activeSprintCombo->currentData().toString().isEmpty()) return;
-        assignItemToSprint(m_backlogList->currentItem()->data(Qt::UserRole).toString(),
-                           m_activeSprintCombo->currentData().toString());
-    });
-    connect(btnMoveOut, &QPushButton::clicked, this, [this]() {
-        if (!m_sprintItemsList->currentItem()) return;
-        assignItemToSprint(m_sprintItemsList->currentItem()->data(Qt::UserRole).toString(), QString());
-    });
-
-    auto wireList = [this](QListWidget* list) {
-        connect(list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* it) {
-            if (it) emit requestOpenArtifactEditor(it->data(Qt::UserRole).toString());
-        });
-        connect(list, &QListWidget::customContextMenuRequested, this, [this, list](const QPoint& pos) {
-            if (auto* it = list->itemAt(pos)) {
-                showItemContextMenu(it->data(Qt::UserRole).toString(), list->viewport()->mapToGlobal(pos));
-            }
-        });
-    };
-    wireList(m_backlogList);
-    wireList(m_sprintItemsList);
-}
-
 void TasksView::setupTreeTab(QWidget* tab) {
     auto* lay = new QVBoxLayout(tab);
+    lay->setContentsMargins(kModuleContentMargin, kModuleContentMargin,
+                            kModuleContentMargin, kModuleContentMargin);
+    lay->setSpacing(0);
     auto* connTree = new ConnectedTreeWidget(tab);
     m_tree = connTree;
-    m_tree->setIndentation(18);
+    m_tree->setIndentation(16);
     m_tree->setColumnCount(11);
     m_tree->setHeaderLabels({
         tr("ID"), tr("Title / Summary"), tr("Type"), tr("Status"), tr("Priority"),
         tr("Sprint"), tr("Owner"), tr("Dependencies"), tr("Due Date"), tr("Project"),
         tr("Tags")
     });
+    registerWrappableView(QStringLiteral("tasks"), m_tree, {3, 4, 10});
     m_tree->setItemDelegateForColumn(3, new BeveledBadgeDelegate(BadgeMode::Status, m_tree));
     m_tree->setItemDelegateForColumn(4, new BeveledBadgeDelegate(BadgeMode::Priority, m_tree));
     m_tree->setItemDelegateForColumn(10, new TagPillDelegate(m_tree));
     connTree->setHierarchySettingsKey(QStringLiteral("tasks/hierarchy_column"));
     connTree->applySavedHierarchyColumn();
-    m_tree->setUniformRowHeights(true);
+    const bool initFlat = AppSettings::tasksFlatList();
+    m_tree->setUniformRowHeights(initFlat && AppSettings::tasksWrappedColumns().isEmpty());
+    applyWrappedColumns(m_tree, AppSettings::tasksWrappedColumns(), {3, 4, 10}, initFlat);
     m_tree->setSortingEnabled(true);
     m_tree->header()->setSortIndicatorShown(true);
     m_tree->header()->setSortIndicator(-1, Qt::AscendingOrder);
@@ -507,21 +215,162 @@ void TasksView::setupTreeTab(QWidget* tab) {
 
 void TasksView::setupKanbanTab(QWidget* tab) {
     auto* lay = new QVBoxLayout(tab);
-    auto* scroll = new QScrollArea(tab);
-    scroll->setWidgetResizable(true);
-    m_kanbanContainer = new QWidget(scroll);
-    scroll->setWidget(m_kanbanContainer);
-    lay->addWidget(scroll);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+
+    m_kanbanBoard = new KanbanBoardWidget(m_ws, tab);
+    lay->addWidget(m_kanbanBoard, 1);
+
+    connect(m_kanbanBoard, &KanbanBoardWidget::artifactSelected, this, [this](const QString& id) {
+        m_currentId = id;
+        emit artifactSelected(id);
+    });
+    connect(m_kanbanBoard, &KanbanBoardWidget::requestOpenArtifactEditor,
+            this, &TasksView::requestOpenArtifactEditor);
+    connect(m_kanbanBoard, &KanbanBoardWidget::requestContextMenu,
+            this, &TasksView::showItemContextMenu);
+    connect(m_kanbanBoard, &KanbanBoardWidget::requestQuickCreate, this,
+            [this](const QString& defaultStatus, KanbanBoardWidget::SwimlaneMode laneMode, const QString& laneKey) {
+                QString defParent;
+                QString defSprint;
+                QString defOwner;
+                QString defPriority;
+                QString defType;
+                switch (laneMode) {
+                case KanbanBoardWidget::SwimlaneMode::ByParentEpic:
+                    defParent = laneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByOwner:
+                    defOwner = laneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByPriority:
+                    defPriority = laneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::BySprint:
+                    defSprint = laneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByType:
+                    defType = laneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::None:
+                    break;
+                }
+                promptNewWorkItem(defParent, defSprint, defaultStatus, defOwner, defPriority, defType);
+            });
+    connect(m_kanbanBoard, &KanbanBoardWidget::cardMoved, this,
+            [this](const QString& workItemId, const QString& newStatus,
+                   KanbanBoardWidget::SwimlaneMode laneMode, const QString& targetLaneKey) {
+                if (!m_ws || !m_ws->isOpen()) return;
+                auto w = m_ws->findWorkItemById(workItemId);
+                if (!w) return;
+                w->status = newStatus;
+                switch (laneMode) {
+                case KanbanBoardWidget::SwimlaneMode::None:
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByOwner:
+                    w->owner = targetLaneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByPriority:
+                    if (!targetLaneKey.isEmpty()) w->priority = targetLaneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::BySprint:
+                    w->sprint = targetLaneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByParentEpic:
+                    if (targetLaneKey != w->id) w->parentId = targetLaneKey;
+                    break;
+                case KanbanBoardWidget::SwimlaneMode::ByType:
+                    if (!targetLaneKey.isEmpty()) w->workItemType = targetLaneKey;
+                    break;
+                }
+                m_ws->saveWorkItem(w->projectPath, *w);
+                refresh();
+            });
 }
 
 void TasksView::setProject(const QString& projectRelPath) {
+    if (m_projectPath != projectRelPath) {
+        m_outlineSprintFilter.clear();
+        m_outlineEpicFilter.clear();
+    }
     m_projectPath = projectRelPath;
     refresh();
 }
 
+void TasksView::setIncludeSubprojects(bool include) {
+    if (!m_includeSubsCheck || m_includeSubsCheck->isChecked() == include) return;
+    m_includeSubsCheck->setChecked(include);
+}
+
+void TasksView::setGlobalScopeManaged(bool managed) {
+    if (m_includeSubsCheck) {
+        m_includeSubsCheck->setVisible(!managed);
+    }
+}
+
+int TasksView::currentPageIndex() const {
+    return m_planPages ? m_planPages->currentIndex() : 0;
+}
+
+void TasksView::updateToolbarState() {
+    const bool isTree = (currentPageIndex() == 0);
+    const bool isFlat = m_flatListCheck && m_flatListCheck->isChecked();
+    if (m_flatListCheck) {
+        m_flatListCheck->setVisible(isTree);
+        m_flatListCheck->setEnabled(isTree);
+    }
+    if (m_expandBar) {
+        m_expandBar->setVisible(isTree && !isFlat);
+        m_expandBar->setEnabled(isTree && !isFlat);
+    }
+    if (m_btnCols) {
+        m_btnCols->setVisible(true);
+        m_btnCols->setEnabled(true);
+    }
+}
+
+void TasksView::setPage(int index) {
+    if (!m_planPages || index < 0 || index >= m_planPages->count()) return;
+    m_planPages->setCurrentIndex(index);
+    updateToolbarState();
+}
+
+void TasksView::showTreePage() { setPage(0); }
+void TasksView::showKanbanPage() { setPage(1); }
+
+void TasksView::clearOutlineFilter() {
+    m_outlineSprintFilter.clear();
+    m_outlineEpicFilter.clear();
+    rebuildAllViews();
+}
+
+void TasksView::filterBySprintFromOutline(const QString& sprintName) {
+    m_outlineEpicFilter.clear();
+    m_outlineSprintFilter = sprintName;
+    rebuildAllViews();
+}
+
+void TasksView::filterByEpicFromOutline(const QString& epicId) {
+    m_outlineSprintFilter.clear();
+    m_outlineEpicFilter = epicId;
+    rebuildAllViews();
+}
+
+void TasksView::promptNewWorkItemFromOutline() {
+    promptNewWorkItem();
+}
+
+void TasksView::promptNewChildWorkItemFromOutline(const QString& parentId) {
+    promptNewWorkItem(parentId);
+}
+
+void TasksView::deleteWorkItemFromOutline(const QString& itemId) {
+    deleteWorkItemById(itemId);
+}
+
 void TasksView::selectArtifact(const QString& id) {
     m_currentId = id;
-    if (m_planTabs) m_planTabs->setCurrentIndex(0);
+    showTreePage();
     auto trySelect = [&]() -> bool {
         const auto matches = m_tree->findItems(id, Qt::MatchExactly | Qt::MatchRecursive, 0);
         if (matches.isEmpty()) return false;
@@ -536,6 +385,11 @@ void TasksView::selectArtifact(const QString& id) {
     };
     if (!trySelect()) {
         bool changed = false;
+        if (!m_outlineSprintFilter.isEmpty() || !m_outlineEpicFilter.isEmpty()) {
+            m_outlineSprintFilter.clear();
+            m_outlineEpicFilter.clear();
+            changed = true;
+        }
         if (m_filterEdit && !m_filterEdit->text().isEmpty()) {
             const QSignalBlocker b(m_filterEdit);
             m_filterEdit->clear();
@@ -553,11 +407,16 @@ void TasksView::selectArtifact(const QString& id) {
     }
 }
 
-void TasksView::showSprintsTab() {
-    m_planTabs->setCurrentIndex(1);
+void TasksView::scheduleRefresh() {
+    if (m_refreshPending) return;
+    m_refreshPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        if (m_refreshPending) refresh();
+    });
 }
 
 void TasksView::refresh() {
+    m_refreshPending = false;
     if (!m_ws || !m_ws->isOpen()) return;
     if (m_flatListCheck) {
         const QSignalBlocker blocker(m_flatListCheck);
@@ -567,30 +426,6 @@ void TasksView::refresh() {
     m_items = m_ws->collectWorkItems(m_projectPath, incSubs);
     m_sprints = m_ws->collectSprints(m_projectPath, incSubs);
     m_milestones = m_ws->collectMilestones(m_projectPath, incSubs);
-
-    // Populate Active Sprint selector
-    const QString prevActive = m_activeSprintCombo->currentData().toString();
-    m_activeSprintCombo->blockSignals(true);
-    m_activeSprintCombo->clear();
-
-    QStringList sprintNames;
-    for (const auto& sp : m_sprints) {
-        const QString lbl = QStringLiteral("%1 [%2] (%3 -> %4)").arg(sp.name, sp.status, sp.startDate, sp.endDate);
-        m_activeSprintCombo->addItem(lbl, sp.name);
-        sprintNames.append(sp.name);
-    }
-    // Also include legacy sprint strings from project config if not yet created as Sprint files
-    if (const auto* node = m_ws->findProjectNode(m_projectPath)) {
-        for (const QString& sName : node->effectiveConfig.sprints) {
-            if (!sprintNames.contains(sName)) {
-                m_activeSprintCombo->addItem(sName, sName);
-            }
-        }
-    }
-
-    const int aIdx = m_activeSprintCombo->findData(prevActive);
-    if (aIdx >= 0) m_activeSprintCombo->setCurrentIndex(aIdx);
-    m_activeSprintCombo->blockSignals(false);
 
     if (m_filterBar) {
         QMap<QString, QStringList> suggestions;
@@ -650,11 +485,9 @@ void TasksView::rebuildAllViews() {
     };
 
     QSet<QString> suspectIds;
-    if (useCustomFilter) {
-        for (const auto& sl : m_ws->index().allSuspectLinks()) {
-            suspectIds.insert(sl.sourceId);
-            suspectIds.insert(sl.targetId);
-        }
+    for (const auto& sl : m_ws->index().allSuspectLinks()) {
+        suspectIds.insert(sl.sourceId);
+        suspectIds.insert(sl.targetId);
     }
 
     auto depsStringFor = [&](const QString& id) -> QString {
@@ -689,9 +522,41 @@ void TasksView::rebuildAllViews() {
     QMap<QString, WorkItem> allById;
     for (const auto& w : m_items) allById.insert(w.id, w);
 
+    QSet<QString> allowedSprintKeys;
+    if (!m_outlineSprintFilter.isEmpty()) {
+        const QString key = m_outlineSprintFilter.trimmed().toLower();
+        allowedSprintKeys.insert(key);
+        for (const auto& sp : m_sprints) {
+            if (sp.name.trimmed().toLower() == key || sp.id.trimmed().toLower() == key) {
+                if (!sp.name.trimmed().isEmpty()) allowedSprintKeys.insert(sp.name.trimmed().toLower());
+                if (!sp.id.trimmed().isEmpty()) allowedSprintKeys.insert(sp.id.trimmed().toLower());
+            }
+        }
+    }
+
+    auto isUnderEpic = [&](const WorkItem& item, const QString& epicId) -> bool {
+        if (item.id == epicId || item.parentId == epicId) return true;
+        QString cur = item.parentId;
+        QSet<QString> visited;
+        visited.insert(item.id);
+        while (!cur.isEmpty() && allById.contains(cur) && !visited.contains(cur)) {
+            if (cur == epicId) return true;
+            visited.insert(cur);
+            cur = allById.value(cur).parentId;
+        }
+        return false;
+    };
+
     m_filteredItems.clear();
     QSet<QString> treeIncludedIds;
     for (const auto& w : m_items) {
+        if (!m_outlineSprintFilter.isEmpty() &&
+            !allowedSprintKeys.contains(w.sprint.trimmed().toLower())) {
+            continue;
+        }
+        if (!m_outlineEpicFilter.isEmpty() && !isUnderEpic(w, m_outlineEpicFilter)) {
+            continue;
+        }
         if (!q.isEmpty()) {
             bool match = false;
             if (colIdx >= 0) {
@@ -734,14 +599,18 @@ void TasksView::rebuildAllViews() {
 
     // Preserve parent work items in Tree mode if any child matches
     QList<WorkItem> treeFiltered;
-    if (!flatList && (!q.isEmpty() || useCustomFilter)) {
+    const bool hasTreeAncestryFilter =
+        !q.isEmpty() || useCustomFilter || !m_outlineSprintFilter.isEmpty() || !m_outlineEpicFilter.isEmpty();
+    if (!flatList && hasTreeAncestryFilter) {
         const QList<QString> matchedSnapshot = treeIncludedIds.values();
         for (const QString& id : matchedSnapshot) {
+            if (!m_outlineEpicFilter.isEmpty() && id == m_outlineEpicFilter) continue;
             QString cur = allById.value(id).parentId;
             QSet<QString> guard;
             while (!cur.isEmpty() && allById.contains(cur) && !guard.contains(cur)) {
                 guard.insert(cur);
                 treeIncludedIds.insert(cur);
+                if (!m_outlineEpicFilter.isEmpty() && cur == m_outlineEpicFilter) break;
                 cur = allById.value(cur).parentId;
             }
         }
@@ -755,56 +624,25 @@ void TasksView::rebuildAllViews() {
     }
 
     rebuildTreeView(treeFiltered);
-    rebuildSprintsView();
-    rebuildKanbanView(m_filteredItems);
-}
-
-void TasksView::rebuildSprintsView() {
-    m_backlogList->clear();
-    m_sprintItemsList->clear();
-    const QString activeSpName = m_activeSprintCombo->currentData().toString();
-
-    double capacity = 40.0;
-    QString goal;
-    for (const auto& sp : m_sprints) {
-        if (sp.name == activeSpName) {
-            capacity = sp.capacityHours > 0 ? sp.capacityHours : 40.0;
-            goal = sp.goal;
-            break;
-        }
+    if (m_kanbanBoard) {
+        m_kanbanBoard->setWorkItems(m_filteredItems, m_items, m_sprints, suspectIds);
     }
-
-    double plannedHours = 0.0;
-    for (const auto& w : m_filteredItems) {
-        const QString text = QStringLiteral("[%1] %2 — %3 (%4 | %5h)")
-                                 .arg(workItemTypeDisplayName(w.workItemType), w.id, w.summary, w.status)
-                                 .arg(w.estimatedHours, 0, 'f', 1);
-        if (w.sprint.isEmpty()) {
-            auto* it = new QListWidgetItem(IconProvider::workItemType(w.workItemType), text, m_backlogList);
-            it->setData(Qt::UserRole, w.id);
-            it->setToolTip(ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id));
-        } else if (w.sprint == activeSpName) {
-            auto* it = new QListWidgetItem(IconProvider::workItemType(w.workItemType), text, m_sprintItemsList);
-            it->setData(Qt::UserRole, w.id);
-            it->setToolTip(ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id));
-            plannedHours += w.estimatedHours;
-        }
-    }
-
-    m_sprintInfoLabel->setText(goal.isEmpty()
-                                   ? tr("Planned: %1h / %2h").arg(plannedHours, 0, 'f', 1).arg(capacity, 0, 'f', 1)
-                                   : tr("Goal: %1  |  %2h / %3h").arg(goal).arg(plannedHours, 0, 'f', 1).arg(capacity, 0, 'f', 1));
-    m_sprintCapBar->setValue(std::min(100, static_cast<int>((plannedHours * 100.0) / capacity)));
 }
 
 void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
     const bool wasSorting = m_tree->isSortingEnabled();
     const bool showDeps = AppSettings::tasksShowDependencies();
     const bool flatList = AppSettings::tasksFlatList();
+    const bool boldParents = AppSettings::tasksBoldParents();
+    const bool highlightAutoTags = AppSettings::highlightAutoTagText();
+    const bool showTitleIcons = AppSettings::showTitleIcons();
+    const QPalette treePal = m_tree->palette();
     const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
     const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
+    updateToolbarState();
     m_tree->setSortingEnabled(false);
     m_tree->setRootIsDecorated(!flatList);
+    m_tree->setUniformRowHeights(flatList && AppSettings::tasksWrappedColumns().isEmpty());
     m_tree->clear();
     QMap<QString, QTreeWidgetItem*> nodeMap;
 
@@ -821,8 +659,11 @@ void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
 
         auto* it = new SortableTreeWidgetItem();
         it->setText(0, w.id);
-        it->setIcon(0, IconProvider::workItemType(w.workItemType));
         it->setText(1, w.summary);
+        it->setData(1, kSortKeyRole, w.summary.toLower());
+        if (showTitleIcons) {
+            it->setIcon(1, IconProvider::workItemType(w.workItemType));
+        }
         it->setText(2, workItemTypeDisplayName(w.workItemType));
         it->setIcon(2, IconProvider::workItemType(w.workItemType));
         it->setText(3, w.status);
@@ -834,10 +675,19 @@ void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
         it->setText(9, m_ws->projectDisplayLabel(w.projectPath));
         const auto autoTags = AutoTagEngine::evaluateWorkItem(
             w, tagCfg, linkSummary.linkedIds.contains(w.id), linkSummary.suspectIds.contains(w.id));
-        TagPillDelegate::setBadges(it, 10, AutoTagEngine::mergeTags(w.tags, autoTags));
+        const QList<TagBadge> badges = AutoTagEngine::mergeTags(w.tags, autoTags);
+        TagPillDelegate::setBadges(it, 10, badges);
         const QString hover = ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id);
         it->setToolTip(0, hover);
         it->setToolTip(1, hover);
+        if (highlightAutoTags) {
+            if (const auto tagColor = TagRenderer::dominantAutoTagTextColor(badges, treePal)) {
+                const QBrush tagBrush(*tagColor);
+                it->setForeground(0, tagBrush);
+                it->setForeground(1, tagBrush);
+                it->setForeground(8, tagBrush);
+            }
+        }
         nodeMap.insert(w.id, it);
     }
 
@@ -849,7 +699,69 @@ void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
             m_tree->addTopLevelItem(it);
         }
     }
-    if (AppSettings::tasksBoldParents()) {
+
+    if (!flatList) {
+        const QPalette pal = m_tree->palette();
+        const QFont baseFont = m_tree->font();
+        const bool showRollups = AppSettings::hierarchyShowRollups();
+
+        QHash<const QTreeWidgetItem*, QString> baseSummaryByItem;
+        for (const auto& w : filtered) {
+            if (auto* it = nodeMap.value(w.id)) {
+                baseSummaryByItem.insert(it, w.summary);
+            }
+        }
+
+        for (const auto& w : filtered) {
+            auto* it = nodeMap.value(w.id);
+            if (!it) continue;
+
+            int depth = 0;
+            QStringList crumbs;
+            for (const QTreeWidgetItem* cur = it; cur; cur = cur->parent()) {
+                crumbs.prepend(baseSummaryByItem.value(cur, cur->text(1)));
+                if (cur->parent()) ++depth;
+            }
+
+            if (depth >= 1) {
+                const QString pathStr = tr("Path: %1").arg(crumbs.join(QStringLiteral(" > ")));
+                const QString existingTip = it->toolTip(1);
+                if (existingTip.startsWith(QLatin1String("<div"))) {
+                    it->setToolTip(1, QStringLiteral("<div style='margin-bottom:3px;'><small>%1</small></div>%2")
+                                          .arg(pathStr.toHtmlEscaped(), existingTip));
+                } else if (!existingTip.isEmpty()) {
+                    it->setToolTip(1, QStringLiteral("%1\n%2").arg(pathStr, existingTip));
+                } else {
+                    it->setToolTip(1, pathStr);
+                }
+            }
+
+            const bool isContainerType = (w.workItemType == QLatin1String("PortfolioEpic") ||
+                                          w.workItemType == QLatin1String("Epic") ||
+                                          w.workItemType == QLatin1String("Feature") ||
+                                          w.workItemType == QLatin1String("Capability"));
+            if (it->childCount() > 0 || isContainerType) {
+                applyHierarchyRowStyle(it, m_tree->columnCount(), depth, pal, baseFont, boldParents);
+            }
+
+            if (it->childCount() > 0 && showRollups) {
+                int totalDesc = 0;
+                int doneDesc = 0;
+                auto countDesc = [&](const auto& self, QTreeWidgetItem* parent) -> void {
+                    for (int i = 0; i < parent->childCount(); ++i) {
+                        QTreeWidgetItem* ch = parent->child(i);
+                        ++totalDesc;
+                        if (SprintMetricsService::isCompletedStatus(ch->text(3))) {
+                            ++doneDesc;
+                        }
+                        self(self, ch);
+                    }
+                };
+                countDesc(countDesc, it);
+                it->setText(1, QStringLiteral("%1  [%2/%3]").arg(w.summary).arg(doneDesc).arg(totalDesc));
+            }
+        }
+    } else if (boldParents) {
         const QFont bf = AppSettings::makeBoldFont(m_tree->font());
         for (const auto& w : filtered) {
             auto* it = nodeMap.value(w.id);
@@ -857,8 +769,7 @@ void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
             if (w.workItemType == QLatin1String("Epic") ||
                 w.workItemType == QLatin1String("PortfolioEpic") ||
                 w.workItemType == QLatin1String("Feature") ||
-                w.workItemType == QLatin1String("Capability") ||
-                it->childCount() > 0) {
+                w.workItemType == QLatin1String("Capability")) {
                 it->setFont(0, bf);
                 it->setFont(1, bf);
             }
@@ -875,174 +786,45 @@ void TasksView::rebuildTreeView(const QList<WorkItem>& filtered) {
         if (m_colHelper) m_colHelper->runWithoutSaving(doFit);
         else doFit();
     }
-}
-
-void TasksView::loadKanbanVisibleColumns() {
-    static const QStringList kDefaultKanbanCols = {
-        QStringLiteral("New"), QStringLiteral("Ready"), QStringLiteral("InProgress"),
-        QStringLiteral("InReview"), QStringLiteral("Blocked"), QStringLiteral("Closed")
-    };
-    const QStringList saved = AppSettings::store().value(QStringLiteral("kanban/visible_columns")).toStringList();
-    m_kanbanVisibleCols = saved.isEmpty() ? kDefaultKanbanCols : saved;
-}
-
-void TasksView::saveKanbanVisibleColumns() const {
-    AppSettings::store().setValue(QStringLiteral("kanban/visible_columns"), m_kanbanVisibleCols);
-}
-
-void TasksView::showKanbanColumnsMenu(const QPoint& globalPos) {
-    static const QStringList kAllKanbanStatuses = {
-        QStringLiteral("New"), QStringLiteral("Triaged"), QStringLiteral("Ready"),
-        QStringLiteral("InProgress"), QStringLiteral("InReview"), QStringLiteral("Blocked"),
-        QStringLiteral("Resolved"), QStringLiteral("Verified"), QStringLiteral("Closed"),
-        QStringLiteral("Deferred")
-    };
-    QMenu menu(this);
-    for (const QString& st : kAllKanbanStatuses) {
-        auto* act = menu.addAction(st);
-        act->setCheckable(true);
-        act->setChecked(m_kanbanVisibleCols.contains(st));
-        connect(act, &QAction::toggled, this, [this, st](bool checked) {
-            if (checked) {
-                if (!m_kanbanVisibleCols.contains(st)) {
-                    // Keep canonical workflow order
-                    QStringList ordered;
-                    for (const QString& s : kAllKanbanStatuses) {
-                        if (m_kanbanVisibleCols.contains(s) || s == st) ordered.append(s);
-                    }
-                    m_kanbanVisibleCols = ordered;
-                }
-            } else if (m_kanbanVisibleCols.size() > 1) {
-                m_kanbanVisibleCols.removeAll(st);
-            }
-            saveKanbanVisibleColumns();
-            rebuildKanbanView(m_filteredItems);
-        });
-    }
-    menu.addSeparator();
-    menu.addAction(tr("Show All Columns"), this, [this]() {
-        m_kanbanVisibleCols = kAllKanbanStatuses;
-        saveKanbanVisibleColumns();
-        rebuildKanbanView(m_filteredItems);
-    });
-    menu.addAction(tr("Reset Default Columns"), this, [this]() {
-        m_kanbanVisibleCols = {
-            QStringLiteral("New"), QStringLiteral("Ready"), QStringLiteral("InProgress"),
-            QStringLiteral("InReview"), QStringLiteral("Blocked"), QStringLiteral("Closed")
-        };
-        saveKanbanVisibleColumns();
-        rebuildKanbanView(m_filteredItems);
-    });
-    menu.exec(globalPos);
-}
-
-void TasksView::rebuildKanbanView(const QList<WorkItem>& filtered) {
-    if (m_kanbanContainer->layout()) {
-        QLayoutItem* child;
-        while ((child = m_kanbanContainer->layout()->takeAt(0)) != nullptr) {
-            delete child->widget();
-            delete child;
-        }
-        delete m_kanbanContainer->layout();
-    }
-
-    const bool showFooter = AppSettings::kanbanShowFooter();
-    auto* kLay = new QHBoxLayout(m_kanbanContainer);
-    kLay->setContentsMargins(4, 4, 4, 4);
-    kLay->setSpacing(6);
-
-    const QStringList cols = m_kanbanVisibleCols.isEmpty()
-        ? QStringList{QStringLiteral("New"), QStringLiteral("Ready"), QStringLiteral("InProgress"),
-                      QStringLiteral("InReview"), QStringLiteral("Blocked"), QStringLiteral("Closed")}
-        : m_kanbanVisibleCols;
-
-    for (const QString& colSt : cols) {
-        QList<WorkItem> colItems;
-        for (const auto& w : filtered) if (w.status == colSt) colItems.append(w);
-
-        auto* box = new QGroupBox(QStringLiteral("%1 (%2)").arg(colSt).arg(colItems.size()), m_kanbanContainer);
-        box->setMinimumWidth(140);
-        auto* bLay = new QVBoxLayout(box);
-        bLay->setContentsMargins(4, 6, 4, 4);
-        auto* list = new QListWidget(box);
-        list->setItemDelegate(new KanbanCardDelegate(list));
-        list->setFrameShape(QFrame::NoFrame);
-        list->setAutoFillBackground(true);
-        QPalette lpal = list->palette();
-        lpal.setColor(QPalette::Base, palette().window().color());
-        list->setPalette(lpal);
-        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        list->setResizeMode(QListView::Adjust);
-        list->setWordWrap(true);
-        list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        list->setContextMenuPolicy(Qt::CustomContextMenu);
-        for (const auto& w : colItems) {
-            QStringList footerParts;
-            if (showFooter) {
-                if (!w.owner.isEmpty()) footerParts.append(w.owner);
-                if (!w.sprint.isEmpty()) footerParts.append(w.sprint);
-                if (!w.dueDate.isEmpty()) footerParts.append(w.dueDate);
-                if (w.estimatedHours > 0.0) footerParts.append(QStringLiteral("%1h").arg(w.estimatedHours, 0, 'f', 1));
-            }
-
-            auto* li = new QListWidgetItem(list);
-            li->setIcon(IconProvider::workItemType(w.workItemType));
-            li->setData(kRoleCardId, w.id);
-            li->setData(kRoleCardSummary, w.summary);
-            li->setData(kRoleCardPriority, w.priority);
-            li->setData(kRoleCardFooter, showFooter ? footerParts.join(QStringLiteral(" • ")) : QString());
-            li->setData(kRoleCardType, w.workItemType);
-            li->setToolTip(ArtifactHoverHelper::buildRichHoverHtml(m_ws, w.id));
-        }
-        connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* cur, QListWidgetItem*) {
-            if (cur) emit artifactSelected(cur->data(kRoleCardId).toString());
-        });
-        connect(list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* it) {
-            if (it) emit requestOpenArtifactEditor(it->data(kRoleCardId).toString());
-        });
-        connect(list, &QListWidget::customContextMenuRequested, this, [this, list](const QPoint& pos) {
-            if (auto* it = list->itemAt(pos)) {
-                showItemContextMenu(it->data(kRoleCardId).toString(), list->viewport()->mapToGlobal(pos));
-            }
-        });
-        bLay->addWidget(list);
-        kLay->addWidget(box, 1);
-    }
+    applyWrappedColumns(m_tree, AppSettings::tasksWrappedColumns(), {3, 4, 10}, flatList);
 }
 
 void TasksView::showItemContextMenu(const QString& id, const QPoint& globalPos) {
-    QMenu menu(this);
-    if (!id.isEmpty()) {
-        menu.addAction(tr("Open Full Editor"), this, [this, id]() { emit requestOpenArtifactEditor(id); });
-        menu.addAction(tr("Add Child Work Item..."), this, [this, id]() { promptNewWorkItem(id); });
-        menu.addSeparator();
-
-        auto* spMenu = menu.addMenu(tr("Assign to Sprint"));
-        spMenu->addAction(tr("(Backlog / None)"), this, [this, id]() { assignItemToSprint(id, QString()); });
-        for (const auto& sp : m_sprints) {
-            spMenu->addAction(sp.name, this, [this, id, name = sp.name]() { assignItemToSprint(id, name); });
-        }
-
-        auto* stMenu = menu.addMenu(tr("Change Status"));
-        for (const QString& st : {QStringLiteral("New"), QStringLiteral("Ready"), QStringLiteral("InProgress"),
-                                  QStringLiteral("InReview"), QStringLiteral("Blocked"), QStringLiteral("Resolved"), QStringLiteral("Closed")}) {
-            stMenu->addAction(st, this, [this, id, st]() { changeItemStatus(id, st); });
-        }
-        menu.addSeparator();
-        menu.addAction(tr("Delete"), this, [this, id]() { deleteWorkItemById(id); });
-    } else {
-        menu.addAction(tr("New Work Item..."), this, [this]() { promptNewWorkItem(); });
-        menu.addAction(tr("New Sprint..."), this, &TasksView::promptNewSprint);
-    }
-    menu.addSeparator();
-    menu.addAction(tr("Configure Columns..."), this, [this, globalPos]() {
-        if (m_planTabs && m_planTabs->currentIndex() == 2) {
-            showKanbanColumnsMenu(globalPos);
+    ArtifactMenuRequest req;
+    req.ws = m_ws;
+    req.parent = this;
+    req.artifactId = id;
+    req.globalPos = globalPos;
+    req.source = ArtifactMenuSource::TasksModule;
+    req.onConfigureColumns = [this](const QPoint& pos) {
+        if (m_planPages && m_planPages->currentIndex() == 1 && m_kanbanBoard) {
+            m_kanbanBoard->showColumnsAndWipMenu(pos);
         } else if (m_colHelper) {
-            m_colHelper->showColumnsMenu(globalPos);
+            m_colHelper->showColumnsMenu(pos);
         }
-    });
-    menu.exec(globalPos);
+    };
+
+    if (!id.isEmpty()) {
+        ExtraMenuAction addChildAct;
+        addChildAct.objectName = QStringLiteral("ctx.addChildWorkItem");
+        addChildAct.text = tr("Add Child Work Item...");
+        addChildAct.icon = IconProvider::add();
+        addChildAct.triggered = [this, id]() { promptNewWorkItem(id); };
+        req.primaryActions.append(addChildAct);
+
+        req.onOpen = [this](const QString& artId) { emit requestOpenArtifactEditor(artId); };
+        req.onDelete = [this](const QString& artId) { deleteWorkItemById(artId); };
+        req.onMutated = [this](const QString&) { refresh(); };
+    } else {
+        ExtraMenuAction newAct;
+        newAct.objectName = QStringLiteral("ctx.newWorkItem");
+        newAct.text = tr("New Work Item...");
+        newAct.icon = IconProvider::add();
+        newAct.triggered = [this]() { promptNewWorkItem(); };
+        req.primaryActions.append(newAct);
+    }
+
+    ArtifactContextMenuEngine::execMenu(req);
 }
 
 void TasksView::assignItemToSprint(const QString& id, const QString& sprintName) {
@@ -1061,91 +843,12 @@ void TasksView::changeItemStatus(const QString& id, const QString& status) {
     }
 }
 
-void TasksView::promptNewSprint() {
-    if (!m_ws || !m_ws->isOpen()) return;
-    QDialog dlg(this);
-    dlg.setWindowTitle(tr("Create New Sprint"));
-    auto* form = new QFormLayout(&dlg);
-    auto* nameEdit = new QLineEdit(QStringLiteral("Sprint-%1").arg(m_sprints.size() + 1, 2, 10, QLatin1Char('0')), &dlg);
-    auto* goalEdit = new QLineEdit(&dlg);
-    goalEdit->setPlaceholderText(tr("Sprint objective / deliverable"));
-    auto* startEdit = new QLineEdit(QDate::currentDate().toString(Qt::ISODate), &dlg);
-    auto* endEdit = new QLineEdit(QDate::currentDate().addDays(14).toString(Qt::ISODate), &dlg);
-    auto* capSpin = new QDoubleSpinBox(&dlg); capSpin->setRange(1, 5000); capSpin->setValue(40.0); capSpin->setSuffix(tr(" h"));
-    auto* stCombo = new QComboBox(&dlg); stCombo->addItems({QStringLiteral("Active"), QStringLiteral("Planned"), QStringLiteral("Closed")});
-
-    form->addRow(tr("Sprint Name *:"), nameEdit);
-    form->addRow(tr("Goal:"), goalEdit);
-    form->addRow(tr("Start Date *:"), startEdit);
-    form->addRow(tr("End Date *:"), endEdit);
-    form->addRow(tr("Team Capacity:"), capSpin);
-    form->addRow(tr("Status:"), stCombo);
-
-    auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    form->addRow(btns);
-    connect(btns, &QDialogButtonBox::accepted, &dlg, [&]() {
-        if (nameEdit->text().trimmed().isEmpty()) return;
-        dlg.accept();
-    });
-    connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted) return;
-
-    const auto* node = m_ws->findProjectNode(m_projectPath);
-    const QString prefix = node ? node->effectiveConfig.prefix : QStringLiteral("SYS");
-    Sprint sp;
-    sp.id = m_ws->repo().nextArtifactId(m_projectPath, prefix, QStringLiteral("SPRINT"), QStringLiteral("sprints"));
-    sp.name = nameEdit->text().trimmed();
-    sp.goal = goalEdit->text().trimmed();
-    sp.startDate = startEdit->text().trimmed();
-    sp.endDate = endEdit->text().trimmed();
-    sp.capacityHours = capSpin->value();
-    sp.status = stCombo->currentText();
-    m_ws->saveSprint(m_projectPath, sp);
-    refresh();
-}
-
-void TasksView::editSelectedSprint() {
-    const QString spName = m_activeSprintCombo->currentData().toString();
-    for (auto sp : m_sprints) {
-        if (sp.name == spName) {
-            QDialog dlg(this);
-            dlg.setWindowTitle(tr("Edit Sprint %1").arg(sp.id));
-            auto* form = new QFormLayout(&dlg);
-            auto* nameEdit = new QLineEdit(sp.name, &dlg);
-            auto* goalEdit = new QLineEdit(sp.goal, &dlg);
-            auto* startEdit = new QLineEdit(sp.startDate, &dlg);
-            auto* endEdit = new QLineEdit(sp.endDate, &dlg);
-            auto* capSpin = new QDoubleSpinBox(&dlg); capSpin->setRange(1, 5000); capSpin->setValue(sp.capacityHours); capSpin->setSuffix(tr(" h"));
-            auto* stCombo = new QComboBox(&dlg); stCombo->addItems({QStringLiteral("Planned"), QStringLiteral("Active"), QStringLiteral("Closed")});
-            stCombo->setCurrentText(sp.status);
-
-            form->addRow(tr("Sprint Name *:"), nameEdit);
-            form->addRow(tr("Goal:"), goalEdit);
-            form->addRow(tr("Start Date:"), startEdit);
-            form->addRow(tr("End Date:"), endEdit);
-            form->addRow(tr("Capacity:"), capSpin);
-            form->addRow(tr("Status:"), stCombo);
-
-            auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-            form->addRow(btns);
-            connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-            connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-            if (dlg.exec() == QDialog::Accepted) {
-                sp.name = nameEdit->text().trimmed();
-                sp.goal = goalEdit->text().trimmed();
-                sp.startDate = startEdit->text().trimmed();
-                sp.endDate = endEdit->text().trimmed();
-                sp.capacityHours = capSpin->value();
-                sp.status = stCombo->currentText();
-                m_ws->saveSprint(sp.projectPath, sp);
-                refresh();
-            }
-            return;
-        }
-    }
-}
-
-void TasksView::promptNewWorkItem(const QString& defaultParentId, const QString& defaultSprint) {
+void TasksView::promptNewWorkItem(const QString& defaultParentId,
+                                  const QString& defaultSprint,
+                                  const QString& defaultStatus,
+                                  const QString& defaultOwner,
+                                  const QString& defaultPriority,
+                                  const QString& defaultType) {
     if (!m_ws || !m_ws->isOpen()) return;
     QDialog dlg(this);
     dlg.setWindowTitle(tr("New Work Item"));
@@ -1163,7 +866,8 @@ void TasksView::promptNewWorkItem(const QString& defaultParentId, const QString&
     for (const QString& code : safeWorkItemTypes()) {
         typeCombo->addItem(IconProvider::workItemType(code), workItemTypeDisplayName(code), code);
     }
-    typeCombo->setCurrentIndex(3); // Task
+    const int defTypeIdx = !defaultType.isEmpty() ? typeCombo->findData(normalizeWorkItemType(defaultType)) : -1;
+    typeCombo->setCurrentIndex(defTypeIdx >= 0 ? defTypeIdx : 3); // Task default
 
     auto* guidanceLbl = new QLabel(&dlg);
     guidanceLbl->setWordWrap(true);
@@ -1357,9 +1061,19 @@ void TasksView::promptNewWorkItem(const QString& defaultParentId, const QString&
         w.ccbDecision = QStringLiteral("Pending Review");
     }
 
+    if (!defaultStatus.isEmpty()) w.status = defaultStatus;
+    if (!defaultOwner.isEmpty()) w.owner = defaultOwner;
+    if (!defaultPriority.isEmpty()) w.priority = defaultPriority;
+    if (!defaultSprint.isEmpty()) w.sprint = defaultSprint;
+
+    const bool onKanban = (currentPageIndex() == 1);
     m_ws->saveWorkItem(targetProj, w);
     refresh();
-    selectArtifact(w.id);
+    if (onKanban && m_kanbanBoard) {
+        m_kanbanBoard->selectCard(w.id);
+    } else {
+        selectArtifact(w.id);
+    }
     emit requestOpenNewArtifactEditor(w.id);
 }
 

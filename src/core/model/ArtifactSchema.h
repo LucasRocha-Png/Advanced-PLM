@@ -42,7 +42,7 @@ struct WorkItemTypeProfile {
 };
 
 struct FmeaTypeProfile {
-    QString fmeaType; // DFMEA, PFMEA, SFMEA
+    QString fmeaType; // DFMEA, PFMEA, SFMEA, UFMEA, SWFMEA
     QString guidance;
     QString componentLabel;
     QString componentPlaceholder;
@@ -71,7 +71,7 @@ WorkItemTypeProfile workItemProfile(const QString& typeCode);
 QString requirementCategoryGuidance(const QString& reqType);
 QList<ArtifactFieldDef> requirementCategoryFields(const QString& reqType);
 
-// FMEA methodology-specific profiles (AIAG-VDA 2019 DFMEA / PFMEA / SFMEA)
+// FMEA methodology-specific profiles (DFMEA / PFMEA / SFMEA / UFMEA / SWFMEA)
 FmeaTypeProfile fmeaTypeProfile(const QString& fmeaType);
 
 // Test Case execution-method-specific attributes (IBM ETM / Polarion QA / NI TestStand)

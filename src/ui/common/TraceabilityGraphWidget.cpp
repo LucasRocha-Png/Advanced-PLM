@@ -1,5 +1,6 @@
 #include "ui/common/TraceabilityGraphWidget.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/ArtifactContextMenuEngine.h"
 #include "ui/common/IconProvider.h"
 
 #include <QApplication>
@@ -8,6 +9,7 @@
 #include <QGraphicsItem>
 #include <QGraphicsScene>
 #include <QGraphicsSceneHoverEvent>
+#include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QLinearGradient>
 #include <QMap>
@@ -147,16 +149,18 @@ QColor statusDotColor(const QString& status, bool isMissing, bool hasSuspect) {
     }
     if (s == QLatin1String("implemented") || s == QLatin1String("approved") || s == QLatin1String("done") ||
         s == QLatin1String("closed") || s == QLatin1String("passed") || s == QLatin1String("pass") ||
-        s == QLatin1String("verified") || s == QLatin1String("released")) {
+        s == QLatin1String("verified") || s == QLatin1String("released") ||
+        s == QLatin1String("mitigated") || s == QLatin1String("completed")) {
         return QColor(QStringLiteral("#16A34A"));
     }
     if (s == QLatin1String("inreview") || s == QLatin1String("in review") ||
         s == QLatin1String("inprogress") || s == QLatin1String("in progress") ||
-        s == QLatin1String("active") || s == QLatin1String("open")) {
+        s == QLatin1String("active") || s == QLatin1String("open") ||
+        s == QLatin1String("accepted")) {
         return QColor(QStringLiteral("#2563EB"));
     }
     if (hasSuspect || s == QLatin1String("draft") || s == QLatin1String("pending") ||
-        s == QLatin1String("conditionalpass")) {
+        s == QLatin1String("conditionalpass") || s == QLatin1String("mitigating")) {
         return QColor(QStringLiteral("#D97706"));
     }
     return QColor(QStringLiteral("#64748B"));
@@ -273,13 +277,16 @@ int globalLayerForType(ArtifactType type) {
     case ArtifactType::TestSuite:
     case ArtifactType::TestCase:
     case ArtifactType::TestPlan:
+    case ArtifactType::TestBuild:
     case ArtifactType::TestExecution:
         return 2;
     case ArtifactType::FmeaAnalysis:
     case ArtifactType::FmeaItem:
+    case ArtifactType::FmeaMitigation:
         return 3;
     case ArtifactType::WikiPage:
     case ArtifactType::Milestone:
+    case ArtifactType::Sprint:
     case ArtifactType::Baseline:
         return 4;
     }
@@ -912,6 +919,13 @@ protected:
         QGraphicsItem::hoverLeaveEvent(event);
     }
 
+    void contextMenuEvent(QGraphicsSceneContextMenuEvent* event) override {
+        if (!m_owner) { QGraphicsItem::contextMenuEvent(event); return; }
+        setSelected(true);
+        m_owner->onNodeContextMenu(m_summary.id, m_summary.title, event->screenPos());
+        event->accept();
+    }
+
     void mouseDoubleClickEvent(QGraphicsSceneMouseEvent* event) override {
         if (m_owner) m_owner->onNodeDoubleClicked(m_summary.id);
         QGraphicsItem::mouseDoubleClickEvent(event);
@@ -1196,6 +1210,10 @@ TraceabilityGraphWidget::~TraceabilityGraphWidget() {
         m_scene->disconnect(this);
         m_scene->clear();
     }
+}
+
+void TraceabilityGraphWidget::setWorkspaceService(WorkspaceService* ws) {
+    m_ws = ws;
 }
 
 void TraceabilityGraphWidget::setDisplayMode(NodeDisplayMode mode) {
@@ -2785,6 +2803,34 @@ void TraceabilityGraphWidget::onNodeHovered(const QString& artifactId, bool ente
         for (auto* edge : m_edgeItems) edge->setOpacity(1.0);
         for (auto* node : m_nodeItems) node->setOpacity(1.0);
     }
+}
+
+void TraceabilityGraphWidget::onNodeFocusRequested(const QString& artifactId) {
+    if (!artifactId.isEmpty()) emit nodeFocusRequested(artifactId);
+}
+
+void TraceabilityGraphWidget::onNodeContextMenu(const QString& artifactId,
+                                                const QString& fallbackTitle,
+                                                const QPoint& globalPos) {
+    if (artifactId.isEmpty()) return;
+
+    ArtifactMenuRequest req;
+    req.ws = m_ws;
+    req.parent = this;
+    req.artifactId = artifactId;
+    req.globalPos = globalPos;
+    req.source = ArtifactMenuSource::TraceabilityGraph;
+    req.fallbackTitle = fallbackTitle;
+    req.onOpen = [this](const QString& id) { onNodeDoubleClicked(id); };
+    req.onMutated = [this](const QString& id) { emit artifactMutated(id); };
+    req.primaryActions.append({
+        QStringLiteral("traceability.focusNeighborhood"),
+        tr("Focus Neighborhood"),
+        IconProvider::search(),
+        [this, artifactId]() { onNodeFocusRequested(artifactId); },
+        true, false, false, false, false
+    });
+    ArtifactContextMenuEngine::execMenu(req);
 }
 
 void TraceabilityGraphWidget::onNodeDoubleClicked(const QString& artifactId) {

@@ -62,6 +62,12 @@ public:
                                             bool hasSuspectLink = false,
                                             const QDate& today = QDate::currentDate());
 
+    static QList<TagBadge> evaluateFmeaMitigation(const FmeaMitigation& m,
+                                                  const AutoTagConfig& cfg,
+                                                  bool hasAnyLink = true,
+                                                  bool hasSuspectLink = false,
+                                                  const QDate& today = QDate::currentDate());
+
     static QList<TagBadge> evaluateMilestone(const Milestone& m,
                                              const AutoTagConfig& cfg,
                                              const QDate& today = QDate::currentDate());

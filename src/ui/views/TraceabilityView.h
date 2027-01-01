@@ -8,19 +8,15 @@
 
 class QCheckBox;
 class QComboBox;
-class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
-class QSplitter;
-class QStackedWidget;
 
 namespace plm {
 
 class WorkspaceService;
 class TraceabilityGraphWidget;
-class HistoryDiffWidget;
 
 class TraceabilityView : public QWidget {
     Q_OBJECT
@@ -30,10 +26,15 @@ public:
 
     void setProject(const QString& projectRelPath);
     void refresh();
+    void scheduleRefresh();
     void focusArtifact(const QString& artifactId);
+    void clearFocus();
 
 signals:
     void artifactSelected(const QString& artifactId);
+    void focusSelectionChanged(const QString& artifactId);
+    void edgeSelected(const IndexedLinkRecord& link);
+    void selectionCleared();
     void openArtifactRequested(const QString& artifactId);
 
 private:
@@ -50,20 +51,16 @@ private:
     void repopulateRelationCombo();
     void updateKpiSummary(const QList<IndexedArtifactSummary>& artifacts,
                           const QList<IndexedLinkRecord>& links);
-    void showEmptyInspector();
-    void showNodeInspector(const QString& artifactId);
-    void showEdgeInspector(const IndexedLinkRecord& link);
     bool matchesTypeFilter(ArtifactType type) const;
 
     WorkspaceService* m_ws = nullptr;
     QString m_projectPath;
+    bool m_refreshPending = false;
     QList<IndexedArtifactSummary> m_allArtifacts;
     QList<IndexedLinkRecord> m_allLinks;
 
     QString m_selectedArtifactId;
     QString m_focusArtifactId;
-    IndexedLinkRecord m_selectedEdge;
-    bool m_hasSelectedEdge = false;
 
     // Toolbar controls
     QLineEdit* m_searchEdit = nullptr;
@@ -78,37 +75,13 @@ private:
     QComboBox* m_labelCombo = nullptr;
     QCheckBox* m_chkEdgeLabels = nullptr;
     QSpinBox* m_depthSpin = nullptr;
+    QPushButton* m_btnClearFocus = nullptr;
 
     // KPI strip
     QLabel* m_kpiLabel = nullptr;
 
-    // Main split
-    QSplitter* m_splitter = nullptr;
+    // Full-width Traceability Graph (inspection unified in Properties / Inspector dock)
     TraceabilityGraphWidget* m_graph = nullptr;
-    QGroupBox* m_inspectorGroup = nullptr;
-    QStackedWidget* m_inspectorStack = nullptr;
-
-    // Inspector Page 1: Node details
-    QLabel* m_nodeIdLbl = nullptr;
-    QLabel* m_nodeTypeLbl = nullptr;
-    QLabel* m_nodeTitleLbl = nullptr;
-    QLabel* m_nodeStatusLbl = nullptr;
-    QLabel* m_nodeVersionLbl = nullptr;
-    QLabel* m_nodeProjectLbl = nullptr;
-    QLabel* m_nodeOutgoingLbl = nullptr;
-    QLabel* m_nodeIncomingLbl = nullptr;
-    QLabel* m_nodeSuspectLbl = nullptr;
-    QPushButton* m_btnOpenNode = nullptr;
-    QPushButton* m_btnFocusNeighborhood = nullptr;
-    QPushButton* m_btnClearFocus = nullptr;
-
-    // Inspector Page 2: Edge details
-    QLabel* m_edgeSummaryLbl = nullptr;
-    QLabel* m_edgeHealthLbl = nullptr;
-    HistoryDiffWidget* m_edgeDiffWidget = nullptr;
-    QPushButton* m_btnOpenSource = nullptr;
-    QPushButton* m_btnOpenTarget = nullptr;
-    QPushButton* m_btnMarkReviewed = nullptr;
 };
 
 } // namespace plm

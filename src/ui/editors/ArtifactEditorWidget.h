@@ -30,11 +30,13 @@ class QTableWidget;
 class QTextBrowser;
 class QTextEdit;
 class QToolButton;
+class QTreeWidget;
 
 namespace plm {
 
 class WorkspaceService;
 class HistoryDiffWidget;
+class OptionalDateEdit;
 class TagEditorWidget;
 
 class ArtifactEditorWidget : public QWidget {
@@ -55,14 +57,22 @@ public:
     void showTraceabilityTab();
     void showHistoryTab();
     void setEditMode(bool editing);
+    bool isDirty() const { return m_dirty; }
+    bool saveChanges();
+    bool confirmDiscardChanges();
+
+    QSize minimumSizeHint() const override { return QSize(260, 180); }
+    QSize sizeHint() const override { return QSize(820, 560); }
 
     static ArtifactEditorWidget* openDetachedWindow(WorkspaceService* workspace,
                                                     const QString& artifactId,
                                                     QWidget* parentWindow = nullptr);
 
 signals:
+    void dirtyChanged(bool dirty);
     void artifactSaved(const QString& artifactId);
     void artifactDeleted(const QString& artifactId);
+    void artifactCloned(const QString& newArtifactId);
     void navigateToArtifact(const QString& artifactId);
     void requestLocateInModule(const QString& artifactId);
     void requestDetachWindow(const QString& artifactId);
@@ -75,7 +85,14 @@ private:
     void buildWorkItemUi();
     void buildRequirementUi();
     void buildTestCaseUi();
+    void buildTestBuildUi();
     void buildFmeaItemUi();
+    void buildFmeaMitigationUi();
+    void refreshFmeaLinkedMitigations();
+    void promptNewLinkedMitigation();
+    void refreshCrAffectedArtifacts();
+    void refreshDefectCorrectiveActions();
+    void promptNewCorrectiveActionTask();
     void appendTraceabilityAndAttachmentsTabs();
 
     struct DynamicFieldsSection {
@@ -116,11 +133,18 @@ private:
     void updateTraceActionButtons();
     bool validateAndSave();
     void bumpVersion();
+    void cloneCurrentArtifact();
     void deleteArtifact();
     void showValidationError(const QString& msg, QWidget* focusTarget = nullptr, int tabIndex = -1);
     void clearValidationBanner();
+    void setDirty(bool dirty);
+    void markDirty();
+    void connectDirtySignals();
+    void onPostComment();
+    void refreshCommentsList();
 
     void onAddLink();
+    void onAddLinkWithRelation(const QString& preferredRelation);
     void onRemoveSelectedLink();
     void onClearSelectedSuspect();
     void onAttachFile(bool managedCopy);
@@ -155,6 +179,10 @@ private:
 
     // Common IBM ELM-style header & Tab 0 metadata labels
     bool m_isEditing = false;
+    bool m_dirty = false;
+    bool m_loading = false;
+    bool m_savingSelf = false;
+    QList<CommentEntry> m_comments;
     QLabel* m_headerIcon = nullptr;
     QLabel* m_headerId = nullptr;
     QLabel* m_headerTitle = nullptr;
@@ -164,6 +192,7 @@ private:
     QPushButton* m_btnEdit = nullptr;
     QPushButton* m_btnSave = nullptr;
     QPushButton* m_btnCancel = nullptr;
+    QPushButton* m_btnClone = nullptr;
     QLabel* m_validationBanner = nullptr;
     QTabWidget* m_tabs = nullptr;
     QPushButton* m_btnBumpVer = nullptr;
@@ -239,6 +268,7 @@ private:
     QLineEdit* m_wiOwner = nullptr;
     QLineEdit* m_wiCreator = nullptr;
     QLineEdit* m_wiTaskReviewers = nullptr;
+    QComboBox* m_wiPhase = nullptr;
     QComboBox* m_wiMilestone = nullptr;
     QLineEdit* m_wiFoundIn = nullptr;
     QComboBox* m_wiPi = nullptr;
@@ -255,8 +285,8 @@ private:
     QDoubleSpinBox* m_wiSpentH = nullptr;
     QDoubleSpinBox* m_wiRemH = nullptr;
     QSpinBox* m_wiPct = nullptr;
-    QLineEdit* m_wiStart = nullptr;
-    QLineEdit* m_wiDue = nullptr;
+    OptionalDateEdit* m_wiStart = nullptr;
+    OptionalDateEdit* m_wiDue = nullptr;
     QGroupBox* m_wiDescBox = nullptr;
     QTextEdit* m_wiDesc = nullptr;
     QGroupBox* m_wiAcBox = nullptr;
@@ -288,15 +318,21 @@ private:
 
     // Defect-specific (8D / CAPA)
     QComboBox* m_wiDetectionPhase = nullptr;
+    QLabel* m_wiDetectionPhaseDescLbl = nullptr;
     QComboBox* m_wiReproducibility = nullptr;
     QTextEdit* m_wiEnv = nullptr;
     QTextEdit* m_wiRepro = nullptr;
     QTextEdit* m_wiWorkaround = nullptr;
     QTextEdit* m_wiRootCause = nullptr;
     QTextEdit* m_wiCorrective = nullptr;
+    QTreeWidget* m_defCapaTree = nullptr;
+    QPushButton* m_btnNewCorrectiveAction = nullptr;
 
     // ChangeRequest-specific (Windchill / Arena ECR/ECO & CCB)
+    QComboBox* m_wiChangeOrderKind = nullptr;
+    QLabel* m_wiChangeOrderKindDescLbl = nullptr;
     QComboBox* m_wiChangeClass = nullptr;
+    QLabel* m_wiChangeClassDescLbl = nullptr;
     QComboBox* m_wiChangeUrgency = nullptr;
     QLineEdit* m_wiAffectedBaseline = nullptr;
     QGroupBox* m_wiCrSolutionBox = nullptr;
@@ -306,9 +342,12 @@ private:
     QLineEdit* m_wiCostImpact = nullptr;
     QLineEdit* m_wiSchedImpact = nullptr;
     QComboBox* m_wiCcbDecision = nullptr;
+    QLabel* m_wiCcbDecisionDescLbl = nullptr;
     QLineEdit* m_wiCrReviewers = nullptr;
-    QLineEdit* m_wiCcbDate = nullptr;
+    OptionalDateEdit* m_wiCcbDate = nullptr;
     QTextEdit* m_wiCcbNotes = nullptr;
+    QTreeWidget* m_crAffectedTree = nullptr;
+    QPushButton* m_btnLinkAffectedArtifact = nullptr;
 
     // Requirement fields
     QFormLayout* m_reqFormL = nullptr;
@@ -321,10 +360,13 @@ private:
     QLineEdit* m_reqTitle = nullptr;
     QComboBox* m_reqItemKind = nullptr;
     QComboBox* m_reqSpec = nullptr;
+    QComboBox* m_reqSpecLevel = nullptr;
+    QLabel* m_reqSpecLevelDescLbl = nullptr;
     QComboBox* m_reqParent = nullptr;
     QLineEdit* m_reqVersion = nullptr;
     QComboBox* m_reqStatus = nullptr;
     QComboBox* m_reqType = nullptr;
+    QLabel* m_reqTypeDescLbl = nullptr;
     QComboBox* m_reqPriority = nullptr;
     QComboBox* m_reqDiscipline = nullptr;
     QComboBox* m_reqSubsystem = nullptr;
@@ -353,7 +395,9 @@ private:
     QComboBox* m_tcStatus = nullptr;
     QComboBox* m_tcImportance = nullptr;
     QComboBox* m_tcLevel = nullptr;
+    QLabel* m_tcLevelDescLbl = nullptr;
     QComboBox* m_tcExecType = nullptr;
+    QLabel* m_tcExecDescLbl = nullptr;
     QComboBox* m_tcDiscipline = nullptr;
     QComboBox* m_tcSubsystem = nullptr;
     QLineEdit* m_tcOwner = nullptr;
@@ -364,12 +408,19 @@ private:
     QTextEdit* m_tcPostcond = nullptr;
     QTableWidget* m_tcStepsTable = nullptr;
     QTableWidget* m_tcExecTable = nullptr;
+    QList<TestExecution> m_tcExecCache;
+    QLabel* m_tcExecDetailHeader = nullptr;
+    QTableWidget* m_tcExecStepResultsTable = nullptr;
+    QTextEdit* m_tcExecFinalCommentEdit = nullptr;
+    void showTestCaseExecutionDetails(const QString& executionId);
 
     // FmeaItem fields
     QLabel* m_fmGuidanceLbl = nullptr;
     QFormLayout* m_fmDetailsFormR = nullptr;
     QFormLayout* m_fmFailForm = nullptr;
     DynamicFieldsSection m_fmDyn;
+    QComboBox* m_fmType = nullptr;
+    QLabel* m_fmTypeDescLbl = nullptr;
     QComboBox* m_fmAnalysis = nullptr;
     QLineEdit* m_fmVersion = nullptr;
     QLineEdit* m_fmComponent = nullptr;
@@ -390,15 +441,35 @@ private:
     QSpinBox* m_fmDet = nullptr;
     QLabel* m_fmDetHint = nullptr;
     QLabel* m_fmRiskSummary = nullptr;
-    QTextEdit* m_fmRecActions = nullptr;
-    QLineEdit* m_fmActionOwner = nullptr;
-    QLineEdit* m_fmTargetDate = nullptr;
-    QComboBox* m_fmActionStatus = nullptr;
-    QTextEdit* m_fmActionsTaken = nullptr;
+    QTreeWidget* m_fmLinkedMitTree = nullptr;
+    QPushButton* m_fmNewMitBtn = nullptr;
+    QComboBox* m_fmRiskStatus = nullptr;
     QSpinBox* m_fmPostSev = nullptr;
     QSpinBox* m_fmPostOcc = nullptr;
     QSpinBox* m_fmPostDet = nullptr;
     QLabel* m_fmPostRiskSummary = nullptr;
+    QTextEdit* m_fmResidualNotes = nullptr;
+
+    // FmeaMitigation fields
+    QLineEdit* m_mitTitle = nullptr;
+    QComboBox* m_mitType = nullptr;
+    QComboBox* m_mitStrategy = nullptr;
+    QComboBox* m_mitStatus = nullptr;
+    QLineEdit* m_mitOwner = nullptr;
+    OptionalDateEdit* m_mitTargetDate = nullptr;
+    QLineEdit* m_mitVersion = nullptr;
+    QTextEdit* m_mitRecommendedAction = nullptr;
+    QTextEdit* m_mitActionsTaken = nullptr;
+    OptionalDateEdit* m_mitCompletionDate = nullptr;
+    QTextEdit* m_mitVerificationNotes = nullptr;
+
+    // TestBuild fields
+    QLineEdit* m_tbName = nullptr;
+    QComboBox* m_tbStatus = nullptr;
+    QLineEdit* m_tbHwRev = nullptr;
+    QLineEdit* m_tbFwRev = nullptr;
+    OptionalDateEdit* m_tbReleaseDate = nullptr;
+    QTextEdit* m_tbNotes = nullptr;
 };
 
 } // namespace plm

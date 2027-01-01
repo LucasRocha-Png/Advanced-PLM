@@ -1,6 +1,7 @@
 #include "ui/dialogs/SettingsDialog.h"
 #include "ui/common/AppSettings.h"
 #include "ui/common/IconProvider.h"
+#include "ui/common/WrappedColumnsHelper.h"
 
 #include <QAbstractButton>
 #include <QCheckBox>
@@ -11,8 +12,10 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPalette>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
@@ -145,6 +148,18 @@ QWidget* SettingsDialog::buildGeneralPage() {
     lay->setContentsMargins(2, 4, 8, 4);
     lay->setSpacing(10);
 
+    auto* profileBox = new QGroupBox(tr("Engineer Profile"), page);
+    auto* profileForm = new QFormLayout(profileBox);
+    m_userNameEdit = new QLineEdit(profileBox);
+    m_userNameEdit->setObjectName(QStringLiteral("SettingsUserNameEdit"));
+    m_userNameEdit->setPlaceholderText(tr("Your name (used for comments, reviews, baselines, and test runs)"));
+    m_userEmailEdit = new QLineEdit(profileBox);
+    m_userEmailEdit->setObjectName(QStringLiteral("SettingsUserEmailEdit"));
+    m_userEmailEdit->setPlaceholderText(tr("Optional email address"));
+    profileForm->addRow(tr("Name:"), m_userNameEdit);
+    profileForm->addRow(tr("Email:"), m_userEmailEdit);
+    lay->addWidget(profileBox);
+
     auto* langBox = new QGroupBox(tr("Language && Desktop Icons"), page);
     auto* langForm = new QFormLayout(langBox);
     m_langCombo = new QComboBox(langBox);
@@ -170,13 +185,25 @@ QWidget* SettingsDialog::buildGeneralPage() {
     auto* panelsLay = new QVBoxLayout(panelsBox);
     m_hideWelcomePanelsCheck = new QCheckBox(tr("Hide side docks and navigation toolbar on Welcome screen"), panelsBox);
     m_rememberPanelsCheck = new QCheckBox(tr("Remember side dock visibility across sessions"), panelsBox);
+    m_showViewsInExplorerCheck = new QCheckBox(tr("Show module views inside Project Explorer tree (in addition to dedicated Views dock)"), panelsBox);
+    m_showViewsInExplorerCheck->setObjectName(QStringLiteral("SettingsShowViewsInExplorerCheck"));
+    m_viewsGroupByCategoryCheck = new QCheckBox(tr("Group views by category in Views dock"), panelsBox);
+    m_viewsGroupByCategoryCheck->setObjectName(QStringLiteral("SettingsViewsGroupByCategoryCheck"));
+    m_explorerShowPrefixCheck = new QCheckBox(tr("Show project prefix/ID badges ([PRJ]) in Project Explorer"), panelsBox);
+    m_explorerShowPrefixCheck->setObjectName(QStringLiteral("SettingsExplorerShowPrefixCheck"));
+    m_explorerShowInheritanceCheck = new QCheckBox(tr("Show inheritance tags ([inherits] / [custom]) in Project Explorer"), panelsBox);
+    m_explorerShowInheritanceCheck->setObjectName(QStringLiteral("SettingsExplorerShowInheritanceCheck"));
     m_editorReadOnlyCheck = new QCheckBox(tr("Open artifact editors in Read-Only mode by default"), panelsBox);
     m_editorTabHideIdCheck = new QCheckBox(tr("Hide artifact IDs in open editor tabs"), panelsBox);
     m_editorTabShowIconCheck = new QCheckBox(tr("Show artifact icon in open editor tabs"), panelsBox);
     m_editorTabShowTypeCheck = new QCheckBox(tr("Show artifact / work item type in open editor tabs"), panelsBox);
-    m_floatingFiltersCheck = new QCheckBox(tr("Open filter builder as a floating window (DOORS style)"), panelsBox);
+    m_floatingFiltersCheck = new QCheckBox(tr("Open filter builder as a floating window"), panelsBox);
     panelsLay->addWidget(m_hideWelcomePanelsCheck);
     panelsLay->addWidget(m_rememberPanelsCheck);
+    panelsLay->addWidget(m_showViewsInExplorerCheck);
+    panelsLay->addWidget(m_viewsGroupByCategoryCheck);
+    panelsLay->addWidget(m_explorerShowPrefixCheck);
+    panelsLay->addWidget(m_explorerShowInheritanceCheck);
     panelsLay->addWidget(m_editorReadOnlyCheck);
     panelsLay->addWidget(m_editorTabHideIdCheck);
     panelsLay->addWidget(m_editorTabShowIconCheck);
@@ -188,28 +215,81 @@ QWidget* SettingsDialog::buildGeneralPage() {
     auto* treeForm = new QFormLayout(treeBox);
 
     m_branchStyleCombo = new QComboBox(treeBox);
-    m_branchStyleCombo->addItem(tr("Dotted lines (Default)"), QStringLiteral("dotted"));
+    m_branchStyleCombo->setObjectName(QStringLiteral("SettingsBranchStyleCombo"));
+    m_branchStyleCombo->addItem(tr("Dotted lines (Classic — Default)"), QStringLiteral("dotted"));
     m_branchStyleCombo->addItem(tr("Solid lines"), QStringLiteral("solid"));
+    m_branchStyleCombo->addItem(tr("Modern (Chevrons + Guides)"), QStringLiteral("modern"));
     m_branchStyleCombo->addItem(tr("None (Expand boxes only)"), QStringLiteral("none"));
+
+    m_hierarchyBandStyleCombo = new QComboBox(treeBox);
+    m_hierarchyBandStyleCombo->setObjectName(QStringLiteral("SettingsHierarchyBandStyleCombo"));
+    m_hierarchyBandStyleCombo->addItem(tr("Classic Gray (Windows 95 — Default)"), QStringLiteral("classic_gray"));
+    m_hierarchyBandStyleCombo->addItem(tr("Classic Steel Blue"), QStringLiteral("classic_steel"));
+    m_hierarchyBandStyleCombo->addItem(tr("None (Flat background)"), QStringLiteral("none"));
 
     m_rowHeightCombo = new QComboBox(treeBox);
     m_rowHeightCombo->addItem(tr("Compact (22 px — Default)"), 22);
     m_rowHeightCombo->addItem(tr("Comfortable (26 px)"), 26);
     m_rowHeightCombo->addItem(tr("Relaxed (30 px)"), 30);
 
+    m_hierarchyBandShadingCheck = new QCheckBox(
+        tr("Shade parent / group rows by hierarchy depth"), treeBox);
+    m_hierarchyBandShadingCheck->setObjectName(QStringLiteral("SettingsHierarchyBandShadingCheck"));
+    m_hierarchyBeveledHeadersCheck = new QCheckBox(
+        tr("Use classic 3D beveled borders on top-level module rows"), treeBox);
+    m_hierarchyBeveledHeadersCheck->setObjectName(QStringLiteral("SettingsHierarchyBeveledHeadersCheck"));
+    m_hierarchySteppedHeightCheck = new QCheckBox(
+        tr("Scale parent row height and typography by hierarchy level"), treeBox);
+    m_hierarchySteppedHeightCheck->setObjectName(QStringLiteral("SettingsHierarchySteppedHeightCheck"));
+    m_hierarchyUnbrokenGroupsCheck = new QCheckBox(
+        tr("Hide vertical column separators across group header rows"), treeBox);
+    m_hierarchyUnbrokenGroupsCheck->setObjectName(QStringLiteral("SettingsHierarchyUnbrokenGroupsCheck"));
+    m_hierarchyShowRollupsCheck = new QCheckBox(
+        tr("Show parent roll-up summaries (counts, max risk, progress)"), treeBox);
+    m_hierarchyShowRollupsCheck->setObjectName(QStringLiteral("SettingsHierarchyShowRollupsCheck"));
+
     m_altRowsCheck = new QCheckBox(tr("Use alternating row background shading in tables and trees"), treeBox);
     m_tableRowGridCheck = new QCheckBox(tr("Show horizontal row separators in tables"), treeBox);
     m_tableColGridCheck = new QCheckBox(tr("Show vertical column separators in tables"), treeBox);
     m_tableExtendGridCheck = new QCheckBox(tr("Extend table gridlines to fill empty area"), treeBox);
     m_tableExtendAltRowsCheck = new QCheckBox(tr("Extend alternating row shading to empty area"), treeBox);
+    m_highlightOverdueCheck = new QCheckBox(tr("Color item text by active Auto-Tags"), treeBox);
+    m_highlightOverdueCheck->setObjectName(QStringLiteral("SettingsHighlightOverdueCheck"));
+    m_highlightOverdueCheck->setToolTip(
+        tr("Highlight item text with distinct colors per Auto-Tag (Overdue, Blocked, High Risk, Suspect Link, Due Soon, Untraced, Unassigned, Stale) across all views"));
+    m_showTitleIconsCheck = new QCheckBox(tr("Show artifact icons in title columns"), treeBox);
+    m_showTitleIconsCheck->setObjectName(QStringLiteral("ShowTitleIconsCheck"));
+    m_showTitleIconsCheck->setToolTip(
+        tr("Display artifact type icons beside item titles across all module tables and trees"));
+
+    connect(m_hierarchyBandShadingCheck, &QCheckBox::toggled,
+            m_hierarchyBandStyleCombo, &QComboBox::setEnabled);
+    auto syncExtendGrid = [this]() {
+        if (m_tableExtendGridCheck) {
+            m_tableExtendGridCheck->setEnabled(
+                (m_tableRowGridCheck && m_tableRowGridCheck->isChecked()) ||
+                (m_tableColGridCheck && m_tableColGridCheck->isChecked()));
+        }
+    };
+    connect(m_tableRowGridCheck, &QCheckBox::toggled, this, syncExtendGrid);
+    connect(m_tableColGridCheck, &QCheckBox::toggled, this, syncExtendGrid);
+    connect(m_altRowsCheck, &QCheckBox::toggled, m_tableExtendAltRowsCheck, &QCheckBox::setEnabled);
 
     treeForm->addRow(tr("Tree branch connectors:"), m_branchStyleCombo);
+    treeForm->addRow(tr("Hierarchy band style:"), m_hierarchyBandStyleCombo);
     treeForm->addRow(tr("Table row density:"), m_rowHeightCombo);
+    treeForm->addRow(QString(), m_hierarchyBandShadingCheck);
+    treeForm->addRow(QString(), m_hierarchyBeveledHeadersCheck);
+    treeForm->addRow(QString(), m_hierarchySteppedHeightCheck);
+    treeForm->addRow(QString(), m_hierarchyUnbrokenGroupsCheck);
+    treeForm->addRow(QString(), m_hierarchyShowRollupsCheck);
     treeForm->addRow(QString(), m_altRowsCheck);
     treeForm->addRow(QString(), m_tableRowGridCheck);
     treeForm->addRow(QString(), m_tableColGridCheck);
     treeForm->addRow(QString(), m_tableExtendGridCheck);
     treeForm->addRow(QString(), m_tableExtendAltRowsCheck);
+    treeForm->addRow(QString(), m_highlightOverdueCheck);
+    treeForm->addRow(QString(), m_showTitleIconsCheck);
     lay->addWidget(treeBox);
 
     lay->addStretch();
@@ -241,10 +321,13 @@ QWidget* SettingsDialog::buildRequirementsPage() {
     m_reqColorStatusCheck = new QCheckBox(tr("Colorize Status cells and Rejected/Obsolete text"), gridBox);
     m_reqOutlineCountsCheck = new QCheckBox(tr("Show requirement counts in left Modules && Outline tree"), gridBox);
     m_reqFlatListCheck = new QCheckBox(tr("Flatten hierarchy (flat list for global sorting)"), gridBox);
+    m_reqWrapSelector = new MultiColumnSelectorButton(gridBox);
+    m_reqWrapSelector->setAvailableColumns(wrappableColumnsForModule(QStringLiteral("req")));
 
     gridForm->addRow(tr("Hierarchy indentation column:"), m_reqHierColCombo);
     gridForm->addRow(tr("Requirement primary text:"), m_reqDisplayCombo);
     gridForm->addRow(tr("Outline numbering:"), m_reqNumberingCombo);
+    gridForm->addRow(tr("Expanded (multi-line) columns:"), m_reqWrapSelector);
     gridForm->addRow(QString(), m_reqBoldHeadingsCheck);
     gridForm->addRow(QString(), m_reqMarkdownHeadingsCheck);
     gridForm->addRow(QString(), m_reqColorStatusCheck);
@@ -285,7 +368,10 @@ QWidget* SettingsDialog::buildTasksPage() {
     m_tasksColorPrioCheck = new QCheckBox(tr("Colorize Priority cells (P1–P4)"), treeBox);
     m_tasksShowDepsCheck = new QCheckBox(tr("Show blocking dependency links in Dependencies column"), treeBox);
     m_tasksFlatListCheck = new QCheckBox(tr("Flatten hierarchy (flat list for global sorting)"), treeBox);
+    m_tasksWrapSelector = new MultiColumnSelectorButton(treeBox);
+    m_tasksWrapSelector->setAvailableColumns(wrappableColumnsForModule(QStringLiteral("tasks")));
     treeForm->addRow(tr("Hierarchy indentation column:"), m_tasksHierColCombo);
+    treeForm->addRow(tr("Expanded (multi-line) columns:"), m_tasksWrapSelector);
     treeForm->addRow(QString(), m_tasksBoldParentsCheck);
     treeForm->addRow(QString(), m_tasksColorPrioCheck);
     treeForm->addRow(QString(), m_tasksShowDepsCheck);
@@ -315,6 +401,10 @@ QWidget* SettingsDialog::buildSchedulePage() {
 
     auto* ganttBox = new QGroupBox(tr("Gantt Timeline Display"), page);
     auto* ganttForm = new QFormLayout(ganttBox);
+    m_scheduleHierColCombo = createHierarchyColumnCombo(ganttBox);
+    m_scheduleHierColCombo->setObjectName(QStringLiteral("ScheduleHierColCombo"));
+    m_scheduleFlatListCheck = new QCheckBox(tr("Flatten Gantt hierarchy (flat list)"), ganttBox);
+    m_scheduleFlatListCheck->setObjectName(QStringLiteral("ScheduleFlatListCheck"));
     m_ganttDayWidthSpin = new QSpinBox(ganttBox);
     m_ganttDayWidthSpin->setRange(14, 40);
     m_ganttDayWidthSpin->setSuffix(tr(" px / day"));
@@ -322,13 +412,30 @@ QWidget* SettingsDialog::buildSchedulePage() {
     m_ganttShowTodayCheck = new QCheckBox(tr("Show vertical \"Today\" reference line"), ganttBox);
     m_ganttShowDepsCheck = new QCheckBox(tr("Show orthogonal dependency arrows between bars"), ganttBox);
     m_ganttShowLabelsCheck = new QCheckBox(tr("Show item ID labels beside Gantt bars and milestones"), ganttBox);
+    m_scheduleCalWrapSelector = new MultiColumnSelectorButton(ganttBox);
+    m_scheduleCalWrapSelector->setAvailableColumns(wrappableColumnsForModule(QStringLiteral("schedule_cal")));
+    m_scheduleCalWrapSelector->setToolTip(
+        tr("Applies to Calendar List view columns; Gantt rows stay fixed-height for timeline bar alignment."));
 
+    ganttForm->addRow(tr("Gantt hierarchy indentation column:"), m_scheduleHierColCombo);
+    ganttForm->addRow(QString(), m_scheduleFlatListCheck);
     ganttForm->addRow(tr("Horizontal day scale:"), m_ganttDayWidthSpin);
+    ganttForm->addRow(tr("Calendar list multi-line columns:"), m_scheduleCalWrapSelector);
     ganttForm->addRow(QString(), m_ganttShowSprintsCheck);
     ganttForm->addRow(QString(), m_ganttShowTodayCheck);
     ganttForm->addRow(QString(), m_ganttShowDepsCheck);
     ganttForm->addRow(QString(), m_ganttShowLabelsCheck);
     lay->addWidget(ganttBox);
+
+    auto* msBox = new QGroupBox(tr("Milestones Tree Display"), page);
+    auto* msForm = new QFormLayout(msBox);
+    m_milestonesHierColCombo = createHierarchyColumnCombo(msBox);
+    m_milestonesHierColCombo->setObjectName(QStringLiteral("MilestonesHierColCombo"));
+    m_milestonesFlatListCheck = new QCheckBox(tr("Flatten Milestones hierarchy (flat list)"), msBox);
+    m_milestonesFlatListCheck->setObjectName(QStringLiteral("MilestonesFlatListCheck"));
+    msForm->addRow(tr("Milestones hierarchy indentation column:"), m_milestonesHierColCombo);
+    msForm->addRow(QString(), m_milestonesFlatListCheck);
+    lay->addWidget(msBox);
 
     lay->addStretch();
     return page;
@@ -343,15 +450,14 @@ QWidget* SettingsDialog::buildTestsPage() {
     auto* box = new QGroupBox(tr("Test Plans, Suites && Execution"), page);
     auto* boxForm = new QFormLayout(box);
     m_testsHierColCombo = createHierarchyColumnCombo(box);
-    m_testsBoldSuitesCheck = new QCheckBox(tr("Bold Test Suites"), box);
     m_testsColorResultsCheck = new QCheckBox(tr("Colorize Pass / Fail / Blocked execution result cells"), box);
     m_testsShowStepCountCheck = new QCheckBox(tr("Show step count next to Test Case status in Suites tree"), box);
-    m_testsFlatListCheck = new QCheckBox(tr("Flatten hierarchy (flat list for global sorting)"), box);
+    m_testsWrapSelector = new MultiColumnSelectorButton(box);
+    m_testsWrapSelector->setAvailableColumns(wrappableColumnsForModule(QStringLiteral("tests")));
     boxForm->addRow(tr("Hierarchy indentation column:"), m_testsHierColCombo);
-    boxForm->addRow(QString(), m_testsBoldSuitesCheck);
+    boxForm->addRow(tr("Expanded (multi-line) columns:"), m_testsWrapSelector);
     boxForm->addRow(QString(), m_testsColorResultsCheck);
     boxForm->addRow(QString(), m_testsShowStepCountCheck);
-    boxForm->addRow(QString(), m_testsFlatListCheck);
     lay->addWidget(box);
 
     lay->addStretch();
@@ -367,11 +473,19 @@ QWidget* SettingsDialog::buildFmeaPage() {
     auto* box = new QGroupBox(tr("Failure Modes && Risk Alerts"), page);
     auto* boxForm = new QFormLayout(box);
     m_fmeaHierColCombo = createHierarchyColumnCombo(box);
-    m_fmeaBoldHeadersCheck = new QCheckBox(tr("Bold FMEA Worksheets and Components"), box);
+    m_fmeaBoldHeadersCheck = new QCheckBox(tr("Bold FMEA Component group headers"), box);
     m_fmeaColorPrioCheck = new QCheckBox(tr("Colorize Action Priority (High / Medium / Low) cells"), box);
     m_fmeaWarnHighApCheck = new QCheckBox(tr("Include unmitigated High Action Priority items in top-bar Warnings indicator"), box);
+    m_fmeaGroupByComponentCheck = new QCheckBox(tr("Group failure modes by Component"), box);
+    m_fmeaGroupByComponentCheck->setObjectName(QStringLiteral("FmeaGroupByComponentCheck"));
+    m_fmeaGroupByComponentCheck->setToolTip(
+        tr("Display a Component grouping level above Failure Modes in the FMEA table"));
     m_fmeaFlatListCheck = new QCheckBox(tr("Flatten hierarchy (flat list for global sorting)"), box);
+    m_fmeaWrapSelector = new MultiColumnSelectorButton(box);
+    m_fmeaWrapSelector->setAvailableColumns(wrappableColumnsForModule(QStringLiteral("fmea")));
     boxForm->addRow(tr("Hierarchy indentation column:"), m_fmeaHierColCombo);
+    boxForm->addRow(tr("Expanded (multi-line) columns:"), m_fmeaWrapSelector);
+    boxForm->addRow(QString(), m_fmeaGroupByComponentCheck);
     boxForm->addRow(QString(), m_fmeaBoldHeadersCheck);
     boxForm->addRow(QString(), m_fmeaColorPrioCheck);
     boxForm->addRow(QString(), m_fmeaWarnHighApCheck);
@@ -479,23 +593,44 @@ void SettingsDialog::loadFromSettings() {
     };
 
     // General
+    m_userNameEdit->setText(AppSettings::userName());
+    m_userEmailEdit->setText(AppSettings::userEmail());
     selectComboData(m_langCombo, AppSettings::language());
     selectComboData(m_iconThemeCombo, AppSettings::iconThemeMode());
     m_hideWelcomePanelsCheck->setChecked(AppSettings::hidePanelsOnWelcome());
     m_rememberPanelsCheck->setChecked(AppSettings::rememberPanelVisibility());
+    m_showViewsInExplorerCheck->setChecked(AppSettings::showViewsInProjectExplorer());
+    m_viewsGroupByCategoryCheck->setChecked(AppSettings::viewsDockGroupByCategory());
+    m_explorerShowPrefixCheck->setChecked(AppSettings::projectExplorerShowPrefix());
+    m_explorerShowInheritanceCheck->setChecked(AppSettings::projectExplorerShowInheritance());
     m_editorReadOnlyCheck->setChecked(AppSettings::editorReadOnlyDefault());
     m_editorTabHideIdCheck->setChecked(AppSettings::editorTabHideId());
     m_editorTabShowIconCheck->setChecked(AppSettings::editorTabShowIcon());
     m_editorTabShowTypeCheck->setChecked(AppSettings::editorTabShowType());
     m_floatingFiltersCheck->setChecked(AppSettings::floatingFilters());
     selectComboData(m_branchStyleCombo, AppSettings::branchLineStyle());
+    selectComboData(m_hierarchyBandStyleCombo, AppSettings::hierarchyBandStyle());
     selectComboData(m_rowHeightCombo, AppSettings::tableRowHeight());
     if (m_rowHeightCombo->currentIndex() < 0) m_rowHeightCombo->setCurrentIndex(0);
-    m_altRowsCheck->setChecked(AppSettings::alternatingRowColors());
-    m_tableRowGridCheck->setChecked(AppSettings::showTableRowGridlines());
-    m_tableColGridCheck->setChecked(AppSettings::showTableColumnGridlines());
+    const bool bandShading = AppSettings::hierarchyBandShading();
+    m_hierarchyBandShadingCheck->setChecked(bandShading);
+    m_hierarchyBandStyleCombo->setEnabled(bandShading);
+    m_hierarchyBeveledHeadersCheck->setChecked(AppSettings::hierarchyBeveledHeaders());
+    m_hierarchySteppedHeightCheck->setChecked(AppSettings::hierarchySteppedHeight());
+    m_hierarchyUnbrokenGroupsCheck->setChecked(AppSettings::hierarchyUnbrokenGroupRows());
+    m_hierarchyShowRollupsCheck->setChecked(AppSettings::hierarchyShowRollups());
+    const bool altRows = AppSettings::alternatingRowColors();
+    const bool rowGrid = AppSettings::showTableRowGridlines();
+    const bool colGrid = AppSettings::showTableColumnGridlines();
+    m_altRowsCheck->setChecked(altRows);
+    m_tableRowGridCheck->setChecked(rowGrid);
+    m_tableColGridCheck->setChecked(colGrid);
     m_tableExtendGridCheck->setChecked(AppSettings::extendTableGridToViewport());
+    m_tableExtendGridCheck->setEnabled(rowGrid || colGrid);
     m_tableExtendAltRowsCheck->setChecked(AppSettings::extendTableAltRowsToViewport());
+    m_tableExtendAltRowsCheck->setEnabled(altRows);
+    m_highlightOverdueCheck->setChecked(AppSettings::highlightOverdueItems());
+    m_showTitleIconsCheck->setChecked(AppSettings::showTitleIcons());
 
     // Requirements
     selectComboData(m_reqHierColCombo, AppSettings::reqHierarchyColumn());
@@ -510,6 +645,7 @@ void SettingsDialog::loadFromSettings() {
     m_reqColorStatusCheck->setChecked(AppSettings::reqColorizeStatus());
     m_reqOutlineCountsCheck->setChecked(AppSettings::reqOutlineCounts());
     m_reqFlatListCheck->setChecked(AppSettings::reqFlatList());
+    m_reqWrapSelector->setSelectedColumns(AppSettings::reqWrappedColumns());
 
     // Plans & Tasks
     selectComboData(m_tasksHierColCombo, AppSettings::tasksHierarchyColumn());
@@ -519,27 +655,34 @@ void SettingsDialog::loadFromSettings() {
     m_tasksFlatListCheck->setChecked(AppSettings::tasksFlatList());
     m_kanbanShowFooterCheck->setChecked(AppSettings::kanbanShowFooter());
     m_kanbanColWidthSpin->setValue(AppSettings::kanbanColumnWidth());
+    m_tasksWrapSelector->setSelectedColumns(AppSettings::tasksWrappedColumns());
 
     // Schedule
+    selectComboData(m_scheduleHierColCombo, AppSettings::scheduleHierarchyColumn());
+    m_scheduleFlatListCheck->setChecked(AppSettings::scheduleFlatList());
+    selectComboData(m_milestonesHierColCombo, AppSettings::milestonesHierarchyColumn());
+    m_milestonesFlatListCheck->setChecked(AppSettings::milestonesFlatList());
     m_ganttDayWidthSpin->setValue(AppSettings::ganttDayWidth());
     m_ganttShowSprintsCheck->setChecked(AppSettings::ganttShowSprints());
     m_ganttShowTodayCheck->setChecked(AppSettings::ganttShowTodayLine());
     m_ganttShowDepsCheck->setChecked(AppSettings::ganttShowDependencies());
     m_ganttShowLabelsCheck->setChecked(AppSettings::ganttShowLabels());
+    m_scheduleCalWrapSelector->setSelectedColumns(AppSettings::scheduleCalWrappedColumns());
 
     // Tests
     selectComboData(m_testsHierColCombo, AppSettings::testsHierarchyColumn());
-    m_testsBoldSuitesCheck->setChecked(AppSettings::testsBoldSuites());
     m_testsColorResultsCheck->setChecked(AppSettings::testsColorizeResults());
     m_testsShowStepCountCheck->setChecked(AppSettings::testsShowStepCount());
-    m_testsFlatListCheck->setChecked(AppSettings::testsFlatList());
+    m_testsWrapSelector->setSelectedColumns(AppSettings::testsWrappedColumns());
 
     // FMEA
     selectComboData(m_fmeaHierColCombo, AppSettings::fmeaHierarchyColumn());
+    m_fmeaGroupByComponentCheck->setChecked(AppSettings::fmeaGroupByComponent());
     m_fmeaBoldHeadersCheck->setChecked(AppSettings::fmeaBoldHeaders());
     m_fmeaColorPrioCheck->setChecked(AppSettings::fmeaColorizePriority());
     m_fmeaWarnHighApCheck->setChecked(AppSettings::fmeaWarnHighAp());
     m_fmeaFlatListCheck->setChecked(AppSettings::fmeaFlatList());
+    m_fmeaWrapSelector->setSelectedColumns(AppSettings::fmeaWrappedColumns());
 
     // Traceability
     m_traceShowBannerCheck->setChecked(AppSettings::traceShowDiagnosticBanner());
@@ -571,25 +714,42 @@ void SettingsDialog::applyDefaultsToUi() {
     };
 
     // General
+    m_userNameEdit->setText(AppSettings::defaultUserName());
+    m_userEmailEdit->clear();
     selectComboData(m_langCombo, QStringLiteral("en_US"));
     selectComboData(m_iconThemeCombo, QStringLiteral("system"));
     m_hideWelcomePanelsCheck->setChecked(true);
     m_rememberPanelsCheck->setChecked(true);
+    m_showViewsInExplorerCheck->setChecked(false);
+    m_viewsGroupByCategoryCheck->setChecked(false);
+    m_explorerShowPrefixCheck->setChecked(false);
+    m_explorerShowInheritanceCheck->setChecked(false);
     m_editorReadOnlyCheck->setChecked(true);
     m_editorTabHideIdCheck->setChecked(true);
     m_editorTabShowIconCheck->setChecked(true);
     m_editorTabShowTypeCheck->setChecked(false);
     m_floatingFiltersCheck->setChecked(true);
     selectComboData(m_branchStyleCombo, QStringLiteral("dotted"));
+    selectComboData(m_hierarchyBandStyleCombo, QStringLiteral("classic_gray"));
     selectComboData(m_rowHeightCombo, 22);
+    m_hierarchyBandShadingCheck->setChecked(true);
+    m_hierarchyBandStyleCombo->setEnabled(true);
+    m_hierarchyBeveledHeadersCheck->setChecked(true);
+    m_hierarchySteppedHeightCheck->setChecked(true);
+    m_hierarchyUnbrokenGroupsCheck->setChecked(true);
+    m_hierarchyShowRollupsCheck->setChecked(true);
     m_altRowsCheck->setChecked(true);
     m_tableRowGridCheck->setChecked(true);
     m_tableColGridCheck->setChecked(true);
     m_tableExtendGridCheck->setChecked(true);
+    m_tableExtendGridCheck->setEnabled(true);
     m_tableExtendAltRowsCheck->setChecked(true);
+    m_tableExtendAltRowsCheck->setEnabled(true);
+    m_highlightOverdueCheck->setChecked(true);
+    m_showTitleIconsCheck->setChecked(true);
 
     // Requirements
-    selectComboData(m_reqHierColCombo, QStringLiteral("id"));
+    selectComboData(m_reqHierColCombo, QStringLiteral("title"));
     selectComboData(m_reqDisplayCombo, QStringLiteral("statement"));
     selectComboData(m_reqNumberingCombo, QStringLiteral("headings"));
     m_reqBoldHeadingsCheck->setChecked(true);
@@ -601,36 +761,44 @@ void SettingsDialog::applyDefaultsToUi() {
     m_reqColorStatusCheck->setChecked(true);
     m_reqOutlineCountsCheck->setChecked(true);
     m_reqFlatListCheck->setChecked(false);
+    m_reqWrapSelector->setSelectedColumns({1});
 
     // Plans & Tasks
-    selectComboData(m_tasksHierColCombo, QStringLiteral("id"));
+    selectComboData(m_tasksHierColCombo, QStringLiteral("title"));
     m_tasksBoldParentsCheck->setChecked(true);
     m_tasksColorPrioCheck->setChecked(true);
     m_tasksShowDepsCheck->setChecked(true);
     m_tasksFlatListCheck->setChecked(false);
     m_kanbanShowFooterCheck->setChecked(true);
     m_kanbanColWidthSpin->setValue(235);
+    m_tasksWrapSelector->setSelectedColumns({});
 
     // Schedule
+    selectComboData(m_scheduleHierColCombo, QStringLiteral("title"));
+    m_scheduleFlatListCheck->setChecked(false);
+    selectComboData(m_milestonesHierColCombo, QStringLiteral("title"));
+    m_milestonesFlatListCheck->setChecked(false);
     m_ganttDayWidthSpin->setValue(22);
     m_ganttShowSprintsCheck->setChecked(true);
     m_ganttShowTodayCheck->setChecked(true);
     m_ganttShowDepsCheck->setChecked(true);
     m_ganttShowLabelsCheck->setChecked(true);
+    m_scheduleCalWrapSelector->setSelectedColumns({});
 
     // Tests
-    selectComboData(m_testsHierColCombo, QStringLiteral("id"));
-    m_testsBoldSuitesCheck->setChecked(true);
+    selectComboData(m_testsHierColCombo, QStringLiteral("title"));
     m_testsColorResultsCheck->setChecked(true);
     m_testsShowStepCountCheck->setChecked(true);
-    m_testsFlatListCheck->setChecked(false);
+    m_testsWrapSelector->setSelectedColumns({});
 
     // FMEA
-    selectComboData(m_fmeaHierColCombo, QStringLiteral("id"));
+    selectComboData(m_fmeaHierColCombo, QStringLiteral("title"));
+    m_fmeaGroupByComponentCheck->setChecked(true);
     m_fmeaBoldHeadersCheck->setChecked(true);
     m_fmeaColorPrioCheck->setChecked(true);
     m_fmeaWarnHighApCheck->setChecked(true);
     m_fmeaFlatListCheck->setChecked(false);
+    m_fmeaWrapSelector->setSelectedColumns({});
 
     // Traceability
     m_traceShowBannerCheck->setChecked(true);
@@ -658,22 +826,36 @@ void SettingsDialog::saveAndApply(bool closeOnDone) {
     const QString newLang = m_langCombo->currentData().toString();
     const bool langChanged = (newLang != m_appliedLanguage);
 
+    AppSettings::setUserName(m_userNameEdit->text());
+    AppSettings::setUserEmail(m_userEmailEdit->text());
     AppSettings::setLanguage(newLang);
     AppSettings::setIconThemeMode(m_iconThemeCombo->currentData().toString());
     AppSettings::setHidePanelsOnWelcome(m_hideWelcomePanelsCheck->isChecked());
     AppSettings::setRememberPanelVisibility(m_rememberPanelsCheck->isChecked());
+    AppSettings::setShowViewsInProjectExplorer(m_showViewsInExplorerCheck->isChecked());
+    AppSettings::setViewsDockGroupByCategory(m_viewsGroupByCategoryCheck->isChecked());
+    AppSettings::setProjectExplorerShowPrefix(m_explorerShowPrefixCheck->isChecked());
+    AppSettings::setProjectExplorerShowInheritance(m_explorerShowInheritanceCheck->isChecked());
     AppSettings::setEditorReadOnlyDefault(m_editorReadOnlyCheck->isChecked());
     AppSettings::setEditorTabHideId(m_editorTabHideIdCheck->isChecked());
     AppSettings::setEditorTabShowIcon(m_editorTabShowIconCheck->isChecked());
     AppSettings::setEditorTabShowType(m_editorTabShowTypeCheck->isChecked());
     AppSettings::setFloatingFilters(m_floatingFiltersCheck->isChecked());
     AppSettings::setBranchLineStyle(m_branchStyleCombo->currentData().toString());
+    AppSettings::setHierarchyBandStyle(m_hierarchyBandStyleCombo->currentData().toString());
+    AppSettings::setHierarchyBandShading(m_hierarchyBandShadingCheck->isChecked());
+    AppSettings::setHierarchyBeveledHeaders(m_hierarchyBeveledHeadersCheck->isChecked());
+    AppSettings::setHierarchySteppedHeight(m_hierarchySteppedHeightCheck->isChecked());
+    AppSettings::setHierarchyUnbrokenGroupRows(m_hierarchyUnbrokenGroupsCheck->isChecked());
+    AppSettings::setHierarchyShowRollups(m_hierarchyShowRollupsCheck->isChecked());
     AppSettings::setTableRowHeight(m_rowHeightCombo->currentData().toInt());
     AppSettings::setAlternatingRowColors(m_altRowsCheck->isChecked());
     AppSettings::setShowTableRowGridlines(m_tableRowGridCheck->isChecked());
     AppSettings::setShowTableColumnGridlines(m_tableColGridCheck->isChecked());
     AppSettings::setExtendTableGridToViewport(m_tableExtendGridCheck->isChecked());
     AppSettings::setExtendTableAltRowsToViewport(m_tableExtendAltRowsCheck->isChecked());
+    AppSettings::setHighlightOverdueItems(m_highlightOverdueCheck->isChecked());
+    AppSettings::setShowTitleIcons(m_showTitleIconsCheck->isChecked());
 
     AppSettings::setReqHierarchyColumn(m_reqHierColCombo->currentData().toString());
     AppSettings::setReqDisplayMode(m_reqDisplayCombo->currentData().toString());
@@ -686,6 +868,7 @@ void SettingsDialog::saveAndApply(bool closeOnDone) {
     AppSettings::setReqColorizeStatus(m_reqColorStatusCheck->isChecked());
     AppSettings::setReqOutlineCounts(m_reqOutlineCountsCheck->isChecked());
     AppSettings::setReqFlatList(m_reqFlatListCheck->isChecked());
+    AppSettings::setReqWrappedColumns(m_reqWrapSelector->selectedColumns());
 
     AppSettings::setTasksHierarchyColumn(m_tasksHierColCombo->currentData().toString());
     AppSettings::setTasksBoldParents(m_tasksBoldParentsCheck->isChecked());
@@ -694,24 +877,31 @@ void SettingsDialog::saveAndApply(bool closeOnDone) {
     AppSettings::setTasksFlatList(m_tasksFlatListCheck->isChecked());
     AppSettings::setKanbanShowFooter(m_kanbanShowFooterCheck->isChecked());
     AppSettings::setKanbanColumnWidth(m_kanbanColWidthSpin->value());
+    AppSettings::setTasksWrappedColumns(m_tasksWrapSelector->selectedColumns());
 
+    AppSettings::setScheduleHierarchyColumn(m_scheduleHierColCombo->currentData().toString());
+    AppSettings::setScheduleFlatList(m_scheduleFlatListCheck->isChecked());
+    AppSettings::setMilestonesHierarchyColumn(m_milestonesHierColCombo->currentData().toString());
+    AppSettings::setMilestonesFlatList(m_milestonesFlatListCheck->isChecked());
     AppSettings::setGanttDayWidth(m_ganttDayWidthSpin->value());
     AppSettings::setGanttShowSprints(m_ganttShowSprintsCheck->isChecked());
     AppSettings::setGanttShowTodayLine(m_ganttShowTodayCheck->isChecked());
     AppSettings::setGanttShowDependencies(m_ganttShowDepsCheck->isChecked());
     AppSettings::setGanttShowLabels(m_ganttShowLabelsCheck->isChecked());
+    AppSettings::setScheduleCalWrappedColumns(m_scheduleCalWrapSelector->selectedColumns());
 
     AppSettings::setTestsHierarchyColumn(m_testsHierColCombo->currentData().toString());
-    AppSettings::setTestsBoldSuites(m_testsBoldSuitesCheck->isChecked());
     AppSettings::setTestsColorizeResults(m_testsColorResultsCheck->isChecked());
     AppSettings::setTestsShowStepCount(m_testsShowStepCountCheck->isChecked());
-    AppSettings::setTestsFlatList(m_testsFlatListCheck->isChecked());
+    AppSettings::setTestsWrappedColumns(m_testsWrapSelector->selectedColumns());
 
     AppSettings::setFmeaHierarchyColumn(m_fmeaHierColCombo->currentData().toString());
+    AppSettings::setFmeaGroupByComponent(m_fmeaGroupByComponentCheck->isChecked());
     AppSettings::setFmeaBoldHeaders(m_fmeaBoldHeadersCheck->isChecked());
     AppSettings::setFmeaColorizePriority(m_fmeaColorPrioCheck->isChecked());
     AppSettings::setFmeaWarnHighAp(m_fmeaWarnHighApCheck->isChecked());
     AppSettings::setFmeaFlatList(m_fmeaFlatListCheck->isChecked());
+    AppSettings::setFmeaWrappedColumns(m_fmeaWrapSelector->selectedColumns());
 
     AppSettings::setTraceShowDiagnosticBanner(m_traceShowBannerCheck->isChecked());
     AppSettings::setTraceColorizeHealth(m_traceColorHealthCheck->isChecked());

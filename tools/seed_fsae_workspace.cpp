@@ -729,6 +729,21 @@ bool addLinkFast(WorkspaceService& ws, const QString& sourceId, const QString& t
         appendUnique(obj->links);
         return ws.repo().saveTestCase(proj, *obj);
     }
+    case ArtifactType::TestBuild: {
+        auto obj = ws.repo().loadTestBuild(proj, sourceId);
+        if (!obj) return false;
+        appendUnique(obj->links);
+        return ws.repo().saveTestBuild(proj, *obj);
+    }
+    case ArtifactType::Sprint: {
+        for (auto sp : ws.repo().loadSprints(proj)) {
+            if (sp.id == sourceId) {
+                appendUnique(sp.links);
+                return ws.repo().saveSprint(proj, sp);
+            }
+        }
+        return false;
+    }
     case ArtifactType::TestExecution: {
         for (auto ex : ws.repo().loadTestExecutions(proj)) {
             if (ex.id == sourceId) {
@@ -743,6 +758,12 @@ bool addLinkFast(WorkspaceService& ws, const QString& sourceId, const QString& t
         if (!obj) return false;
         appendUnique(obj->links);
         return ws.repo().saveFmeaItem(proj, *obj);
+    }
+    case ArtifactType::FmeaMitigation: {
+        auto obj = ws.repo().loadFmeaMitigation(proj, sourceId);
+        if (!obj) return false;
+        appendUnique(obj->links);
+        return ws.repo().saveFmeaMitigation(proj, *obj);
     }
     default:
         return false;
@@ -821,14 +842,15 @@ struct WorkInput {
 };
 
 struct FmeaInput {
-    QString proj, id, analysisId, comp, func, reqRef, mode, effLocal, effSys, effUser;
+    QString proj, id, analysisId, fmeaType, comp, func, reqRef, mode, effLocal, effSys, effUser;
     int sev;
     QString cls, cause, mech, prevCtrl;
     int occ;
     QString detCtrl;
     int det;
-    QString recAct, owner, targetDate, status, actTaken, compDate;
+    QString mitPlan, mitOwner, mitTargetDate, mitStatus, mitActionsTaken, mitCompDate;
     int postS, postO, postD;
+    QMap<QString, QString> typeFields = {};
 };
 
 } // namespace
@@ -1566,30 +1588,31 @@ int main(int argc, char* argv[]) {
     }
 
     // =========================================================================
-    // 3. Milestones (15 Milestones across root & subprojects, ALL 5 statuses)
+    // 3. Milestones (15 Milestones across root & subprojects, ALL 5 statuses & 4 types)
     // =========================================================================
     {
-        struct MsRow { QString proj, id, title, phaseId, gate, date, status, owner, desc; };
+        struct MsRow { QString proj, id, title, phaseId, gate, msType, date, status, owner, desc; };
         const QList<MsRow> milestones = {
-            {pRoot, QStringLiteral("FSAE-MS-001"), QStringLiteral("Gate 1 — Concept & Rules Freeze"), QStringLiteral("phase-pre-a"), QStringLiteral("Gate 1"), QStringLiteral("2026-11-05"), QStringLiteral("Completed"), QStringLiteral("Alex Mercer"), QStringLiteral("215 kg mass target, 80 kW power cap, and 400V architecture locked.")},
-            {pRoot, QStringLiteral("FSAE-MS-002"), QStringLiteral("Gate 2 — Requirements & Architecture Freeze (SRR)"), QStringLiteral("phase-a"), QStringLiteral("Gate 2"), QStringLiteral("2026-11-22"), QStringLiteral("Completed"), QStringLiteral("Alex Mercer"), QStringLiteral("System and Rules specifications frozen with waiver WVR-FSAE-01.")},
-            {pRoot, QStringLiteral("FSAE-MS-003"), QStringLiteral("Gate 3 — Preliminary Design Review (PDR) & SES/ESF Draft"), QStringLiteral("phase-b"), QStringLiteral("Gate 3"), QStringLiteral("2026-12-10"), QStringLiteral("Completed"), QStringLiteral("Hannah Brooks"), QStringLiteral("PDR sign-off across 61 projects with Baseline FSAE-BL-002.")},
-            {pStr,  QStringLiteral("STR-MS-001"),  QStringLiteral("SAE 4130 Tubular Chassis TIG Welding Complete"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("2026-12-15"), QStringLiteral("Missed"), QStringLiteral("Daniel Carter"), QStringLiteral("Missed by 8 days due to customs delay on 25.4x2.41 mm 4130 tubes.")},
-            {pFin,  QStringLiteral("FIN-MS-001"),  QStringLiteral("Critical HV Component Imports Cleared Customs"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("2026-12-20"), QStringLiteral("Missed"), QStringLiteral("Noah Kim"), QStringLiteral("Amphenol HVP800 connector Lot #3 held in customs inspection.")},
-            {pSaf,  QStringLiteral("SAF-MS-001"),  QStringLiteral("SDC + BMS + IMD + BSPD + TSAL Bench Qualification"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("2026-12-29"), QStringLiteral("Active"), QStringLiteral("Ethan Cole"), QStringLiteral("Full 24V fail-safe shutdown chain and <60V active discharge verified.")},
-            {pHar,  QStringLiteral("HAR-MS-001"),  QStringLiteral("Connector ICD Freeze & 1:1 Formboard Ready"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("2026-12-30"), QStringLiteral("Active"), QStringLiteral("Nathan Brooks"), QStringLiteral("Master CSV pinout locked and plywood nailboard fixture ready.")},
-            {pTrv,  QStringLiteral("TRV-MS-001"),  QStringLiteral("400V HV Accumulator Closure (6 Segments / 6 MJ)"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("2027-01-03"), QStringLiteral("AtRisk"), QStringLiteral("Ryan Foster"), QStringLiteral("At risk due to inter-segment busbar thermal hotspot TRV-BUG-001.")},
-            {pRoot, QStringLiteral("FSAE-MS-004"), QStringLiteral("Gate 4 — Critical Design Review (CDR Design Freeze)"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("2027-01-04"), QStringLiteral("AtRisk"), QStringLiteral("Alex Mercer"), QStringLiteral("At risk due to open Blocker defects and post-BL-003 suspect links.")},
-            {pCtr,  QStringLiteral("CTR-MS-001"),  QStringLiteral("VCU HIL Regression & Torque Vectoring Code Freeze"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("2027-01-22"), QStringLiteral("Planned"), QStringLiteral("Owen Miller"), QStringLiteral("STM32H7 FreeRTOS VCU firmware ready for vehicle integration.")},
-            {pVdy,  QStringLiteral("VDY-MS-001"),  QStringLiteral("Rolling Chassis on Four Wheels"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("2027-01-28"), QStringLiteral("Planned"), QStringLiteral("Chloe Bennett"), QStringLiteral("Suspension, CNC 7075-T6 uprights, steering, and brakes mounted.")},
-            {pAer,  QStringLiteral("AER-MS-001"),  QStringLiteral("Full CFRP Aero Package Mounted & Static Proof-Tested"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("2027-02-04"), QStringLiteral("Planned"), QStringLiteral("Sofia Alvarez"), QStringLiteral("Front wing, rear wing + DRS, undertray, and sidepods installed.")},
-            {pRoot, QStringLiteral("FSAE-MS-005"), QStringLiteral("Gate 5 — First Drive & Track Shakedown"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("2027-02-14"), QStringLiteral("Planned"), QStringLiteral("Alex Mercer"), QStringLiteral("First energized track shakedown with live telemetry and TV.")},
-            {pFin,  QStringLiteral("FIN-MS-002"),  QStringLiteral("Official FSAE Cost Report & eBOM Final Submission"), QStringLiteral("phase-e"), QStringLiteral("Gate 6"), QStringLiteral("2027-02-22"), QStringLiteral("Planned"), QStringLiteral("Noah Kim"), QStringLiteral("Final eBOM verified against physical car at <= $28,000.")},
-            {pMkt,  QStringLiteral("MKT-MS-001"),  QStringLiteral("2027 Prototype Rollout Event & Mock BPP Review"), QStringLiteral("phase-e"), QStringLiteral("Gate 6"), QStringLiteral("2027-02-26"), QStringLiteral("Planned"), QStringLiteral("Rachel Torres"), QStringLiteral("Public unveiling for 250+ sponsors and static event dress rehearsal.")}
+            {pRoot, QStringLiteral("FSAE-MS-001"), QStringLiteral("Gate 1 — Concept & Rules Freeze"), QStringLiteral("phase-pre-a"), QStringLiteral("Gate 1"), QStringLiteral("Gate"), QStringLiteral("2026-11-05"), QStringLiteral("Completed"), QStringLiteral("Alex Mercer"), QStringLiteral("215 kg mass target, 80 kW power cap, and 400V architecture locked.")},
+            {pRoot, QStringLiteral("FSAE-MS-002"), QStringLiteral("Gate 2 — Requirements & Architecture Freeze (SRR)"), QStringLiteral("phase-a"), QStringLiteral("Gate 2"), QStringLiteral("Gate"), QStringLiteral("2026-11-22"), QStringLiteral("Completed"), QStringLiteral("Alex Mercer"), QStringLiteral("System and Rules specifications frozen with waiver WVR-FSAE-01.")},
+            {pRoot, QStringLiteral("FSAE-MS-003"), QStringLiteral("Gate 3 — Preliminary Design Review (PDR) & SES/ESF Draft"), QStringLiteral("phase-b"), QStringLiteral("Gate 3"), QStringLiteral("Gate"), QStringLiteral("2026-12-10"), QStringLiteral("Completed"), QStringLiteral("Hannah Brooks"), QStringLiteral("PDR sign-off across 61 projects with Baseline FSAE-BL-002.")},
+            {pStr,  QStringLiteral("STR-MS-001"),  QStringLiteral("SAE 4130 Tubular Chassis TIG Welding Complete"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("Delivery"), QStringLiteral("2026-12-15"), QStringLiteral("Missed"), QStringLiteral("Daniel Carter"), QStringLiteral("Missed by 8 days due to customs delay on 25.4x2.41 mm 4130 tubes.")},
+            {pFin,  QStringLiteral("FIN-MS-001"),  QStringLiteral("Critical HV Component Imports Cleared Customs"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("Delivery"), QStringLiteral("2026-12-20"), QStringLiteral("Missed"), QStringLiteral("Noah Kim"), QStringLiteral("Amphenol HVP800 connector Lot #3 held in customs inspection.")},
+            {pSaf,  QStringLiteral("SAF-MS-001"),  QStringLiteral("SDC + BMS + IMD + BSPD + TSAL Bench Qualification"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("Compliance"), QStringLiteral("2026-12-29"), QStringLiteral("Active"), QStringLiteral("Ethan Cole"), QStringLiteral("Full 24V fail-safe shutdown chain and <60V active discharge verified.")},
+            {pHar,  QStringLiteral("HAR-MS-001"),  QStringLiteral("Connector ICD Freeze & 1:1 Formboard Ready"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("Release"), QStringLiteral("2026-12-30"), QStringLiteral("Active"), QStringLiteral("Nathan Brooks"), QStringLiteral("Master CSV pinout locked and plywood nailboard fixture ready.")},
+            {pTrv,  QStringLiteral("TRV-MS-001"),  QStringLiteral("400V HV Accumulator Closure (6 Segments / 6 MJ)"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("Delivery"), QStringLiteral("2027-01-03"), QStringLiteral("AtRisk"), QStringLiteral("Ryan Foster"), QStringLiteral("At risk due to inter-segment busbar thermal hotspot TRV-BUG-001.")},
+            {pRoot, QStringLiteral("FSAE-MS-004"), QStringLiteral("Gate 4 — Critical Design Review (CDR Design Freeze)"), QStringLiteral("phase-c"), QStringLiteral("Gate 4"), QStringLiteral("Gate"), QStringLiteral("2027-01-04"), QStringLiteral("AtRisk"), QStringLiteral("Alex Mercer"), QStringLiteral("At risk due to open Blocker defects and post-BL-003 suspect links.")},
+            {pCtr,  QStringLiteral("CTR-MS-001"),  QStringLiteral("VCU HIL Regression & Torque Vectoring Code Freeze"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("Release"), QStringLiteral("2027-01-22"), QStringLiteral("Planned"), QStringLiteral("Owen Miller"), QStringLiteral("STM32H7 FreeRTOS VCU firmware ready for vehicle integration.")},
+            {pVdy,  QStringLiteral("VDY-MS-001"),  QStringLiteral("Rolling Chassis on Four Wheels"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("Delivery"), QStringLiteral("2027-01-28"), QStringLiteral("Planned"), QStringLiteral("Chloe Bennett"), QStringLiteral("Suspension, CNC 7075-T6 uprights, steering, and brakes mounted.")},
+            {pAer,  QStringLiteral("AER-MS-001"),  QStringLiteral("Full CFRP Aero Package Mounted & Static Proof-Tested"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("Delivery"), QStringLiteral("2027-02-04"), QStringLiteral("Planned"), QStringLiteral("Sofia Alvarez"), QStringLiteral("Front wing, rear wing + DRS, undertray, and sidepods installed.")},
+            {pRoot, QStringLiteral("FSAE-MS-005"), QStringLiteral("Gate 5 — First Drive & Track Shakedown"), QStringLiteral("phase-d"), QStringLiteral("Gate 5"), QStringLiteral("Gate"), QStringLiteral("2027-02-14"), QStringLiteral("Planned"), QStringLiteral("Alex Mercer"), QStringLiteral("First energized track shakedown with live telemetry and TV.")},
+            {pFin,  QStringLiteral("FIN-MS-002"),  QStringLiteral("Official FSAE Cost Report & eBOM Final Submission"), QStringLiteral("phase-e"), QStringLiteral("Gate 6"), QStringLiteral("Compliance"), QStringLiteral("2027-02-22"), QStringLiteral("Planned"), QStringLiteral("Noah Kim"), QStringLiteral("Final eBOM verified against physical car at <= $28,000.")},
+            {pMkt,  QStringLiteral("MKT-MS-001"),  QStringLiteral("2027 Prototype Rollout Event & Mock BPP Review"), QStringLiteral("phase-e"), QStringLiteral("Gate 6"), QStringLiteral("Release"), QStringLiteral("2027-02-26"), QStringLiteral("Planned"), QStringLiteral("Rachel Torres"), QStringLiteral("Public unveiling for 250+ sponsors and static event dress rehearsal.")}
         };
         for (const auto& m : milestones) {
             Milestone ms;
             ms.id = m.id; ms.title = m.title; ms.phaseId = m.phaseId; ms.gateCode = m.gate;
+            ms.milestoneType = m.msType;
             ms.targetDate = m.date; ms.status = m.status; ms.owner = m.owner; ms.description = m.desc;
             ms.createdAt = kTsEarly; ms.updatedAt = kTsNow;
             must(ws.repo().saveMilestone(m.proj, ms), QStringLiteral("save milestone %1").arg(m.id));
@@ -1600,8 +1623,10 @@ int main(int argc, char* argv[]) {
     // 4. Requirements & Specs Across ALL 61 Projects (63 Specs, ~195 Reqs/Heads)
     //    + Baseline 1 (FSAE-BL-001) & Baseline 2 (FSAE-BL-002) + 9 Req Attachments
     // =========================================================================
+    QMap<QString, QString> specDocTypes;
     auto saveSpec = [&](const QString& proj, const QString& id, const QString& parentId,
                         const QString& title, const QString& docType, const QString& owner, const QString& desc) {
+        specDocTypes.insert(id, docType);
         RequirementSpec s;
         s.id = id; s.parentSpecId = parentId; s.title = title; s.docType = docType;
         s.owner = owner; s.description = desc; s.createdAt = kTsEarly; s.updatedAt = kTsMid;
@@ -1610,7 +1635,8 @@ int main(int argc, char* argv[]) {
 
     auto saveReq = [&](const ReqInput& in, const QString& baseline = QString(), const QString& version = QStringLiteral("1.0")) {
         Requirement r;
-        r.id = in.id; r.specId = in.specId; r.parentReqId = in.parentId; r.itemKind = in.kind;
+        r.id = in.id; r.specId = in.specId; r.specLevel = specDocTypes.value(in.specId);
+        r.parentReqId = in.parentId; r.itemKind = in.kind;
         r.title = in.title; r.version = version; r.baseline = baseline; r.status = in.status;
         r.reqType = in.reqType; r.discipline = in.discipline; r.subsystem = in.subsystem;
         r.priority = in.priority; r.riskLevel = in.risk; r.safetyLevel = in.safety;
@@ -1804,6 +1830,43 @@ int main(int argc, char* argv[]) {
                  (lf.safety == QLatin1String("N/A") ? QStringLiteral("N/A") : QStringLiteral("QM")),
                  lf.r3Stmt, lf.r3Target, lf.r3Tol, lf.r3Unit,
                  lf.owner, {lf.slug}}, QStringLiteral("FSAE-BL-002"));
+    }
+
+    // Cybersecurity / Security Requirement (ISO/SAE 21434) in Main VCU leaf project
+    {
+        const QString pEcuEarly = pCtr + QStringLiteral("/subprojects/main_vcu");
+        Requirement secReq;
+        secReq.id = QStringLiteral("ECU-REQ-004");
+        secReq.specId = QStringLiteral("ECU-SPEC-001");
+        secReq.specLevel = specDocTypes.value(secReq.specId, QStringLiteral("SRS"));
+        secReq.parentReqId = QStringLiteral("ECU-REQ-001");
+        secReq.itemKind = QStringLiteral("Requirement");
+        secReq.title = QStringLiteral("Authenticated CAN-FD Torque Commands & Signed VCU Bootloader (ISO/SAE 21434)");
+        secReq.version = QStringLiteral("1.0");
+        secReq.baseline = QStringLiteral("FSAE-BL-002");
+        secReq.status = QStringLiteral("Approved");
+        secReq.reqType = QStringLiteral("Security");
+        secReq.discipline = QStringLiteral("Firmware");
+        secReq.subsystem = QStringLiteral("VCU-Telemetry");
+        secReq.priority = QStringLiteral("Must");
+        secReq.riskLevel = QStringLiteral("High");
+        secReq.safetyLevel = QStringLiteral("ASIL-C");
+        secReq.statement = QStringLiteral("The STM32H7 VCU SHALL authenticate safety-critical CAN-FD torque command frames via SecOC AES-128-CMAC and verify ECDSA firmware signatures before bootloader jump.");
+        secReq.rationale = QStringLiteral("Prevents spoofed torque commands or unauthorized paddock reflashing over exposed diagnostic ports.");
+        secReq.acceptanceThreshold = {QStringLiteral("128"), QStringLiteral("== 128"), QStringLiteral("bit CMAC")};
+        secReq.verificationMethods = {QStringLiteral("Test"), QStringLiteral("Analysis")};
+        secReq.owner = QStringLiteral("Owen Miller");
+        secReq.approver = QStringLiteral("Alex Mercer");
+        secReq.approvedAt = kTsMid;
+        secReq.tags = {QStringLiteral("security"), QStringLiteral("secoc"), QStringLiteral("iso21434")};
+        secReq.typeFields.insert(QStringLiteral("threat_scenario"),
+                                 QStringLiteral("Spoofed CAN-FD torque command injection or unauthorized diagnostic firmware flash"));
+        secReq.typeFields.insert(QStringLiteral("cal_level"), QStringLiteral("CAL-3"));
+        secReq.typeFields.insert(QStringLiteral("security_control"),
+                                 QStringLiteral("SecOC AES-128-CMAC frame MAC + freshness counter + ECDSA-P256 secure boot"));
+        secReq.createdAt = kTsEarly;
+        secReq.updatedAt = kTsMid;
+        must(ws.repo().saveRequirement(pEcuEarly, secReq), QStringLiteral("save ECU-REQ-004"));
     }
 
     // Generate & attach 9 Requirement technical attachments (6 PNGs + 1 PDF + 2 reference CSVs)
@@ -2154,9 +2217,40 @@ int main(int argc, char* argv[]) {
                 : (in.sprint.startsWith(QLatin1String("Sprint-05")) ? QStringLiteral("Cycle-3-Manufacturing") : QStringLiteral("Cycle-4-Validation"));
         w.createdAt = kTsEarly; w.updatedAt = kTsNow;
         if (in.type == QLatin1String("Defect") || in.type == QLatin1String("Bug")) {
-            w.environment = QStringLiteral("Bench-EVT-v1 / FSAE-EV Lab");
+            w.foundIn = QStringLiteral("FSAE-BLD-001");
+            w.detectionPhase = QStringLiteral("Bench / HIL");
+            w.reproducibility = QStringLiteral("Always (100%)");
+            w.environment = QStringLiteral("FSAE-BLD-001 (Bench-EVT-v1) / FSAE-EV Lab");
             w.stepsToReproduce = QStringLiteral("Reproduced during 400V HV / 24V LV bench validation under nominal load.");
             w.rootCause = QStringLiteral("Root cause verified by engineering lead with corrective design action linked.");
+        }
+        if (in.type == QLatin1String("ChangeRequest") || in.type == QLatin1String("ECR")) {
+            w.workItemType = QStringLiteral("ChangeRequest");
+            w.affectedBaseline = QStringLiteral("FSAE-BL-002");
+            if (in.id == QLatin1String("APP-ECR-001")) {
+                w.changeOrderKind = QStringLiteral("ECR");
+                w.changeClass = QStringLiteral("Class I - Major (Form/Fit/Function/Safety)");
+                w.changeUrgency = QStringLiteral("Urgent (Next Build)");
+                w.ccbDecision = QStringLiteral("Pending Review");
+            } else if (in.id == QLatin1String("BRK-CR-001")) {
+                w.changeOrderKind = QStringLiteral("ECO");
+                w.changeClass = QStringLiteral("Cost Reduction");
+                w.changeUrgency = QStringLiteral("Standard (Planned Release)");
+                w.ccbDecision = QStringLiteral("Approved");
+                w.ccbDecisionDate = QStringLiteral("2026-12-20");
+            } else if (in.id == QLatin1String("CON-ECR-001")) {
+                w.changeOrderKind = QStringLiteral("ECO");
+                w.changeClass = QStringLiteral("Regulatory Compliance");
+                w.changeUrgency = QStringLiteral("Urgent (Next Build)");
+                w.ccbDecision = QStringLiteral("Approved with Conditions");
+                w.ccbDecisionDate = QStringLiteral("2026-12-21");
+            } else if (in.id == QLatin1String("RWN-CR-001")) {
+                w.changeOrderKind = QStringLiteral("ECN");
+                w.changeClass = QStringLiteral("Class II - Minor (Docs/Non-Functional)");
+                w.changeUrgency = QStringLiteral("Standard (Planned Release)");
+                w.ccbDecision = QStringLiteral("Approved");
+                w.ccbDecisionDate = QStringLiteral("2026-12-22");
+            }
         }
         must(ws.repo().saveWorkItem(in.proj, w), QStringLiteral("save workitem %1").arg(in.id));
     };
@@ -2422,44 +2516,117 @@ int main(int argc, char* argv[]) {
         t.createdAt = kTsMid; t.updatedAt = kTsNow;
         must(ws.repo().saveTestCase(et.proj, t), QStringLiteral("save extra tc %1").arg(et.id));
     }
+
+    // SIL & MIL Methodology Test Cases with structured typeFields
+    {
+        TestCase ecuSil;
+        ecuSil.id = QStringLiteral("ECU-TC-003");
+        ecuSil.suiteId = QStringLiteral("CTR-TSUITE-001");
+        ecuSil.title = QStringLiteral("SIL Verification of VCU Torque Allocation, SecOC Auth & Bus-Off Recovery");
+        ecuSil.status = QStringLiteral("Approved");
+        ecuSil.importance = QStringLiteral("High");
+        ecuSil.testLevel = QStringLiteral("Integration");
+        ecuSil.executionType = QStringLiteral("SIL");
+        ecuSil.discipline = QStringLiteral("Firmware");
+        ecuSil.subsystem = QStringLiteral("VCU-Telemetry");
+        ecuSil.owner = QStringLiteral("Owen Miller");
+        ecuSil.estimatedDurationMin = 15;
+        ecuSil.preconditions = QStringLiteral("STM32H7 VCU firmware compiled for SIL target with SecOC crypto keys loaded.");
+        ecuSil.testEquipment = {QStringLiteral("QEMU ARM Cortex-M7"), QStringLiteral("Virtual CAN-FD Bus")};
+        ecuSil.steps = {
+            {1, QStringLiteral("Inject spoofed CAN-FD torque setpoint with invalid AES-128-CMAC."), QStringLiteral("Bad CMAC"), QStringLiteral("Frame rejected; fault flag raised within 1 ms")},
+            {2, QStringLiteral("Inject APPS1 stuck-high + 20 ms CAN frame drop under 60 kW load."), QStringLiteral("Dual fault"), QStringLiteral("Torque command drops to 0 Nm within <= 100 ms per EV.4.7")}
+        };
+        ecuSil.tags = {QStringLiteral("sil"), QStringLiteral("security"), QStringLiteral("secoc")};
+        ecuSil.typeFields.insert(QStringLiteral("sil_binary"), QStringLiteral("build/sil/fsae_vcu_stm32h7_v1.2.elf"));
+        ecuSil.typeFields.insert(QStringLiteral("sim_environment"), QStringLiteral("Linux x86_64 Docker / QEMU ARM Cortex-M7 / Virtual CAN-FD"));
+        ecuSil.typeFields.insert(QStringLiteral("fault_injection"), QStringLiteral("CAN-FD bus-off, spoofed SecOC MAC, APPS1 stuck-high, 20 ms frame drop"));
+        ecuSil.createdAt = kTsMid; ecuSil.updatedAt = kTsNow;
+        must(ws.repo().saveTestCase(pEcu, ecuSil), QStringLiteral("save ECU-TC-003"));
+
+        const QString pVclEarly = pCtr + QStringLiteral("/subprojects/control_loop");
+        TestCase vclMil;
+        vclMil.id = QStringLiteral("VCL-TC-002");
+        vclMil.suiteId = QStringLiteral("CTR-TSUITE-001");
+        vclMil.title = QStringLiteral("MIL Co-Simulation of Torque Vectoring Yaw Controller & 80 kW Power Cap");
+        vclMil.status = QStringLiteral("Approved");
+        vclMil.importance = QStringLiteral("High");
+        vclMil.testLevel = QStringLiteral("Unit");
+        vclMil.executionType = QStringLiteral("MIL");
+        vclMil.discipline = QStringLiteral("Software");
+        vclMil.subsystem = QStringLiteral("Powertrain");
+        vclMil.owner = QStringLiteral("Owen Miller");
+        vclMil.estimatedDurationMin = 20;
+        vclMil.preconditions = QStringLiteral("4-wheel vehicle dynamics & Hoosier R20 MF6.1 Simulink plant synchronized.");
+        vclMil.testEquipment = {QStringLiteral("MATLAB/Simulink R2025a"), QStringLiteral("CarMaker FSAE Plant")};
+        vclMil.steps = {
+            {1, QStringLiteral("Run 20 m/s skidpad step-steer maneuver with closed-loop yaw controller."), QStringLiteral("Steer step 45 deg"), QStringLiteral("Yaw-rate tracking error <= 4% without understeer saturation")},
+            {2, QStringLiteral("Command full throttle launch and verify DC bus power cap."), QStringLiteral("APPS = 100%"), QStringLiteral("DC bus power clamped <= 79.5 kW (< 80 kW EV.2.2 limit)")}
+        };
+        vclMil.tags = {QStringLiteral("mil"), QStringLiteral("torque-vectoring"), QStringLiteral("ev2.2")};
+        vclMil.typeFields.insert(QStringLiteral("model_ref"), QStringLiteral("models/fsae_tv_yaw_plant_v3.4.slx @ git:4c8a21e"));
+        vclMil.typeFields.insert(QStringLiteral("sim_tool"), QStringLiteral("MATLAB/Simulink R2025a / CarMaker FSAE Tire MF6.1"));
+        vclMil.typeFields.insert(QStringLiteral("solver_config"), QStringLiteral("Fixed-step ode4 (Runge-Kutta), dt = 1 ms"));
+        vclMil.createdAt = kTsMid; vclMil.updatedAt = kTsNow;
+        must(ws.repo().saveTestCase(pVclEarly, vclMil), QStringLiteral("save VCL-TC-002"));
+    }
+
     plan1Cases << QStringLiteral("SDC-TC-002") << QStringLiteral("BMS-TC-002") << QStringLiteral("PRC-TC-002") << QStringLiteral("ACC-TC-002") << QStringLiteral("MOT-TC-002");
-    plan2Cases << QStringLiteral("ASM-TC-002") << QStringLiteral("LOG-TC-002") << QStringLiteral("ECU-TC-002") << QStringLiteral("APP-TC-002");
+    plan2Cases << QStringLiteral("ASM-TC-002") << QStringLiteral("LOG-TC-002") << QStringLiteral("ECU-TC-002") << QStringLiteral("ECU-TC-003") << QStringLiteral("VCL-TC-002") << QStringLiteral("APP-TC-002");
     plan3Cases << QStringLiteral("CHS-TC-002") << QStringLiteral("UPR-TC-002") << QStringLiteral("BRK-TC-002") << QStringLiteral("RWN-TC-002");
 
-    // 4 Test Plans with Multiple Builds (Bench-EVT-v1, Rolling-Chassis-v1, Pre-Comp-DVT-v2, Competition-Ready-v3)
-    const QList<TestBuild> allBuilds = {
-        {QStringLiteral("Bench-EVT-v1"), QStringLiteral("Bench Prototype EVT v1.0"), QStringLiteral("2026-12-16"), QStringLiteral("HW-EVT-RevA"), QStringLiteral("FW-0.9.1"), QStringLiteral("Initial lab bench & HIL verification")},
-        {QStringLiteral("Rolling-Chassis-v1"), QStringLiteral("Rolling Chassis v1.0"), QStringLiteral("2027-01-25"), QStringLiteral("CHASSIS-4130-01"), QStringLiteral("FW-1.0.0"), QStringLiteral("First 4-wheel mechanical integration")},
-        {QStringLiteral("Pre-Comp-DVT-v2"), QStringLiteral("Pre-Competition DVT v2.0"), QStringLiteral("2027-02-05"), QStringLiteral("CAR-2027-DVT"), QStringLiteral("FW-1.2.0"), QStringLiteral("Full vehicle with TVS/busbar fixes & aero")},
-        {QStringLiteral("Competition-Ready-v3"), QStringLiteral("Competition Release v3.0"), QStringLiteral("2027-02-22"), QStringLiteral("CAR-2027-COMP"), QStringLiteral("FW-1.3.0"), QStringLiteral("Frozen competition configuration")}
+    // 4 First-Class TestBuild Artifacts shared across all 4 Test Plans
+    struct BuildDef { QString id, name, hwRev, fwRev, relDate, status, notes; QStringList tags; };
+    const QList<BuildDef> buildDefs = {
+        {QStringLiteral("FSAE-BLD-001"), QStringLiteral("Bench Prototype EVT v1.0"), QStringLiteral("HW-EVT-RevA"), QStringLiteral("FW-0.9.1"), QStringLiteral("2026-12-16"), QStringLiteral("Active"), QStringLiteral("Initial lab bench & HIL verification"), {QStringLiteral("evt"), QStringLiteral("bench")}},
+        {QStringLiteral("FSAE-BLD-002"), QStringLiteral("Rolling Chassis v1.0"), QStringLiteral("CHASSIS-4130-01"), QStringLiteral("FW-1.0.0"), QStringLiteral("2027-01-25"), QStringLiteral("Planned"), QStringLiteral("First 4-wheel mechanical integration"), {QStringLiteral("rolling-chassis"), QStringLiteral("evt")}},
+        {QStringLiteral("FSAE-BLD-003"), QStringLiteral("Pre-Competition DVT v2.0"), QStringLiteral("CAR-2027-DVT"), QStringLiteral("FW-1.2.0"), QStringLiteral("2027-02-05"), QStringLiteral("Planned"), QStringLiteral("Full vehicle with TVS/busbar fixes & aero"), {QStringLiteral("dvt"), QStringLiteral("track")}},
+        {QStringLiteral("FSAE-BLD-004"), QStringLiteral("Competition Release v3.0"), QStringLiteral("CAR-2027-COMP"), QStringLiteral("FW-1.3.0"), QStringLiteral("2027-02-22"), QStringLiteral("Frozen"), QStringLiteral("Frozen competition configuration"), {QStringLiteral("competition"), QStringLiteral("release")}}
     };
+    QStringList sharedBuildIds;
+    for (const auto& bd : buildDefs) {
+        TestBuild b;
+        b.id = bd.id;
+        b.name = bd.name;
+        b.hardwareRev = bd.hwRev;
+        b.firmwareRev = bd.fwRev;
+        b.releaseDate = bd.relDate;
+        b.status = bd.status;
+        b.notes = bd.notes;
+        b.tags = bd.tags;
+        b.createdAt = kTsMid;
+        b.updatedAt = kTsNow;
+        must(ws.repo().saveTestBuild(pRoot, b), QStringLiteral("save test build %1").arg(b.id));
+        sharedBuildIds.append(b.id);
+    }
+
     auto savePlan = [&](const QString& proj, const QString& id, const QString& title, const QString& msId,
                         const QString& scope, const QString& owner, const QStringList& tcIds) {
         TestPlan tp;
         tp.id = id; tp.title = title; tp.milestoneId = msId; tp.scope = scope;
         tp.entryCriteria = QStringLiteral("Hardware/software build frozen and pre-test safety checklist signed.");
         tp.exitCriteria = QStringLiteral("100% safety tests Pass with zero open Blocker defects.");
-        tp.builds = allBuilds; tp.testCaseIds = tcIds; tp.owner = owner;
+        tp.buildIds = sharedBuildIds; tp.testCaseIds = tcIds; tp.owner = owner;
         tp.createdAt = kTsMid; tp.updatedAt = kTsNow;
         must(ws.repo().saveTestPlan(proj, tp), QStringLiteral("save plan %1").arg(id));
     };
     savePlan(pRoot, QStringLiteral("FSAE-TPLAN-001"), QStringLiteral("EV Safety & 400V HV Powertrain Qualification Plan"), QStringLiteral("SAF-MS-001"), QStringLiteral("Complete EV Tech Inspection bench and accumulator qualification."), QStringLiteral("Ethan Cole"), plan1Cases);
-    savePlan(pEle,  QStringLiteral("ELE-TPLAN-001"),  QStringLiteral("Controls, DAQ & LV Harness Verification Plan"), QStringLiteral("CTR-MS-001"), QStringLiteral("STM32H7 VCU HIL, APPS/BSE, CAN-FD EMI, telemetry, and formboard continuity."), QStringLiteral("Owen Miller"), plan2Cases);
+    savePlan(pEle,  QStringLiteral("ELE-TPLAN-001"),  QStringLiteral("Controls, DAQ & LV Harness Verification Plan"), QStringLiteral("CTR-MS-001"), QStringLiteral("STM32H7 VCU HIL/SIL/MIL, APPS/BSE, CAN-FD EMI, telemetry, and formboard continuity."), QStringLiteral("Owen Miller"), plan2Cases);
     savePlan(pMec,  QStringLiteral("MEC-TPLAN-001"),  QStringLiteral("Structures, Vehicle Dynamics & Aerodynamics Qualification Plan"), QStringLiteral("VDY-MS-001"), QStringLiteral("IA Drop Test, torsional rigidity, CMM uprights, 4-wheel brakes, and aero."), QStringLiteral("Hannah Brooks"), plan3Cases);
     savePlan(pAdm,  QStringLiteral("ADM-TPLAN-001"),  QStringLiteral("ESO Safety, Static Events & Competition Readiness Plan"), QStringLiteral("MKT-MS-001"), QStringLiteral("ESO rescue drills, physical Cost audit, customs compliance, and BPP judging."), QStringLiteral("Claire Hughes"), plan4Cases);
 
     // 48 Test Executions covering ALL 5 statuses (Pass, Fail, Blocked, ConditionalPass, NotRun) with measured values!
     struct TexOverride { QString tcId, status, buildId, measured, notes; };
     const QMap<QString, TexOverride> texOverrides = {
-        {QStringLiteral("SDC-TC-001"), {QStringLiteral("SDC-TC-001"), QStringLiteral("Fail"), QStringLiteral("Bench-EVT-v1"), QStringLiteral("AIR open 22.4 ms (>15 ms) / Discharge 1.82 s"), QStringLiteral("FAIL on AIR opening time (22.4 ms > 15 ms). Discharge 1.82 s PASS. Filed Blocker SDC-DEF-001.")}},
-        {QStringLiteral("ACC-TC-002"), {QStringLiteral("ACC-TC-002"), QStringLiteral("Fail"), QStringLiteral("Bench-EVT-v1"), QStringLiteral("Busbar 78.4 C (>65 C) / 6.2 mV drop"), QStringLiteral("FAIL: Segment 3 1.0 mm copper busbar overheated at 140 A. Filed Blocker ACC-BUG-001.")}},
-        {QStringLiteral("BSPD-TC-001"), {QStringLiteral("BSPD-TC-001"), QStringLiteral("ConditionalPass"), QStringLiteral("Bench-EVT-v1"), QStringLiteral("BSPD trip 512 ms (+12 ms margin)"), QStringLiteral("ConditionalPass: functional latch verified; trim RC delay from 512 ms to 430 ms (BSPD-BUG-001).")}},
-        {QStringLiteral("TEL-TC-001"), {QStringLiteral("TEL-TC-001"), QStringLiteral("ConditionalPass"), QStringLiteral("Bench-EVT-v1"), QStringLiteral("P95 142 ms / 1.4% packet loss"), QStringLiteral("ConditionalPass: latency within spec; elevate antenna mast to fix 1.4% loss (TEL-DEF-001).")}},
-        {QStringLiteral("FWN-TC-001"), {QStringLiteral("FWN-TC-001"), QStringLiteral("ConditionalPass"), QStringLiteral("Pre-Comp-DVT-v2"), QStringLiteral("Tip deflection 9.4 mm @ 200 N"), QStringLiteral("ConditionalPass: passes <= 10 mm spec with tight 0.6 mm margin; add 1 UD spar ply (FWN-DEF-001).")}},
-        {QStringLiteral("ASM-TC-001"), {QStringLiteral("ASM-TC-001"), QStringLiteral("Blocked"), QStringLiteral("Bench-EVT-v1"), QStringLiteral("Crimp sample 52 N / Full harness pending"), QStringLiteral("Blocked awaiting 1:1 Formboard peg completion (FRB-TASK-001) and connector lot clearance.")}},
-        {QStringLiteral("JIG-TC-001"), {QStringLiteral("JIG-TC-001"), QStringLiteral("Blocked"), QStringLiteral("Rolling-Chassis-v1"), QStringLiteral("Partial jig scan"), QStringLiteral("Blocked pending completion of rear bay TIG welding (JIG-TASK-001).")}},
-        {QStringLiteral("FWL-TC-001"), {QStringLiteral("FWL-TC-001"), QStringLiteral("Blocked"), QStringLiteral("Rolling-Chassis-v1"), QStringLiteral("6 mm clash on HVIL flange"), QStringLiteral("Blocked by FWL-DEF-001 firewall cutout clash with Radlok HVIL connector.")}},
-        {QStringLiteral("IMP-TC-001"), {QStringLiteral("IMP-TC-001"), QStringLiteral("Blocked"), QStringLiteral("Bench-EVT-v1"), QStringLiteral("HVP800 Lot #3 held in customs"), QStringLiteral("Blocked awaiting customs yellow-channel release (IMP-TASK-003).")}}
+        {QStringLiteral("SDC-TC-001"), {QStringLiteral("SDC-TC-001"), QStringLiteral("Fail"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("AIR open 22.4 ms (>15 ms) / Discharge 1.82 s"), QStringLiteral("FAIL on AIR opening time (22.4 ms > 15 ms). Discharge 1.82 s PASS. Filed Blocker SDC-DEF-001.")}},
+        {QStringLiteral("ACC-TC-002"), {QStringLiteral("ACC-TC-002"), QStringLiteral("Fail"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("Busbar 78.4 C (>65 C) / 6.2 mV drop"), QStringLiteral("FAIL: Segment 3 1.0 mm copper busbar overheated at 140 A. Filed Blocker ACC-BUG-001.")}},
+        {QStringLiteral("BSPD-TC-001"), {QStringLiteral("BSPD-TC-001"), QStringLiteral("ConditionalPass"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("BSPD trip 512 ms (+12 ms margin)"), QStringLiteral("ConditionalPass: functional latch verified; trim RC delay from 512 ms to 430 ms (BSPD-BUG-001).")}},
+        {QStringLiteral("TEL-TC-001"), {QStringLiteral("TEL-TC-001"), QStringLiteral("ConditionalPass"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("P95 142 ms / 1.4% packet loss"), QStringLiteral("ConditionalPass: latency within spec; elevate antenna mast to fix 1.4% loss (TEL-DEF-001).")}},
+        {QStringLiteral("FWN-TC-001"), {QStringLiteral("FWN-TC-001"), QStringLiteral("ConditionalPass"), QStringLiteral("FSAE-BLD-003"), QStringLiteral("Tip deflection 9.4 mm @ 200 N"), QStringLiteral("ConditionalPass: passes <= 10 mm spec with tight 0.6 mm margin; add 1 UD spar ply (FWN-DEF-001).")}},
+        {QStringLiteral("ASM-TC-001"), {QStringLiteral("ASM-TC-001"), QStringLiteral("Blocked"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("Crimp sample 52 N / Full harness pending"), QStringLiteral("Blocked awaiting 1:1 Formboard peg completion (FRB-TASK-001) and connector lot clearance.")}},
+        {QStringLiteral("JIG-TC-001"), {QStringLiteral("JIG-TC-001"), QStringLiteral("Blocked"), QStringLiteral("FSAE-BLD-002"), QStringLiteral("Partial jig scan"), QStringLiteral("Blocked pending completion of rear bay TIG welding (JIG-TASK-001).")}},
+        {QStringLiteral("FWL-TC-001"), {QStringLiteral("FWL-TC-001"), QStringLiteral("Blocked"), QStringLiteral("FSAE-BLD-002"), QStringLiteral("6 mm clash on HVIL flange"), QStringLiteral("Blocked by FWL-DEF-001 firewall cutout clash with Radlok HVIL connector.")}},
+        {QStringLiteral("IMP-TC-001"), {QStringLiteral("IMP-TC-001"), QStringLiteral("Blocked"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("HVP800 Lot #3 held in customs"), QStringLiteral("Blocked awaiting customs yellow-channel release (IMP-TASK-003).")}}
     };
 
     int texCount = 0;
@@ -2490,25 +2657,25 @@ int main(int argc, char* argv[]) {
             ex.stepResults = {{1, ov.status, ov.notes, ov.measured, ov.buildId}};
         } else if (lf.w1Pct == 100 || lf.r1Status == QLatin1String("Verified")) {
             ex.overallStatus = QStringLiteral("Pass");
-            ex.buildId = QStringLiteral("Bench-EVT-v1");
+            ex.buildId = QStringLiteral("FSAE-BLD-001");
             ex.actualDurationMin = 22;
             const QString meas = QStringLiteral("%1 %2 (within %3)").arg(lf.r1Target, lf.r1Unit, lf.r1Tol);
-            ex.summaryNotes = QStringLiteral("PASSED on Bench-EVT-v1: measured %1.").arg(meas);
+            ex.summaryNotes = QStringLiteral("PASSED on FSAE-BLD-001: measured %1.").arg(meas);
             ex.stepResults = {{1, QStringLiteral("Pass"), ex.summaryNotes, meas, QStringLiteral("Nominal")}};
         } else if (lf.sprint == QLatin1String("Sprint-05-Manufacturing") || lf.sprint == QLatin1String("Sprint-06-Track-Testing")) {
             ex.overallStatus = QStringLiteral("NotRun");
-            ex.buildId = (lf.sprint == QLatin1String("Sprint-05-Manufacturing")) ? QStringLiteral("Rolling-Chassis-v1") : QStringLiteral("Pre-Comp-DVT-v2");
+            ex.buildId = (lf.sprint == QLatin1String("Sprint-05-Manufacturing")) ? QStringLiteral("FSAE-BLD-002") : QStringLiteral("FSAE-BLD-003");
             ex.actualDurationMin = 0;
             ex.summaryNotes = QStringLiteral("Queued for %1 qualification campaign.").arg(ex.buildId);
             ex.stepResults = {{1, QStringLiteral("NotRun"), QString(), QStringLiteral("Pending"), ex.buildId}};
         } else {
             ex.overallStatus = (i % 5 == 0) ? QStringLiteral("ConditionalPass") : QStringLiteral("Pass");
-            ex.buildId = QStringLiteral("Bench-EVT-v1");
+            ex.buildId = QStringLiteral("FSAE-BLD-001");
             ex.actualDurationMin = 20;
             const QString meas = QStringLiteral("%1 %2").arg(lf.r1Target, lf.r1Unit);
             ex.summaryNotes = (ex.overallStatus == QLatin1String("Pass"))
                 ? QStringLiteral("PASSED bench verification with nominal margin.")
-                : QStringLiteral("ConditionalPass: meets spec; re-verify on Pre-Comp-DVT-v2.");
+                : QStringLiteral("ConditionalPass: meets spec; re-verify on FSAE-BLD-003.");
             ex.stepResults = {{1, ex.overallStatus, ex.summaryNotes, meas, ex.buildId}};
         }
         must(ws.repo().saveTestExecution(lf.path(), ex), QStringLiteral("save tex %1").arg(ex.id));
@@ -2522,7 +2689,7 @@ int main(int argc, char* argv[]) {
         exBus.testPlanId = QStringLiteral("FSAE-TPLAN-001");
         exBus.testCaseId = QStringLiteral("ACC-TC-002");
         exBus.testCaseVersion = QStringLiteral("1.0");
-        exBus.buildId = QStringLiteral("Bench-EVT-v1");
+        exBus.buildId = QStringLiteral("FSAE-BLD-001");
         exBus.executedBy = QStringLiteral("Ryan Foster");
         exBus.executedAt = QStringLiteral("2026-12-18T17:15:00Z");
         exBus.actualDurationMin = 24;
@@ -2538,7 +2705,7 @@ int main(int argc, char* argv[]) {
         exCan.testPlanId = QStringLiteral("ELE-TPLAN-001");
         exCan.testCaseId = QStringLiteral("ASM-TC-002");
         exCan.testCaseVersion = QStringLiteral("1.0");
-        exCan.buildId = QStringLiteral("Bench-EVT-v1");
+        exCan.buildId = QStringLiteral("FSAE-BLD-001");
         exCan.executedBy = QStringLiteral("Nathan Brooks");
         exCan.executedAt = QStringLiteral("2026-12-19T10:00:00Z");
         exCan.actualDurationMin = 20;
@@ -2603,275 +2770,455 @@ int main(int argc, char* argv[]) {
 
     const QList<FmeaInput> fmeaItems = {
         // ---- 7 UNMITIGATED HIGH-AP (empty recAct + Open => triggers Dashboard & Warnings!) ----
-        {pPrc, QStringLiteral("PRC-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("Main HV Contactor AIR+ Coil & Contacts"), QStringLiteral("Disconnect 400V bus within <= 15 ms on SDC trip"), QStringLiteral("PRC-REQ-001"),
+        {pPrc, QStringLiteral("PRC-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Main HV Contactor AIR+ Coil & Contacts"), QStringLiteral("Disconnect 400V bus within <= 15 ms on SDC trip"), QStringLiteral("PRC-REQ-001"),
          QStringLiteral("Contacts weld closed or open > 15 ms (22.4 ms measured)"), QStringLiteral("400V bus stays live"), QStringLiteral("EV.6 shutdown failure"), QStringLiteral("Lethal 400V shock/arc hazard"),
          10, QStringLiteral("Safety"), QStringLiteral("Slow freewheeling diode D14 across AIR coil and inrush arc"), QStringLiteral("Magnetic flux decay lag / arc weld"), QStringLiteral("Firmware precharge timer"), 6, QStringLiteral("Boot-only aux contact poll"), 7,
          {}, QStringLiteral("Ethan Cole"), QStringLiteral("2027-01-03"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pAcc, QStringLiteral("ACC-FM-001"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("Segment 3 Inter-Cell Copper Busbar"), QStringLiteral("Carry 140 A continuous at <= 65 C and <= 4 mV drop"), QStringLiteral("ACC-REQ-002"),
+        {pAcc, QStringLiteral("ACC-FM-001"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Segment 3 Inter-Cell Copper Busbar"), QStringLiteral("Carry 140 A continuous at <= 65 C and <= 4 mV drop"), QStringLiteral("ACC-REQ-002"),
          QStringLiteral("Localized thermal hotspot (78.4 C) melting UL94-V0 cell holder"), QStringLiteral("Segment 3 overheat"), QStringLiteral("Pack thermal propagation"), QStringLiteral("Thermal runaway without warning"),
          10, QStringLiteral("Safety"), QStringLiteral("Undersized 1.0 mm copper cross-section and high weld resistance"), QStringLiteral("I^2*R Joule heating"), QStringLiteral("Steady-state hand calc"), 5, QStringLiteral("NTC only on end cells"), 6,
          {}, QStringLiteral("Ryan Foster"), QStringLiteral("2027-01-02"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pFwl, QStringLiteral("FWL-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("Al/Nomex Cockpit Firewall HVIL Pass-Through"), QStringLiteral("Seal driver cockpit from HV arc/fire per EV.4.5"), QStringLiteral("FWL-REQ-002"),
+        {pFwl, QStringLiteral("FWL-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Al/Nomex Cockpit Firewall HVIL Pass-Through"), QStringLiteral("Seal driver cockpit from HV arc/fire per EV.4.5"), QStringLiteral("FWL-REQ-002"),
          QStringLiteral("6 mm unsealed gap from mechanical clash with Radlok HVIL"), QStringLiteral("Open breach in firewall"), QStringLiteral("Violation of EV.4.5 fire barrier"), QStringLiteral("Driver exposed to arc/smoke"),
          9, QStringLiteral("Safety"), QStringLiteral("CAD revision mismatch between accumulator flange and laser-cut firewall"), QStringLiteral("Geometric interference"), QStringLiteral("3D CAD review"), 5, QStringLiteral("Visual pre-fit check"), 6,
          {}, QStringLiteral("Daniel Carter"), QStringLiteral("2026-12-30"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pImp, QStringLiteral("IMP-FM-001"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("International Customs Clearance (HVP800 & Cells)"), QStringLiteral("Deliver critical HV hardware ahead of pack closure"), QStringLiteral("IMP-REQ-001"),
+        {pImp, QStringLiteral("IMP-FM-001"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("International Customs Clearance (HVP800 & Cells)"), QStringLiteral("Deliver critical HV hardware ahead of pack closure"), QStringLiteral("IMP-REQ-001"),
          QStringLiteral("Yellow/red-channel customs hold delays build > 30 days"), QStringLiteral("Missing HV connectors"), QStringLiteral("Missed First Drive & Tech Inspection"), QStringLiteral("Unable to enter dynamic events"),
          8, QStringLiteral("CC"), QStringLiteral("Incomplete HTS tariff documentation and single-lot shipping"), QStringLiteral("Customs detention"), QStringLiteral("Standard freight broker"), 6, QStringLiteral("Tracking checked after arrival"), 6,
          {}, QStringLiteral("Noah Kim"), QStringLiteral("2027-01-04"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pBrk, QStringLiteral("BRK-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("Rear Dual-Circuit Brake Line & Balance Bar"), QStringLiteral("Achieve simultaneous 4-wheel lockup <= 650 N pedal"), QStringLiteral("BRK-REQ-001"),
+        {pBrk, QStringLiteral("BRK-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Rear Dual-Circuit Brake Line & Balance Bar"), QStringLiteral("Achieve simultaneous 4-wheel lockup <= 650 N pedal"), QStringLiteral("BRK-REQ-001"),
          QStringLiteral("Trapped air in inverted caliper prevents rear wheel lockup"), QStringLiteral("Spongy pedal / low rear pressure"), QStringLiteral("Brake Test rejection"), QStringLiteral("Extended stopping distance"),
          9, QStringLiteral("Safety"), QStringLiteral("Manual gravity bleed leaves vapor pocket in upper chamber"), QStringLiteral("Fluid compressibility"), QStringLiteral("Manual bench bleed"), 4, QStringLiteral("Static pedal feel check"), 6,
          {}, QStringLiteral("Chloe Bennett"), QStringLiteral("2027-01-26"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pAsm, QStringLiteral("ASM-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("Deutsch DT/DTM Crimp Terminals on SDC Branch"), QStringLiteral("Maintain <= 0.15 Ohm continuity under 4g track vibration"), QStringLiteral("ASM-REQ-001"),
+        {pAsm, QStringLiteral("ASM-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Deutsch DT/DTM Crimp Terminals on SDC Branch"), QStringLiteral("Maintain <= 0.15 Ohm continuity under 4g track vibration"), QStringLiteral("ASM-REQ-001"),
          QStringLiteral("Under-crimped pin backs out during Endurance vibration"), QStringLiteral("Intermittent SDC open circuit"), QStringLiteral("Uncommanded HV shutdown on track"), QStringLiteral("DNF in Endurance event"),
          8, QStringLiteral("CC"), QStringLiteral("Uncalibrated generic crimper used on AWG 20 contact"), QStringLiteral("Contact fretting / pull-out"), QStringLiteral("Basic shop guide"), 6, QStringLiteral("Manual tug test"), 5,
          {}, QStringLiteral("Nathan Brooks"), QStringLiteral("2027-01-19"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pEcu, QStringLiteral("ECU-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("STM32H7 VCU CAN-FD Inverter Command Task"), QStringLiteral("Output deterministic 1 ms torque setpoints safely"), QStringLiteral("ECU-REQ-001"),
+        {pEcu, QStringLiteral("ECU-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("SWFMEA"), QStringLiteral("STM32H7 VCU CAN-FD Inverter Command Task"), QStringLiteral("Output deterministic 1 ms torque setpoints safely"), QStringLiteral("ECU-REQ-001"),
          QStringLiteral("DMA buffer overrun corrupts left/right torque split command"), QStringLiteral("Asymmetric torque spike"), QStringLiteral("Unintended yaw impulse"), QStringLiteral("Vehicle spin on corner exit"),
          9, QStringLiteral("Safety"), QStringLiteral("Shared ring buffer without critical-section lock"), QStringLiteral("ISR race condition"), QStringLiteral("Manual code review"), 4, QStringLiteral("Bench smoke test"), 6,
-         {}, QStringLiteral("Owen Miller"), QStringLiteral("2027-01-04"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
+         {}, QStringLiteral("Owen Miller"), QStringLiteral("2027-01-04"), QStringLiteral("Open"), {}, {}, 0, 0, 0,
+         {{QStringLiteral("sw_module"), QStringLiteral("vcu_can_torque_task.cpp / STM32H7_VCU_v1.3")},
+          {QStringLiteral("sw_fault_type"), QStringLiteral("Concurrency / Race")},
+          {QStringLiteral("integrity_level"), QStringLiteral("ASIL-D")}}},
 
         // ---- 18 MITIGATED & VERIFIED HIGH-AP (clear shift on Pre-Mitigation vs Residual S x O Matrix!) ----
-        {pBms, QStringLiteral("BMS-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("BMS Master + 6x LTC6813 Slaves"), QStringLiteral("Detect OV (>4.25V) / OT (>60C) and open SDC"), QStringLiteral("BMS-REQ-001"),
+        {pBms, QStringLiteral("BMS-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("SWFMEA"), QStringLiteral("BMS Master + 6x LTC6813 Slaves"), QStringLiteral("Detect OV (>4.25V) / OT (>60C) and open SDC"), QStringLiteral("BMS-REQ-001"),
          QStringLiteral("MCU firmware hang masks cell over-temperature fault"), QStringLiteral("SDC remains closed during fault"), QStringLiteral("Cell thermal runaway risk"), QStringLiteral("Accumulator fire hazard"),
          10, QStringLiteral("Safety"), QStringLiteral("Single-point reliance on MCU polling loop"), QStringLiteral("Firmware deadlock"), QStringLiteral("Internal MCU watchdog"), 5, QStringLiteral("isoSPI CRC check"), 6,
          QStringLiteral("Add external TLF35584 hardware watchdog and non-programmable BMS_OK latch."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-12"), QStringLiteral("Verified"),
-         QStringLiteral("Hardware watchdog and analog latch verified in BMS-TEX-001 (142 ms OV / 185 ms OT)."), QStringLiteral("2026-12-18"), 10, 2, 2},
-        {pImd, QStringLiteral("IMD-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("Bender IR155-3204 IMD & Latch PCB"), QStringLiteral("Open SDC when HV isolation < 500 Ohm/V"), QStringLiteral("IMD-REQ-001"),
+         QStringLiteral("Hardware watchdog and analog latch verified in BMS-TEX-001 (142 ms OV / 185 ms OT)."), QStringLiteral("2026-12-18"), 10, 2, 2,
+         {{QStringLiteral("sw_module"), QStringLiteral("bms_cell_monitor.c / BMS_MASTER_v2.1")},
+          {QStringLiteral("sw_fault_type"), QStringLiteral("Timing / Deadline Miss")},
+          {QStringLiteral("integrity_level"), QStringLiteral("ASIL-D")}}},
+        {pImd, QStringLiteral("IMD-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Bender IR155-3204 IMD & Latch PCB"), QStringLiteral("Open SDC when HV isolation < 500 Ohm/V"), QStringLiteral("IMD-REQ-001"),
          QStringLiteral("Auto-reset re-energizes HV after transient moisture ground fault"), QStringLiteral("HV re-enabled with fault active"), QStringLiteral("Double-fault live chassis"), QStringLiteral("Lethal shock to driver/marshal"),
          10, QStringLiteral("Safety"), QStringLiteral("Missing non-programmable latching relay on OKHS output"), QStringLiteral("Transient recovery"), QStringLiteral("VCU polling only"), 5, QStringLiteral("Manual Megger check"), 5,
          QStringLiteral("Implement 100% hardware latching relay requiring protected manual ESO reset."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-03"), QStringLiteral("Verified"),
          QStringLiteral("Hardware latch verified at 180 kOhm fault injection in IMD-TEX-001."), QStringLiteral("2026-12-03"), 10, 1, 2},
-        {pPrc, QStringLiteral("PRC-FM-002"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("Active HV Bus Discharge Resistor Bank"), QStringLiteral("Bleed HV bus < 60 V in <= 5.0 s per EV.6.6"), QStringLiteral("PRC-REQ-002"),
+        {pPrc, QStringLiteral("PRC-FM-002"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Active HV Bus Discharge Resistor Bank"), QStringLiteral("Bleed HV bus < 60 V in <= 5.0 s per EV.6.6"), QStringLiteral("PRC-REQ-002"),
          QStringLiteral("Discharge resistor opens under 400V pulse overload"), QStringLiteral("HV bus stays > 60 V for > 30 s"), QStringLiteral("EV.6.6 failure / service hazard"), QStringLiteral("Residual HV shock during maintenance"),
          9, QStringLiteral("Safety"), QStringLiteral("Undersized continuous-wattage resistor without pulse margin"), QStringLiteral("Thermal open-circuit"), QStringLiteral("Average power calculation"), 5, QStringLiteral("First-cycle bench check"), 6,
          QStringLiteral("Install redundant 100W pulse-rated wirewound bank driven by fail-safe NC relay."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-15"), QStringLiteral("Verified"),
          QStringLiteral("Verified 1.82 s discharge to < 60 V in SDC-TEX-001."), QStringLiteral("2026-12-19"), 9, 2, 2},
-        {pTsal, QStringLiteral("TSAL-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("TSAL Green/Red Hardware Driver Logic"), QStringLiteral("Never show green when Vbus >= 60V or AIR welded"), QStringLiteral("TSAL-REQ-001"),
+        {pTsal, QStringLiteral("TSAL-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("UFMEA"), QStringLiteral("TSAL Green/Red Hardware Driver Logic"), QStringLiteral("Never show green when Vbus >= 60V or AIR welded"), QStringLiteral("TSAL-REQ-001"),
          QStringLiteral("False steady-green indication while HV bus remains > 60 V"), QStringLiteral("Misleading safe indicator"), QStringLiteral("ESO/marshal approaches live car"), QStringLiteral("Severe electrical shock hazard"),
          10, QStringLiteral("Safety"), QStringLiteral("Software-controlled LED lacking direct HV voltage sensing"), QStringLiteral("False green state"), QStringLiteral("CAN bus status byte"), 4, QStringLiteral("Visual check"), 6,
          QStringLiteral("Wire direct HV isolated comparator + AIR mirror aux contacts in fail-safe AND logic."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-05"), QStringLiteral("Verified"),
-         QStringLiteral("58 V threshold and 3.2 Hz red flash verified in TSAL-TEX-001."), QStringLiteral("2026-12-17"), 10, 1, 2},
-        {pApp, QStringLiteral("APP-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("Dual APPS1 / APPS2 Pedal Position Sensors"), QStringLiteral("Command torque safely with <= 100 ms fault cutoff"), QStringLiteral("APP-REQ-001"),
+         QStringLiteral("58 V threshold and 3.2 Hz red flash verified in TSAL-TEX-001."), QStringLiteral("2026-12-17"), 10, 1, 2,
+         {{QStringLiteral("user_profile"), QStringLiteral("Track marshal & Electrical Safety Officer (ESO)")},
+          {QStringLiteral("use_error_category"), QStringLiteral("Perception")},
+          {QStringLiteral("use_environment"), QStringLiteral("Bright outdoor trackside sunlight & post-incident recovery")},
+          {QStringLiteral("hmi_control_if"), QStringLiteral("Fail-safe hardware TSAL green/flashing-red beacon + direct HV comparator")}}},
+        {pApp, QStringLiteral("APP-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Dual APPS1 / APPS2 Pedal Position Sensors"), QStringLiteral("Command torque safely with <= 100 ms fault cutoff"), QStringLiteral("APP-REQ-001"),
          QStringLiteral("5V short on single sensor commands unrequested 100% torque"), QStringLiteral("Full-throttle demand without driver"), QStringLiteral("Unintended acceleration"), QStringLiteral("High-speed paddock/track collision"),
          10, QStringLiteral("Safety"), QStringLiteral("Identical sensor transfer curves sharing single 5V rail"), QStringLiteral("Common-mode short"), QStringLiteral("Basic range clamp"), 5, QStringLiteral("Functional pedal sweep"), 5,
          QStringLiteral("Deploy independent dual-slope Hall sensors (0.5-4.5V & 0.25-2.25V) + <= 100 ms cutoff."), QStringLiteral("Owen Miller"), QStringLiteral("2026-12-06"), QStringLiteral("Verified"),
          QStringLiteral("Cutoff verified at 18.2 ms in APP-TEX-001."), QStringLiteral("2026-12-17"), 10, 1, 2},
-        {pHvh, QStringLiteral("HVH-FM-001"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("Amphenol Radlok / HVP800 HVIL Connectors"), QStringLiteral("Prevent hot-unplugging under 400V load"), QStringLiteral("HVH-REQ-002"),
+        {pHvh, QStringLiteral("HVH-FM-001"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("UFMEA"), QStringLiteral("Amphenol Radlok / HVP800 HVIL Connectors"), QStringLiteral("Prevent hot-unplugging under 400V load"), QStringLiteral("HVH-REQ-002"),
          QStringLiteral("HV plug disconnected under load before AIRs open"), QStringLiteral("High-energy 400V arc flash"), QStringLiteral("Connector destruction / burns"), QStringLiteral("Operator arc-flash injury"),
          10, QStringLiteral("Safety"), QStringLiteral("HVIL pilot pins omitted from series SDC loop"), QStringLiteral("Live separation"), QStringLiteral("Warning decal only"), 4, QStringLiteral("Visual inspection"), 6,
          QStringLiteral("Wire first-break/last-make HVIL pins directly in series with 24V SDC."), QStringLiteral("Ryan Foster"), QStringLiteral("2026-12-20"), QStringLiteral("Verified"),
-         QStringLiteral("Confirmed 4 mm early HVIL break in HVH-TEX-001."), QStringLiteral("2026-12-22"), 10, 1, 2},
-        {pIat, QStringLiteral("IAT-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("Al 5052 Honeycomb IA & 4130 AIP Bond"), QStringLiteral("Absorb >= 7,300 J keeping <= 20g avg / <= 40g peak"), QStringLiteral("IAT-REQ-001"),
+         QStringLiteral("Confirmed 4 mm early HVIL break in HVH-TEX-001."), QStringLiteral("2026-12-22"), 10, 1, 2,
+         {{QStringLiteral("user_profile"), QStringLiteral("Pit crew ESO & HV powertrain technician (Class 0 gloved)")},
+          {QStringLiteral("use_error_category"), QStringLiteral("Omission / Sequence Error")},
+          {QStringLiteral("use_environment"), QStringLiteral("Paddock & tech inspection time pressure near 400V live pack")},
+          {QStringLiteral("hmi_control_if"), QStringLiteral("First-break/last-make HVIL pilot pins in 24V SDC + keyed orange Radlok connector")}}},
+        {pIat, QStringLiteral("IAT-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Al 5052 Honeycomb IA & 4130 AIP Bond"), QStringLiteral("Absorb >= 7,300 J keeping <= 20g avg / <= 40g peak"), QStringLiteral("IAT-REQ-001"),
          QStringLiteral("Honeycomb shears off AIP on off-axis frontal impact"), QStringLiteral("IA detaches before crushing"), QStringLiteral("Peak deceleration > 40g"), QStringLiteral("Severe driver trauma"),
          10, QStringLiteral("Safety"), QStringLiteral("Adhesive-only bond lacking mechanical shear pins"), QStringLiteral("Adhesive peel failure"), QStringLiteral("Simplified FEA"), 4, QStringLiteral("Visual glue fillet check"), 6,
          QStringLiteral("Bond with 3M DP420 epoxy + 4 positive shear pins and certify via 300 kg Drop Test."), QStringLiteral("Daniel Carter"), QStringLiteral("2026-12-04"), QStringLiteral("Verified"),
          QStringLiteral("Drop Test passed (16.8g avg / 31.2g peak / 7,620 J) in IAT-TEX-001."), QStringLiteral("2026-12-03"), 10, 1, 2},
-        {pUpr, QStringLiteral("UPR-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("CNC 7075-T6 Upright Brake Caliper Ear"), QStringLiteral("Carry 2.5g braking + 2.0g cornering with FoS >= 1.8"), QStringLiteral("UPR-REQ-001"),
+        {pUpr, QStringLiteral("UPR-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("CNC 7075-T6 Upright Brake Caliper Ear"), QStringLiteral("Carry 2.5g braking + 2.0g cornering with FoS >= 1.8"), QStringLiteral("UPR-REQ-001"),
          QStringLiteral("High-cycle fatigue crack initiates at sharp caliper lug fillet"), QStringLiteral("Caliper detachment / wheel loss"), QStringLiteral("Complete loss of braking/steering"), QStringLiteral("Severe track crash"),
          9, QStringLiteral("Safety"), QStringLiteral("Sharp R1 mm internal corner stress concentration"), QStringLiteral("High-cycle fatigue"), QStringLiteral("Static linear FEA only"), 5, QStringLiteral("Visual inspection"), 6,
          QStringLiteral("Increase fillet radii to R4 mm, run fatigue FEA (FoS 2.12), and 100% CMM + dye NDT."), QStringLiteral("Chloe Bennett"), QStringLiteral("2026-12-10"), QStringLiteral("Completed"),
          QStringLiteral("Redesigned CAD achieves FoS 2.12 and CMM plan approved."), QStringLiteral("2026-12-10"), 9, 2, 2},
-        {pKin, QStringLiteral("KIN-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("Wishbone Spherical Bearing in Bending"), QStringLiteral("Retain suspension arm under 3g kerb impact"), QStringLiteral("KIN-REQ-002"),
+        {pKin, QStringLiteral("KIN-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Wishbone Spherical Bearing in Bending"), QStringLiteral("Retain suspension arm under 3g kerb impact"), QStringLiteral("KIN-REQ-002"),
          QStringLiteral("Bearing pulls out of rod-end housing without capture washer"), QStringLiteral("Suspension arm separates"), QStringLiteral("Corner collapses at speed"), QStringLiteral("Loss of vehicle control"),
          9, QStringLiteral("Safety"), QStringLiteral("Missing T.6.2 oversized capture washer"), QStringLiteral("Axial bearing pull-out"), QStringLiteral("Press-fit retention only"), 4, QStringLiteral("Visual check"), 5,
          QStringLiteral("Add T.6.2 oversized stainless capture washers and Nord-Lock bolts on every joint."), QStringLiteral("Chloe Bennett"), QStringLiteral("2026-12-08"), QStringLiteral("Verified"),
          QStringLiteral("100% of suspension joints updated with positive capture washers in BOM."), QStringLiteral("2026-12-08"), 9, 1, 2},
-        {pStrg, QStringLiteral("STRG-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("Collapsible Steering Column U-Joints"), QStringLiteral("Transmit steering torque with <= 3 deg freeplay"), QStringLiteral("STRG-REQ-001"),
+        {pStrg, QStringLiteral("STRG-FM-001"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Collapsible Steering Column U-Joints"), QStringLiteral("Transmit steering torque with <= 3 deg freeplay"), QStringLiteral("STRG-REQ-001"),
          QStringLiteral("Pinch-bolt loosens allowing steering shaft spline slip"), QStringLiteral("Sudden loss of steering"), QStringLiteral("Vehicle leaves track"), QStringLiteral("Severe collision risk"),
          10, QStringLiteral("Safety"), QStringLiteral("Unpinned clamping joint without through-bolt"), QStringLiteral("Vibration loosening"), QStringLiteral("Threadlocker only"), 4, QStringLiteral("Pre-session tug check"), 5,
          QStringLiteral("Machine transverse groove + Grade 10.9 through-bolt + mechanical locknut."), QStringLiteral("Chloe Bennett"), QStringLiteral("2026-12-12"), QStringLiteral("Verified"),
          QStringLiteral("Through-bolt positive retention incorporated and verified in assembly CAD."), QStringLiteral("2026-12-12"), 10, 1, 2},
-        {pRwn, QStringLiteral("RWN-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("Active Rear Wing DRS Flap & Actuator"), QStringLiteral("Close DRS automatically on braking or power loss"), QStringLiteral("RWN-REQ-001"),
+        {pRwn, QStringLiteral("RWN-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Active Rear Wing DRS Flap & Actuator"), QStringLiteral("Close DRS automatically on braking or power loss"), QStringLiteral("RWN-REQ-001"),
          QStringLiteral("DRS flap jams open entering high-speed braking zone"), QStringLiteral("35% sudden rear downforce loss"), QStringLiteral("Snap oversteer under braking"), QStringLiteral("High-speed spin"),
          8, QStringLiteral("CC"), QStringLiteral("Servo fault without mechanical return spring"), QStringLiteral("Actuator jam / power loss"), QStringLiteral("CAN command only"), 6, QStringLiteral("Servo current telemetry"), 5,
          QStringLiteral("Design aerodynamically self-closing pivot + mechanical return spring + stop pin."), QStringLiteral("Sofia Alvarez"), QStringLiteral("2026-12-16"), QStringLiteral("Verified"),
          QStringLiteral("Fail-safe spring closure verified at 135 ms in RWN-TASK-002."), QStringLiteral("2026-12-18"), 8, 2, 2},
-        {pChs, QStringLiteral("CHS-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("Main Roll Hoop 4130 Tube Bend"), QStringLiteral("Protect driver head under rollover per T.3.2"), QStringLiteral("CHS-REQ-001"),
+        {pChs, QStringLiteral("CHS-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Main Roll Hoop 4130 Tube Bend"), QStringLiteral("Protect driver head under rollover per T.3.2"), QStringLiteral("CHS-REQ-001"),
          QStringLiteral("Wall thinning > 15% during cold mandrel bending"), QStringLiteral("Reduced hoop buckling strength"), QStringLiteral("SES non-compliance"), QStringLiteral("Inadequate rollover protection"),
          10, QStringLiteral("Safety"), QStringLiteral("Tight bend radius without internal mandrel"), QStringLiteral("Outer wall thinning"), QStringLiteral("Visual check"), 4, QStringLiteral("Caliper OD check"), 6,
          QStringLiteral("Mandate CNC rotary-draw mandrel bender >= 3x OD radius + ultrasonic wall check."), QStringLiteral("Daniel Carter"), QStringLiteral("2026-12-01"), QStringLiteral("Verified"),
          QStringLiteral("Ultrasonic thickness confirmed >= 2.36 mm across all bends."), QStringLiteral("2026-12-02"), 10, 1, 2},
-        {pEcu, QStringLiteral("ECU-FM-002"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("STM32H7 FreeRTOS Safety Watchdog"), QStringLiteral("Reset VCU and cut inverter enable <= 25 ms on stall"), QStringLiteral("ECU-REQ-002"),
+        {pEcu, QStringLiteral("ECU-FM-002"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("SWFMEA"), QStringLiteral("STM32H7 FreeRTOS Safety Watchdog"), QStringLiteral("Reset VCU and cut inverter enable <= 25 ms on stall"), QStringLiteral("ECU-REQ-002"),
          QStringLiteral("Firmware infinite loop freezes last nonzero torque command"), QStringLiteral("Inverter holds stale torque"), QStringLiteral("Uncommanded acceleration"), QStringLiteral("Loss of driver control"),
          10, QStringLiteral("Safety"), QStringLiteral("Reliance on internal watchdog alone"), QStringLiteral("Clock/software lockup"), QStringLiteral("Internal IWDG"), 4, QStringLiteral("Bench fault check"), 5,
          QStringLiteral("Deploy external Infineon TLF35584 window watchdog wired to inverter hardware enable."), QStringLiteral("Owen Miller"), QStringLiteral("2026-12-03"), QStringLiteral("Verified"),
-         QStringLiteral("Watchdog cutoff measured at 14.5 ms in ECU-TC-002 / ECU-TEX-001."), QStringLiteral("2026-12-16"), 10, 1, 2},
-        {pMot, QStringLiteral("MOT-FM-001"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("Dual SiC Inverter 80 kW Power Limiter"), QStringLiteral("Cap battery output <= 80.0 kW per EV.2.2"), QStringLiteral("MOT-REQ-001"),
+         QStringLiteral("Watchdog cutoff measured at 14.5 ms in ECU-TC-002 / ECU-TEX-001."), QStringLiteral("2026-12-16"), 10, 1, 2,
+         {{QStringLiteral("sw_module"), QStringLiteral("rtos_safety_watchdog.cpp / STM32H7_VCU_v1.3")},
+          {QStringLiteral("sw_fault_type"), QStringLiteral("Timing / Deadline Miss")},
+          {QStringLiteral("integrity_level"), QStringLiteral("ASIL-D")}}},
+        {pMot, QStringLiteral("MOT-FM-001"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("SWFMEA"), QStringLiteral("Dual SiC Inverter 80 kW Power Limiter"), QStringLiteral("Cap battery output <= 80.0 kW per EV.2.2"), QStringLiteral("MOT-REQ-001"),
          QStringLiteral("Peak current transient exceeds 80 kW on launch"), QStringLiteral("Energy meter flags EV.2.2 fault"), QStringLiteral("Run disqualified in Acceleration"), QStringLiteral("Loss of competition points"),
          8, QStringLiteral("CC"), QStringLiteral("Open-loop torque limit without real-time Vbus*Ibus feedback"), QStringLiteral("Voltage sag / overshoot"), QStringLiteral("Static torque lookup table"), 6, QStringLiteral("Post-run log review"), 5,
          QStringLiteral("Implement 1 kHz closed-loop Vbus*Ibus power limiter capped at 79.5 kW + inverter HW clamp."), QStringLiteral("Ryan Foster"), QStringLiteral("2026-12-18"), QStringLiteral("Completed"),
-         QStringLiteral("Closed-loop 79.5 kW limiter implemented in VCL-TASK-003."), QStringLiteral("2026-12-18"), 8, 2, 2},
-        {pBms, QStringLiteral("BMS-FM-002"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("LTC6813 isoSPI Transformer Daisy-Chain"), QStringLiteral("Report cell voltages reliably under 20 kHz SiC EMI"), QStringLiteral("BMS-REQ-002"),
+         QStringLiteral("Closed-loop 79.5 kW limiter implemented in VCL-TASK-003."), QStringLiteral("2026-12-18"), 8, 2, 2,
+         {{QStringLiteral("sw_module"), QStringLiteral("power_limiter_ctrl.cpp / VCU_VCL_v1.2")},
+          {QStringLiteral("sw_fault_type"), QStringLiteral("Logic / Algorithm")},
+          {QStringLiteral("integrity_level"), QStringLiteral("ASIL-B")}}},
+        {pBms, QStringLiteral("BMS-FM-002"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("LTC6813 isoSPI Transformer Daisy-Chain"), QStringLiteral("Report cell voltages reliably under 20 kHz SiC EMI"), QStringLiteral("BMS-REQ-002"),
          QStringLiteral("Inverter common-mode EMI induces isoSPI CRC drop"), QStringLiteral("False BMS communication fault"), QStringLiteral("Nuisance HV shutdown on track"), QStringLiteral("DNF in dynamic event"),
          8, QStringLiteral("CC"), QStringLiteral("Unfiltered isoSPI lines routed near HV busbars"), QStringLiteral("Common-mode EMI coupling"), QStringLiteral("Twisted pair only"), 6, QStringLiteral("Packet error counter"), 4,
          QStringLiteral("Add Wurth common-mode chokes + shielded twisted isoSPI cable (resolved BMS-DEF-001)."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-09"), QStringLiteral("Verified"),
          QStringLiteral("Zero isoSPI CRC errors under 20 kHz switching bench load."), QStringLiteral("2026-12-09"), 8, 2, 2},
-        {pEso, QStringLiteral("ESO-FM-001"), QStringLiteral("HR-FMEA-001"), QStringLiteral("Class 0 1,000V Insulated HV Gloves"), QStringLiteral("Protect ESO hands during live 400V pack work"), QStringLiteral("ESO-REQ-002"),
+        {pEso, QStringLiteral("ESO-FM-001"), QStringLiteral("HR-FMEA-001"), QStringLiteral("UFMEA"), QStringLiteral("Class 0 1,000V Insulated HV Gloves"), QStringLiteral("Protect ESO hands during live 400V pack work"), QStringLiteral("ESO-REQ-002"),
          QStringLiteral("Pinhole puncture or expired dielectric test fails under 400V"), QStringLiteral("Loss of hand insulation"), QStringLiteral("Electric shock during pack service"), QStringLiteral("Severe ESO injury"),
          10, QStringLiteral("Safety"), QStringLiteral("Gloves stored without leather protectors or missed 6-month recert"), QStringLiteral("Mechanical puncture / ozone aging"), QStringLiteral("Visual check"), 4, QStringLiteral("Pre-use air-roll check"), 5,
          QStringLiteral("Enforce leather over-gloves, pre-use air inflation test, and tracked 6-month dielectric recert."), QStringLiteral("Olivia Grant"), QStringLiteral("2026-12-04"), QStringLiteral("Verified"),
-         QStringLiteral("All 4 ESO kits certified through Dec 2027 (ESO-TEX-001)."), QStringLiteral("2026-12-20"), 10, 1, 2},
-        {pBrk, QStringLiteral("BRK-FM-002"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("7075-T6 Brake Pedal & Balance Bar Clevis"), QStringLiteral("Withstand 2,000 N panic braking per T.7.2"), QStringLiteral("BRK-REQ-002"),
+         QStringLiteral("All 4 ESO kits certified through Dec 2027 (ESO-TEX-001)."), QStringLiteral("2026-12-20"), 10, 1, 2,
+         {{QStringLiteral("user_profile"), QStringLiteral("Certified Electrical Safety Officer (ESO)")},
+          {QStringLiteral("use_error_category"), QStringLiteral("Omission / Sequence Error")},
+          {QStringLiteral("use_environment"), QStringLiteral("400V HV accumulator workshop & competition paddock")},
+          {QStringLiteral("hmi_control_if"), QStringLiteral("Leather over-gloves, pre-use air-roll SOP card, 6-month dielectric recert tag")}}},
+        {pBrk, QStringLiteral("BRK-FM-002"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("7075-T6 Brake Pedal & Balance Bar Clevis"), QStringLiteral("Withstand 2,000 N panic braking per T.7.2"), QStringLiteral("BRK-REQ-002"),
          QStringLiteral("Pedal arm yields or clevis pins shear under panic stop"), QStringLiteral("Brake pedal collapses to stop"), QStringLiteral("Complete loss of mechanical braking"), QStringLiteral("Severe crash"),
          10, QStringLiteral("Safety"), QStringLiteral("Undersized pedal web thickness around balance bar bore"), QStringLiteral("Plastic yield / shear"), QStringLiteral("Hand calc only"), 4, QStringLiteral("Visual inspection"), 5,
          QStringLiteral("Run nonlinear FEA + 2,200 N physical proof-load test (BRK-TASK-003)."), QStringLiteral("Chloe Bennett"), QStringLiteral("2026-12-09"), QStringLiteral("Verified"),
          QStringLiteral("Sustained 2,200 N proof load with zero permanent set."), QStringLiteral("2026-12-09"), 10, 1, 1},
-        {pFwl, QStringLiteral("FWL-FM-002"), QStringLiteral("STR-FMEA-001"), QStringLiteral("8x M8 Grade 10.9 Accumulator Mounting Tabs"), QStringLiteral("Retain 48 kg HV pack under 20g/20g/40g (EV.5.5)"), QStringLiteral("FWL-REQ-001"),
+        {pFwl, QStringLiteral("FWL-FM-002"), QStringLiteral("STR-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("8x M8 Grade 10.9 Accumulator Mounting Tabs"), QStringLiteral("Retain 48 kg HV pack under 20g/20g/40g (EV.5.5)"), QStringLiteral("FWL-REQ-001"),
          QStringLiteral("Mounting bolt tears out of thin tab in 40g vertical drop"), QStringLiteral("HV pack shifts inside frame"), QStringLiteral("HV cables shear / short circuit"), QStringLiteral("Fire/shock after impact"),
          10, QStringLiteral("Safety"), QStringLiteral("Single-shear 2 mm tab without gusseting"), QStringLiteral("Tear-out shear failure"), QStringLiteral("Basic bolt shear calc"), 4, QStringLiteral("Visual check"), 5,
          QStringLiteral("Redesign as double-shear 3 mm 4130 gusseted clevises with Grade 10.9 bolts (FoS 2.18)."), QStringLiteral("Daniel Carter"), QStringLiteral("2026-12-08"), QStringLiteral("Verified"),
          QStringLiteral("Verified FoS 2.18 in SES and ANSYS nonlinear contact analysis."), QStringLiteral("2026-12-08"), 10, 1, 2},
 
         // ---- 17 MEDIUM-AP ITEMS ----
-        {pBspd, QStringLiteral("BSPD-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("Analog BSPD 500 ms RC Delay Network"), QStringLiteral("Trip SDC <= 500 ms on simultaneous brake + >5 kW"), QStringLiteral("BSPD-REQ-001"),
+        {pBspd, QStringLiteral("BSPD-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Analog BSPD 500 ms RC Delay Network"), QStringLiteral("Trip SDC <= 500 ms on simultaneous brake + >5 kW"), QStringLiteral("BSPD-REQ-001"),
          QStringLiteral("Electrolytic capacitor thermal drift pushes trip to 512 ms"), QStringLiteral("Exceeds 500 ms EV.4.8 rule"), QStringLiteral("Tech Inspection rework delay"), QStringLiteral("Delayed track release"),
          7, QStringLiteral("SC"), QStringLiteral("+/- 20% electrolytic capacitor temperature sensitivity"), QStringLiteral("Capacitance drift"), QStringLiteral("Nominal SPICE sim"), 4, QStringLiteral("23 C bench timing check"), 5,
          QStringLiteral("Swap to 1% NP0/C0G capacitors and calibrate nominal trip to 430 ms (BSPD-BUG-001)."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-28"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pMot, QStringLiteral("MOT-FM-002"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("Distilled-Water Cooling Loop & Fittings"), QStringLiteral("Hold T_inv <= 65 C across 22 km Endurance"), QStringLiteral("MOT-REQ-002"),
+        {pMot, QStringLiteral("MOT-FM-002"), QStringLiteral("TRV-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Distilled-Water Cooling Loop & Fittings"), QStringLiteral("Hold T_inv <= 65 C across 22 km Endurance"), QStringLiteral("MOT-REQ-002"),
          QStringLiteral("Air lock or hose clamp weep reduces flow below 10 L/min"), QStringLiteral("Inverter temp climbs > 65 C"), QStringLiteral("Thermal power derating"), QStringLiteral("Slower Endurance laps / DNF"),
          7, QStringLiteral("SC"), QStringLiteral("Worm-gear clamps and missing high-point swirl pot"), QStringLiteral("Cavitation / coolant leak"), QStringLiteral("Visual fill check"), 4, QStringLiteral("Inverter NTC telemetry"), 4,
          QStringLiteral("Use AN-10 crimped fittings, high-point swirl bleed pot, and 1.5-bar leak test."), QStringLiteral("Ryan Foster"), QStringLiteral("2027-01-24"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pAsm, QStringLiteral("ASM-FM-002"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("Shielded CAN-FD 1 Mbps Trunk"), QStringLiteral("Deliver zero-error frames near 400V inverter"), QStringLiteral("ASM-REQ-003"),
+        {pAsm, QStringLiteral("ASM-FM-002"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Shielded CAN-FD 1 Mbps Trunk"), QStringLiteral("Deliver zero-error frames near 400V inverter"), QStringLiteral("ASM-REQ-003"),
          QStringLiteral("SiC switching EMI induces Bus-Off on CAN1-PT"), QStringLiteral("CAN error counter overflows"), QStringLiteral("VCU enters limp mode"), QStringLiteral("Momentary loss of drive"),
          7, QStringLiteral("SC"), QStringLiteral("Parallel routing < 50 mm from HV cables"), QStringLiteral("Inductive EMI coupling"), QStringLiteral("Twisted pair"), 3, QStringLiteral("Error frame logging"), 5,
          QStringLiteral("Enforce >= 100 mm HV separation and single-point shield ground (verified ASM-TEX-002)."), QStringLiteral("Nathan Brooks"), QStringLiteral("2026-12-19"), QStringLiteral("Verified"),
          QStringLiteral("Zero error frames over 100k packets in ASM-TEX-002."), QStringLiteral("2026-12-19"), 7, 2, 2},
-        {pJig, QStringLiteral("JIG-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("SAE 4130 TIG Structural Cluster Welds"), QStringLiteral("Hold +/- 0.5 mm pickup accuracy with zero cracks"), QStringLiteral("JIG-REQ-002"),
+        {pJig, QStringLiteral("JIG-FM-001"), QStringLiteral("STR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("SAE 4130 TIG Structural Cluster Welds"), QStringLiteral("Hold +/- 0.5 mm pickup accuracy with zero cracks"), QStringLiteral("JIG-REQ-002"),
          QStringLiteral("Lack of fusion or porosity at rear suspension node"), QStringLiteral("Premature weld fatigue crack"), QStringLiteral("Loss of rear alignment"), QStringLiteral("Black-flagged during event"),
          8, QStringLiteral("CC"), QStringLiteral("Contaminated tube notch or inadequate argon coverage"), QStringLiteral("Weld porosity / crack"), QStringLiteral("Qualified welder"), 3, QStringLiteral("Visual bead inspection"), 5,
          QStringLiteral("Acetone-clean all joints, enforce AWS D17.1 procedure, and 100% dye-penetrant NDT."), QStringLiteral("Daniel Carter"), QStringLiteral("2027-01-15"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pFwn, QStringLiteral("FWN-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("Multi-Element CFRP Front Wing Spar"), QStringLiteral("Generate >= 440 N with <= 10 mm tip deflection"), QStringLiteral("FWN-REQ-002"),
+        {pFwn, QStringLiteral("FWN-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Multi-Element CFRP Front Wing Spar"), QStringLiteral("Generate >= 440 N with <= 10 mm tip deflection"), QStringLiteral("FWN-REQ-002"),
          QStringLiteral("Kerb contact delaminates lower mainplane skin"), QStringLiteral("Wing tip rubs asphalt"), QStringLiteral("Loss of front downforce / debris"), QStringLiteral("Mechanical black flag"),
          6, QStringLiteral("SC"), QStringLiteral("Tight 0.6 mm stiffness margin (9.4 mm @ 200 N)"), QStringLiteral("Core shear / abrasion"), QStringLiteral("Laminate FEA"), 4, QStringLiteral("200 N static tip load"), 5,
          QStringLiteral("Add 1 ply 300 gsm UD carbon spar cap + sacrificial Delrin skid blocks (FWN-DEF-001)."), QStringLiteral("Sofia Alvarez"), QStringLiteral("2027-01-16"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pCst, QStringLiteral("CST-FM-001"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("Official FSAE Cost Report & eBOM"), QStringLiteral("Match 100% of physical car parts <= $28,000"), QStringLiteral("CST-REQ-001"),
+        {pCst, QStringLiteral("CST-FM-001"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Official FSAE Cost Report & eBOM"), QStringLiteral("Match 100% of physical car parts <= $28,000"), QStringLiteral("CST-REQ-001"),
          QStringLiteral("Late shop bracket missing from submitted Cost Report"), QStringLiteral("Missing-part judging penalty"), QStringLiteral("Drop in Cost Event ranking"), QStringLiteral("Lost overall points"),
          6, QStringLiteral("SC"), QStringLiteral("Post-CDR hardware changes bypassing ECR process"), QStringLiteral("CAD-to-eBOM drift"), QStringLiteral("Monthly spreadsheet audit"), 5, QStringLiteral("Pre-travel review"), 6,
          QStringLiteral("Mandate linked ECR for post-CDR edits and run 25-part physical audit (CST-TC-001)."), QStringLiteral("Noah Kim"), QStringLiteral("2027-02-16"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pWss, QStringLiteral("WSS-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("4x Hall Wheel Speed Sensors & Tone Rings"), QStringLiteral("Report 4-wheel speed within <= 0.5% error"), QStringLiteral("WSS-REQ-001"),
+        {pWss, QStringLiteral("WSS-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("4x Hall Wheel Speed Sensors & Tone Rings"), QStringLiteral("Report 4-wheel speed within <= 0.5% error"), QStringLiteral("WSS-REQ-001"),
          QStringLiteral("Thermal expansion widens air gap causing missed pulses"), QStringLiteral("Spiky wheel slip signal"), QStringLiteral("False traction control cut"), QStringLiteral("Sluggish corner exit"),
          7, QStringLiteral("SC"), QStringLiteral("Flexible aluminum bracket deflects near hot brake rotor"), QStringLiteral("Air-gap drift > 2.5 mm"), QStringLiteral("Feeler gauge setup"), 3, QStringLiteral("Startup spin check"), 5,
          QStringLiteral("Machine rigid 7075-T6 sensor boss + 20 ms signal-dropout fallback to 50/50 torque."), QStringLiteral("Owen Miller"), QStringLiteral("2027-01-22"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pVcl, QStringLiteral("VCL-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("Yaw-Rate Torque Vectoring Controller"), QStringLiteral("Improve cornering agility without instability"), QStringLiteral("VCL-REQ-001"),
+        {pVcl, QStringLiteral("VCL-FM-001"), QStringLiteral("CTR-FMEA-001"), QStringLiteral("SWFMEA"), QStringLiteral("Yaw-Rate Torque Vectoring Controller"), QStringLiteral("Improve cornering agility without instability"), QStringLiteral("VCL-REQ-001"),
          QStringLiteral("Over-aggressive yaw gain induces oscillation in slalom"), QStringLiteral("Steering feel becomes twitchy"), QStringLiteral("Driver loses confidence"), QStringLiteral("Slower Autocross times"),
          7, QStringLiteral("SC"), QStringLiteral("Mismatch between simulated and wet-track tire friction"), QStringLiteral("Excessive derivative gain"), QStringLiteral("Simulink MIL/SIL"), 3, QStringLiteral("Skidpad track tuning"), 4,
-         QStringLiteral("Add steering-wheel TV gain dial (0–100%) and yaw-rate saturation clamp."), QStringLiteral("Owen Miller"), QStringLiteral("2027-02-18"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pStg, QStringLiteral("STG-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("Pushrod Full-Bridge Strain Gauges"), QStringLiteral("Measure aero downforce loads within <= 15 N"), QStringLiteral("STG-REQ-001"),
+         QStringLiteral("Add steering-wheel TV gain dial (0–100%) and yaw-rate saturation clamp."), QStringLiteral("Owen Miller"), QStringLiteral("2027-02-18"), QStringLiteral("Open"), {}, {}, 0, 0, 0,
+         {{QStringLiteral("sw_module"), QStringLiteral("yaw_torque_vectoring.cpp / STM32H7_VCU_v1.3")},
+          {QStringLiteral("sw_fault_type"), QStringLiteral("Configuration / Calibration")},
+          {QStringLiteral("integrity_level"), QStringLiteral("ASIL-B")}}},
+        {pStg, QStringLiteral("STG-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Pushrod Full-Bridge Strain Gauges"), QStringLiteral("Measure aero downforce loads within <= 15 N"), QStringLiteral("STG-REQ-001"),
          QStringLiteral("Moisture ingress shifts Wheatstone bridge zero point"), QStringLiteral("Invalid aero load reading"), QStringLiteral("Biased CFD correlation"), QStringLiteral("Wasted track session"),
          5, QStringLiteral("SC"), QStringLiteral("Incomplete silicone encapsulation over solder tabs"), QStringLiteral("Shunt leakage resistance"), QStringLiteral("RTV silicone coat"), 4, QStringLiteral("Pre-run zero offset check"), 4,
          QStringLiteral("Apply M-Coat D polyurethane + butyl rubber moisture barrier and check zero pre-run."), QStringLiteral("Maya Lin"), QStringLiteral("2027-01-26"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pCon, QStringLiteral("CON-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("External LV Bulkhead Connectors"), QStringLiteral("Prevent water ingress during FSAE Rain Test"), QStringLiteral("CON-REQ-001"),
+        {pCon, QStringLiteral("CON-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("External LV Bulkhead Connectors"), QStringLiteral("Prevent water ingress during FSAE Rain Test"), QStringLiteral("CON-REQ-001"),
          QStringLiteral("Missing cavity seal plug allows Rain Test water entry"), QStringLiteral("LV 24V / CAN short circuit"), QStringLiteral("IMD or LV fuse trip in Rain Test"), QStringLiteral("Failed Rain Test inspection"),
          7, QStringLiteral("SC"), QStringLiteral("Unplugged spare cavities left open on DT12 bulkhead"), QStringLiteral("Water wicking"), QStringLiteral("Visual check"), 3, QStringLiteral("Continuity check"), 5,
          QStringLiteral("Upgrade to IP68 seals with CPA locks and 100% spare-cavity plug checklist (CON-ECR-001)."), QStringLiteral("Nathan Brooks"), QStringLiteral("2026-12-30"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pFrb, QStringLiteral("FRB-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("1:1 Formboard Branch Length Geometry"), QStringLiteral("Match 3D CAD harness lengths within +/- 10 mm"), QStringLiteral("FRB-REQ-001"),
+        {pFrb, QStringLiteral("FRB-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("1:1 Formboard Branch Length Geometry"), QStringLiteral("Match 3D CAD harness lengths within +/- 10 mm"), QStringLiteral("FRB-REQ-001"),
          QStringLiteral("Plot scaling error shortens rear wheel-sensor branches"), QStringLiteral("Harness branch 40 mm too short"), QStringLiteral("Re-splicing required on car"), QStringLiteral("3-day integration delay"),
          6, QStringLiteral("SC"), QStringLiteral("Plotter fit-to-page scaling enabled during 1:1 print"), QStringLiteral("Dimensional scaling error"), QStringLiteral("Plotter settings"), 4, QStringLiteral("Tape-measure check"), 4,
          QStringLiteral("Add 500 mm calibration scale bar on formboard plot and verify before nailing pegs."), QStringLiteral("Nathan Brooks"), QStringLiteral("2026-12-27"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pUnd, QStringLiteral("UND-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("CFRP/Divinycell Undertray & Diffuser"), QStringLiteral("Support 400 N load with <= 10 mm deflection"), QStringLiteral("UND-REQ-002"),
+        {pUnd, QStringLiteral("UND-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("CFRP/Divinycell Undertray & Diffuser"), QStringLiteral("Support 400 N load with <= 10 mm deflection"), QStringLiteral("UND-REQ-002"),
          QStringLiteral("Vacuum-bag resin starvation causes core-to-skin void"), QStringLiteral("Soft spot on floor tunnel"), QStringLiteral("Floor exceeds 10 mm deflection"), QStringLiteral("Tech Inspection reinforcement needed"),
          6, QStringLiteral("SC"), QStringLiteral("Vacuum leak during infusion cure cycle"), QStringLiteral("Interlaminar void"), QStringLiteral("Vacuum drop test"), 4, QStringLiteral("Coin-tap inspection"), 5,
          QStringLiteral("Require 15-min vacuum drop test (< 5 mbar loss) prior to resin infusion + 400 N proof."), QStringLiteral("Sofia Alvarez"), QStringLiteral("2027-01-26"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
-        {pSdc, QStringLiteral("SDC-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("Inertia Switch Mounting Orientation"), QStringLiteral("Trip SDC on > 8g longitudinal/lateral crash"), QStringLiteral("SDC-REQ-001"),
+        {pSdc, QStringLiteral("SDC-FM-001"), QStringLiteral("SAF-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Inertia Switch Mounting Orientation"), QStringLiteral("Trip SDC on > 8g longitudinal/lateral crash"), QStringLiteral("SDC-REQ-001"),
          QStringLiteral("Kerb vibration false-trips inertia switch during Autocross"), QStringLiteral("Sudden HV shutdown over kerb"), QStringLiteral("Loss of power mid-lap"), QStringLiteral("DNF / time penalty"),
          7, QStringLiteral("SC"), QStringLiteral("Mounted on flexible thin-gauge sheet bracket amplifying resonance"), QStringLiteral("Structural resonance"), QStringLiteral("Standard bracket"), 3, QStringLiteral("Bench tap check"), 4,
          QStringLiteral("Bolt rigidly to primary 4130 frame gusset near CG per manufacturer orientation spec."), QStringLiteral("Ethan Cole"), QStringLiteral("2026-12-29"), QStringLiteral("Completed"),
          QStringLiteral("Rigid gusset mount welded on main hoop crossmember."), QStringLiteral("2026-12-18"), 7, 1, 2},
-        {pImp, QStringLiteral("IMP-FM-002"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("Lithium-Ion Cell Air Freight (UN38.3)"), QStringLiteral("Deliver Molicel P45B cells on schedule"), QStringLiteral("IMP-REQ-002"),
+        {pImp, QStringLiteral("IMP-FM-002"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Lithium-Ion Cell Air Freight (UN38.3)"), QStringLiteral("Deliver Molicel P45B cells on schedule"), QStringLiteral("IMP-REQ-002"),
          QStringLiteral("Carrier rejects cell shipment for missing UN38.3 summary"), QStringLiteral("2-week freight re-booking"), QStringLiteral("Accumulator assembly slips"), QStringLiteral("Compressed track test window"),
          7, QStringLiteral("SC"), QStringLiteral("Supplier omits UN38.3 sheet from hazmat airway bill"), QStringLiteral("Hazmat paperwork rejection"), QStringLiteral("Distributor email check"), 3, QStringLiteral("Pre-ship doc review"), 4,
          QStringLiteral("Require UN38.3 PDF verification before wire payment and maintain 10% cell spares."), QStringLiteral("Noah Kim"), QStringLiteral("2026-12-20"), QStringLiteral("Verified"),
          QStringLiteral("UN38.3 verified and 420 Molicel P45B cells received on site."), QStringLiteral("2026-12-10"), 7, 1, 2},
-        {pEso, QStringLiteral("ESO-FM-002"), QStringLiteral("HR-FMEA-001"), QStringLiteral("ESO Coverage Roster at Competition"), QStringLiteral("Keep >= 2 ESOs present during all HV operations"), QStringLiteral("ESO-REQ-001"),
+        {pEso, QStringLiteral("ESO-FM-002"), QStringLiteral("HR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("ESO Coverage Roster at Competition"), QStringLiteral("Keep >= 2 ESOs present during all HV operations"), QStringLiteral("ESO-REQ-001"),
          QStringLiteral("Illness or exam conflict leaves only 1 ESO available"), QStringLiteral("HV work halted by rules"), QStringLiteral("Missed Tech Inspection slot"), QStringLiteral("Lost dynamic runs"),
          7, QStringLiteral("CC"), QStringLiteral("Certifying only the minimum 2 required ESOs"), QStringLiteral("Single-point staffing risk"), QStringLiteral("2 ESO roster"), 3, QStringLiteral("Pre-travel check"), 4,
          QStringLiteral("Certify 4 full ESOs (2x redundancy) across Electrical and Mechanical leads."), QStringLiteral("Olivia Grant"), QStringLiteral("2026-12-27"), QStringLiteral("InProgress"), {}, {}, 0, 0, 0},
-        {pRec, QStringLiteral("REC-FM-001"), QStringLiteral("HR-FMEA-001"), QStringLiteral("Trainee Machine Shop & Epoxy Safety"), QStringLiteral("Zero workshop injuries during build season"), QStringLiteral("REC-REQ-002"),
+        {pRec, QStringLiteral("REC-FM-001"), QStringLiteral("HR-FMEA-001"), QStringLiteral("UFMEA"), QStringLiteral("Trainee Machine Shop & Epoxy Safety"), QStringLiteral("Zero workshop injuries during build season"), QStringLiteral("REC-REQ-002"),
          QStringLiteral("Uncertified trainee operates mill or mixes epoxy without PPE"), QStringLiteral("Minor cut or dermal irritation"), QStringLiteral("Lab suspension by faculty"), QStringLiteral("Workshop downtime"),
          7, QStringLiteral("Safety"), QStringLiteral("Informal buddy sign-off without badge tracking"), QStringLiteral("Process bypass"), QStringLiteral("Orientation talk"), 3, QStringLiteral("Shop lead spot-check"), 4,
          QStringLiteral("Enforce QR-coded safety badge log and supervised first-use sign-off (REC-TASK-003)."), QStringLiteral("Olivia Grant"), QStringLiteral("2026-11-20"), QStringLiteral("Verified"),
-         QStringLiteral("100% of 22 trainees certified and badge-logged."), QStringLiteral("2026-11-20"), 7, 1, 2},
-        {pDsp, QStringLiteral("DSP-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("Steering Wheel Coiled Umbilical Cable"), QStringLiteral("Maintain CAN2-DAQ & 24V power across +/- 120 deg"), QStringLiteral("DSP-REQ-003"),
+         QStringLiteral("100% of 22 trainees certified and badge-logged."), QStringLiteral("2026-11-20"), 7, 1, 2,
+         {{QStringLiteral("user_profile"), QStringLiteral("First-season FSAE engineering trainee")},
+          {QStringLiteral("use_error_category"), QStringLiteral("Foreseeable Misuse")},
+          {QStringLiteral("use_environment"), QStringLiteral("University machine shop & composites layup room under deadline pressure")},
+          {QStringLiteral("hmi_control_if"), QStringLiteral("QR-coded safety badge lock, machine PPE placard, supervised first-use sign-off")}}},
+        {pDsp, QStringLiteral("DSP-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Steering Wheel Coiled Umbilical Cable"), QStringLiteral("Maintain CAN2-DAQ & 24V power across +/- 120 deg"), QStringLiteral("DSP-REQ-003"),
          QStringLiteral("Conductor fatigue breaks CAN line after 5,000 turns"), QStringLiteral("Steering dash blanks out"), QStringLiteral("Driver loses SoC/DRS display"), QStringLiteral("Reduced situational awareness"),
          6, QStringLiteral("SC"), QStringLiteral("Standard PVC wire instead of high-flex silicone coiled cable"), QStringLiteral("Cyclic flex fatigue"), QStringLiteral("Bench rotation check"), 4, QStringLiteral("Heartbeat LED"), 4,
          QStringLiteral("Specify high-flex 19-strand tinned copper coiled umbilical with Deutsch AS16 strain relief."), QStringLiteral("Maya Lin"), QStringLiteral("2027-01-16"), QStringLiteral("Open"), {}, {}, 0, 0, 0},
 
         // ---- 12 LOW-AP ITEMS (Completed / Verified across subsystems) ----
-        {pLog, QStringLiteral("LOG-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("Industrial microSD Card in CAN-FD Logger"), QStringLiteral("Log 1 kHz MDF4 files losslessly"), QStringLiteral("LOG-REQ-002"),
+        {pLog, QStringLiteral("LOG-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("SWFMEA"), QStringLiteral("Industrial microSD Card in CAN-FD Logger"), QStringLiteral("Log 1 kHz MDF4 files losslessly"), QStringLiteral("LOG-REQ-002"),
          QStringLiteral("Filesystem corruption on sudden 24V main switch off"), QStringLiteral("Last track session unreadable"), QStringLiteral("Lost tuning dataset"), QStringLiteral("Re-run track test"),
          4, QStringLiteral("None"), QStringLiteral("24V cut during flash write block"), QStringLiteral("Write interruption"), QStringLiteral("5 s periodic flush"), 3, QStringLiteral("SD status LED"), 3,
          QStringLiteral("Add 2.7V/5F supercapacitor hold-up with voltage-drop safe-flush ISR."), QStringLiteral("Maya Lin"), QStringLiteral("2026-12-18"), QStringLiteral("Verified"),
-         QStringLiteral("Passed 5/5 abrupt power cuts in LOG-TC-002."), QStringLiteral("2026-12-20"), 4, 1, 2},
-        {pTel, QStringLiteral("TEL-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("915 MHz RF Telemetry Antenna Placement"), QStringLiteral("Stream pit-wall telemetry over 1.5 km"), QStringLiteral("TEL-REQ-001"),
+         QStringLiteral("Passed 5/5 abrupt power cuts in LOG-TC-002."), QStringLiteral("2026-12-20"), 4, 1, 2,
+         {{QStringLiteral("sw_module"), QStringLiteral("mdf4_sd_logger.cpp / DAQ_LOGGER_v1.1")},
+          {QStringLiteral("sw_fault_type"), QStringLiteral("Logic / Algorithm")},
+          {QStringLiteral("integrity_level"), QStringLiteral("QM")}}},
+        {pTel, QStringLiteral("TEL-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("915 MHz RF Telemetry Antenna Placement"), QStringLiteral("Stream pit-wall telemetry over 1.5 km"), QStringLiteral("TEL-REQ-001"),
          QStringLiteral("Carbon roll-hoop shadows RF signal at far end of track"), QStringLiteral("1.4% packet drop"), QStringLiteral("Brief pit dashboard freeze"), QStringLiteral("Minor (SD records 100% locally)"),
          3, QStringLiteral("None"), QStringLiteral("Low-gain antenna mounted flush to CFRP"), QStringLiteral("RF attenuation"), QStringLiteral("Campus range test"), 3, QStringLiteral("RSSI monitor"), 2,
          QStringLiteral("Mount 5 dBi dipole on 120 mm fiberglass mast above roll hoop (TEL-DEF-001)."), QStringLiteral("Maya Lin"), QStringLiteral("2027-01-02"), QStringLiteral("Completed"),
          QStringLiteral("Fiberglass mast and 5 dBi antenna procured."), QStringLiteral("2026-12-22"), 3, 2, 2},
-        {pElb, QStringLiteral("ELB-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("Brady Heat-Shrink Connector Labels"), QStringLiteral("Enable rapid trackside fault tracing"), QStringLiteral("CON-REQ-003"),
+        {pElb, QStringLiteral("ELB-FM-001"), QStringLiteral("HAR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Brady Heat-Shrink Connector Labels"), QStringLiteral("Enable rapid trackside fault tracing"), QStringLiteral("CON-REQ-003"),
          QStringLiteral("Adhesive label peels off near brake fluid/heat"), QStringLiteral("Unlabeled harness branch"), QStringLiteral("Longer paddock troubleshooting"), QStringLiteral("Minor convenience loss"),
          3, QStringLiteral("None"), QStringLiteral("Paper sticker used instead of printable heat-shrink sleeve"), QStringLiteral("Adhesive degradation"), QStringLiteral("Thermal printer"), 2, QStringLiteral("Visual checklist"), 3,
          QStringLiteral("Standardize Brady PermaSleeve oil-resistant heat-shrink markers."), QStringLiteral("Nathan Brooks"), QStringLiteral("2027-01-23"), QStringLiteral("Completed"),
          QStringLiteral("PermaSleeve stock received in shop."), QStringLiteral("2026-12-15"), 3, 1, 2},
-        {pSdp, QStringLiteral("SDP-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("Sidepod-to-Radiator Foam Perimeter Seal"), QStringLiteral("Force >= 0.45 kg/s through radiator core"), QStringLiteral("SDP-REQ-002"),
+        {pSdp, QStringLiteral("SDP-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("SFMEA"), QStringLiteral("Sidepod-to-Radiator Foam Perimeter Seal"), QStringLiteral("Force >= 0.45 kg/s through radiator core"), QStringLiteral("SDP-REQ-002"),
          QStringLiteral("Gap around core lets cooling air bypass radiator"), QStringLiteral("Coolant Delta-T rises 3 C"), QStringLiteral("Radiator fan duty increases"), QStringLiteral("Slight LV battery draw"),
          4, QStringLiteral("SC"), QStringLiteral("Tolerance gap between CFRP shroud and aluminum tank"), QStringLiteral("Airflow bypass"), QStringLiteral("Manual trim"), 3, QStringLiteral("Smoke wand check"), 3,
          QStringLiteral("Bond closed-cell EPDM perimeter seal strip around both radiator cores."), QStringLiteral("Sofia Alvarez"), QStringLiteral("2026-12-28"), QStringLiteral("Completed"),
          QStringLiteral("EPDM seal specification integrated into sidepod CAD."), QStringLiteral("2026-12-20"), 4, 1, 2},
-        {pCfd, QStringLiteral("CFD-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("16-Probe Pitot Wake Survey Rake"), QStringLiteral("Measure front-wing wake velocity profile"), QStringLiteral("CFD-REQ-003"),
+        {pCfd, QStringLiteral("CFD-FM-001"), QStringLiteral("AER-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("16-Probe Pitot Wake Survey Rake"), QStringLiteral("Measure front-wing wake velocity profile"), QStringLiteral("CFD-REQ-003"),
          QStringLiteral("Track dust clogs static port on single Pitot tube"), QStringLiteral("Single channel pressure bias"), QStringLiteral("Noisy wake contour plot"), QStringLiteral("Repeat 1 coastdown pass"),
          2, QStringLiteral("None"), QStringLiteral("Stored unprotected in trailer"), QStringLiteral("Particulate blockage"), QStringLiteral("Pre-run checklist"), 2, QStringLiteral("Stationary zero check"), 2,
          QStringLiteral("Fit bright red silicone probe caps and run pre-session zero verification."), QStringLiteral("Sofia Alvarez"), QStringLiteral("2027-01-30"), QStringLiteral("Completed"),
          QStringLiteral("Added probe-cap step to Track Test SOP."), QStringLiteral("2026-12-18"), 2, 1, 2},
-        {pBdg, QStringLiteral("BDG-FM-001"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("Monthly Grant Invoice Reconciliation"), QStringLiteral("Maintain 100% auditable receipts by day 5"), QStringLiteral("BDG-REQ-002"),
+        {pBdg, QStringLiteral("BDG-FM-001"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Monthly Grant Invoice Reconciliation"), QStringLiteral("Maintain 100% auditable receipts by day 5"), QStringLiteral("BDG-REQ-002"),
          QStringLiteral("Missing itemized receipt delays member reimbursement"), QStringLiteral("Month-end ledger variance"), QStringLiteral("University grant disbursement lag"), QStringLiteral("Minor admin rework"),
          4, QStringLiteral("None"), QStringLiteral("Paper receipt misplaced after hardware store run"), QStringLiteral("Admin error"), QStringLiteral("Expense form"), 2, QStringLiteral("Monthly audit"), 2,
          QStringLiteral("Require instant mobile receipt upload on digital PO portal before payout."), QStringLiteral("Noah Kim"), QStringLiteral("2026-12-22"), QStringLiteral("Verified"),
          QStringLiteral("100% invoice match achieved for Nov–Dec closeout."), QStringLiteral("2026-12-22"), 4, 1, 1},
-        {pEng, QStringLiteral("ENG-FM-001"), QStringLiteral("HR-FMEA-001"), QStringLiteral("Subsystem Lead Knowledge Handover"), QStringLiteral("Retain engineering continuity across seasons"), QStringLiteral("ENG-REQ-002"),
+        {pEng, QStringLiteral("ENG-FM-001"), QStringLiteral("HR-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Subsystem Lead Knowledge Handover"), QStringLiteral("Retain engineering continuity across seasons"), QStringLiteral("ENG-REQ-002"),
          QStringLiteral("Graduating lead leaves without documented calibration SOPs"), QStringLiteral("Tribal knowledge loss"), QStringLiteral("Slower 2028 ramp-up"), QStringLiteral("Repeated debugging"),
          4, QStringLiteral("None"), QStringLiteral("Deferred Wiki documentation during finals week"), QStringLiteral("Documentation lag"), QStringLiteral("End-of-year retro"), 3, QStringLiteral("Wiki page audit"), 3,
          QStringLiteral("Enforce 60-day shadowing pairs and live per-project Wiki index updates."), QStringLiteral("Olivia Grant"), QStringLiteral("2027-02-20"), QStringLiteral("Completed"),
          QStringLiteral("All 46 leaf projects now maintain active Wiki engineering pages."), QStringLiteral("2026-12-24"), 4, 1, 2},
-        {pSus, QStringLiteral("SUS-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("Linear Damper Travel Potentiometer Rod Ends"), QStringLiteral("Track damper stroke without shaft binding"), QStringLiteral("SUS-REQ-002"),
+        {pSus, QStringLiteral("SUS-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Linear Damper Travel Potentiometer Rod Ends"), QStringLiteral("Track damper stroke without shaft binding"), QStringLiteral("SUS-REQ-002"),
          QStringLiteral("Rigid bolt mount bends potentiometer wiper shaft"), QStringLiteral("Noisy ride-height trace"), QStringLiteral("Biased aero rake calculation"), QStringLiteral("Swap spare sensor"),
          4, QStringLiteral("None"), QStringLiteral("Misaligned clevis over full 60 mm stroke"), QStringLiteral("Lateral shaft bending"), QStringLiteral("CAD stroke sweep"), 2, QStringLiteral("Manual jounce sweep"), 3,
          QStringLiteral("Mount all 4 linear pots with M4 spherical rod ends."), QStringLiteral("Maya Lin"), QStringLiteral("2027-01-24"), QStringLiteral("Completed"),
          QStringLiteral("M4 spherical rod ends added to standard mounting kit."), QStringLiteral("2026-12-16"), 4, 1, 2},
-        {pTrk, QStringLiteral("TRK-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("20 Hz GNSS Ceramic Patch Antenna"), QStringLiteral("Maintain 20 Hz RTK/EKF track lock"), QStringLiteral("TRK-REQ-001"),
+        {pTrk, QStringLiteral("TRK-FM-001"), QStringLiteral("DAQ-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("20 Hz GNSS Ceramic Patch Antenna"), QStringLiteral("Maintain 20 Hz RTK/EKF track lock"), QStringLiteral("TRK-REQ-001"),
          QStringLiteral("Multipath reflection near grandstands degrades lock"), QStringLiteral("Position jitter 1.5 m"), QStringLiteral("Slight racing-line offset"), QStringLiteral("Minimal (IMU bridges gap)"),
          3, QStringLiteral("None"), QStringLiteral("No aluminum ground plane beneath patch antenna"), QStringLiteral("Multipath interference"), QStringLiteral("EKF IMU fusion"), 2, QStringLiteral("HDOP telemetry flag"), 2,
          QStringLiteral("Bond 80x80 mm aluminum ground plane beneath nosecone patch antenna."), QStringLiteral("Maya Lin"), QStringLiteral("2026-12-14"), QStringLiteral("Verified"),
          QStringLiteral("Confirmed <= 0.4 m path accuracy in TRK-TEX-001."), QStringLiteral("2026-12-14"), 3, 1, 2},
-        {pUpr, QStringLiteral("UPR-FM-002"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("Wheel Hub Titanium Stud Threads"), QStringLiteral("Clamp centerlock/4-lug wheel at 65 N*m"), QStringLiteral("UPR-REQ-002"),
+        {pUpr, QStringLiteral("UPR-FM-002"), QStringLiteral("VDY-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Wheel Hub Titanium Stud Threads"), QStringLiteral("Clamp centerlock/4-lug wheel at 65 N*m"), QStringLiteral("UPR-REQ-002"),
          QStringLiteral("Thread galling during repeated pit tire changes"), QStringLiteral("Seized lug nut"), QStringLiteral("Delayed tire swap"), QStringLiteral("Shop rework"),
          4, QStringLiteral("None"), QStringLiteral("Dry titanium-on-titanium nut engagement"), QStringLiteral("Adhesive galling"), QStringLiteral("Torque wrench SOP"), 2, QStringLiteral("Thread gauge check"), 2,
          QStringLiteral("Pair Grade 5 titanium studs with silver-plated chromoly nuts + anti-seize."), QStringLiteral("Chloe Bennett"), QStringLiteral("2027-01-20"), QStringLiteral("Completed"),
          QStringLiteral("Silver-plated lug nuts specified on BOM."), QStringLiteral("2026-12-15"), 4, 1, 2},
-        {pFwn, QStringLiteral("FWN-FM-002"), QStringLiteral("AER-FMEA-001"), QStringLiteral("Front Wing Quick-Release Swan-Neck Pins"), QStringLiteral("Enable <= 60 s nose/wing removal"), QStringLiteral("FWN-REQ-003"),
+        {pFwn, QStringLiteral("FWN-FM-002"), QStringLiteral("AER-FMEA-001"), QStringLiteral("DFMEA"), QStringLiteral("Front Wing Quick-Release Swan-Neck Pins"), QStringLiteral("Enable <= 60 s nose/wing removal"), QStringLiteral("FWN-REQ-003"),
          QStringLiteral("Clevis pin rattle causes minor vibration noise"), QStringLiteral("Slight mount play"), QStringLiteral("Minor endplate buzz"), QStringLiteral("Negligible aero effect"),
          3, QStringLiteral("None"), QStringLiteral("Loose clearance hole on aluminum mount tab"), QStringLiteral("Clearance rattle"), QStringLiteral("Reamed H7 bushing"), 2, QStringLiteral("Pre-session shake test"), 2,
          QStringLiteral("Install bronze flanged bushings and spring-loaded ball-lock quick pins."), QStringLiteral("Sofia Alvarez"), QStringLiteral("2027-01-29"), QStringLiteral("Completed"),
          QStringLiteral("Ball-lock pins and bushings ordered."), QStringLiteral("2026-12-18"), 3, 1, 2},
-        {pBdg, QStringLiteral("BDG-FM-002"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("Unbudgeted Emergency Trackside Purchase"), QStringLiteral("Preserve >= $8,000 cash contingency floor"), QStringLiteral("BDG-REQ-003"),
+        {pBdg, QStringLiteral("BDG-FM-002"), QStringLiteral("FIN-FMEA-001"), QStringLiteral("PFMEA"), QStringLiteral("Unbudgeted Emergency Trackside Purchase"), QStringLiteral("Preserve >= $8,000 cash contingency floor"), QStringLiteral("BDG-REQ-003"),
          QStringLiteral("Ad-hoc expedited order exceeds subsystem allocation"), QStringLiteral("Minor budget overrun"), QStringLiteral("Reduced spare-parts reserve"), QStringLiteral("Tighter late-season spend"),
          4, QStringLiteral("None"), QStringLiteral("Missing pre-purchase cap check > $500"), QStringLiteral("Spending control gap"), QStringLiteral("Dual sign-off rule"), 2, QStringLiteral("Weekly ledger review"), 2,
          QStringLiteral("Enforce dual Finance + Captain sign-off on all POs > $500 (verified BDG-REQ-003)."), QStringLiteral("Noah Kim"), QStringLiteral("2026-11-06"), QStringLiteral("Verified"),
          QStringLiteral("Zero unauthorized >$500 purchases recorded in Q4 2026."), QStringLiteral("2026-12-22"), 4, 1, 1}
     };
+    struct SeededMitigationLink {
+        QString mitId;
+        QStringList targetFmIds;
+    };
+    QList<SeededMitigationLink> seededMitLinks;
+    QMap<QString, int> mitPrefixCounter;
+    QMap<QString, QString> primaryMitForFm;
+
+    const QSet<QString> acceptedAlarpFms = {
+        QStringLiteral("TEL-FM-001"),
+        QStringLiteral("ELB-FM-001"),
+        QStringLiteral("CFD-FM-001"),
+        QStringLiteral("FWN-FM-002")
+    };
+
+    auto nextMitId = [&](const QString& fmId) -> QString {
+        const QString prefix = fmId.section(QLatin1Char('-'), 0, 0);
+        const int seq = mitPrefixCounter.value(prefix, 0) + 1;
+        mitPrefixCounter.insert(prefix, seq);
+        return QStringLiteral("%1-MIT-%2").arg(prefix).arg(seq, 3, 10, QLatin1Char('0'));
+    };
+
+    auto classifyMitigation = [](const QString& plan, QString& mitType, QString& ctrlStrategy) {
+        const QString low = plan.toLower();
+        if (low.contains(QLatin1String("drop test")) || low.contains(QLatin1String("proof-load")) ||
+            low.contains(QLatin1String("ndt")) || low.contains(QLatin1String("cmm")) ||
+            low.contains(QLatin1String("audit")) || low.contains(QLatin1String("ultrasonic"))) {
+            mitType = QStringLiteral("Detection");
+            ctrlStrategy = QStringLiteral("InspectionTest");
+        } else if (low.contains(QLatin1String("limiter")) || low.contains(QLatin1String("cutoff")) ||
+                   low.contains(QLatin1String("return spring")) || low.contains(QLatin1String("supercapacitor")) ||
+                   low.contains(QLatin1String("fallback")) || low.contains(QLatin1String("clamp"))) {
+            mitType = QStringLiteral("SeverityReduction");
+            ctrlStrategy = QStringLiteral("ProtectiveMeasure");
+        } else if (low.contains(QLatin1String("roster")) || low.contains(QLatin1String("shadowing")) ||
+                   low.contains(QLatin1String("probe caps")) || low.contains(QLatin1String("skid blocks"))) {
+            mitType = QStringLiteral("Containment");
+            ctrlStrategy = QStringLiteral("InformationForSafety");
+        } else if (low.contains(QLatin1String("badge")) || low.contains(QLatin1String("permasleeve")) ||
+                   low.contains(QLatin1String("scale bar")) || low.contains(QLatin1String("checklist")) ||
+                   low.contains(QLatin1String("sign-off")) || low.contains(QLatin1String("receipt")) ||
+                   low.contains(QLatin1String("un38.3")) || low.contains(QLatin1String("vacuum drop"))) {
+            mitType = QStringLiteral("Prevention");
+            ctrlStrategy = QStringLiteral("ProcessControl");
+        } else if (low.contains(QLatin1String("latch")) || low.contains(QLatin1String("watchdog")) ||
+                   low.contains(QLatin1String("hvil")) || low.contains(QLatin1String("comparator")) ||
+                   low.contains(QLatin1String("over-gloves"))) {
+            mitType = QStringLiteral("Prevention");
+            ctrlStrategy = QStringLiteral("ProtectiveMeasure");
+        } else {
+            mitType = QStringLiteral("Prevention");
+            ctrlStrategy = QStringLiteral("InherentlySafeDesign");
+        }
+    };
+
     for (const auto& f : fmeaItems) {
         FmeaItem fm;
-        fm.id = f.id; fm.analysisId = f.analysisId; fm.itemComponent = f.comp; fm.functionDesc = f.func;
+        fm.id = f.id; fm.analysisId = f.analysisId; fm.fmeaType = f.fmeaType;
+        fm.itemComponent = f.comp; fm.functionDesc = f.func;
         fm.requirementRef = f.reqRef; fm.failureMode = f.mode;
         fm.effectLocal = f.effLocal; fm.effectSystem = f.effSys; fm.effectEndUser = f.effUser;
         fm.severity = f.sev; fm.classification = f.cls; fm.failureCause = f.cause; fm.failureMechanism = f.mech;
         fm.preventionControls = f.prevCtrl; fm.occurrence = f.occ; fm.detectionControls = f.detCtrl; fm.detection = f.det;
-        fm.recommendedActions = f.recAct; fm.actionOwner = f.owner; fm.targetDate = f.targetDate;
-        fm.actionStatus = f.status; fm.actionsTaken = f.actTaken; fm.completionDate = f.compDate;
         fm.postSeverity = f.postS; fm.postOccurrence = f.postO; fm.postDetection = f.postD;
+        fm.typeFields = f.typeFields;
+
+        if (f.mitPlan.isEmpty()) {
+            // Unmitigated High-AP failure mode -> stays Open with no linked mitigation
+            fm.riskStatus = QStringLiteral("Open");
+        } else if (acceptedAlarpFms.contains(f.id)) {
+            fm.riskStatus = QStringLiteral("Accepted");
+            fm.residualRiskNotes = QStringLiteral("Residual risk accepted as ALARP. %1").arg(f.mitActionsTaken);
+        } else if (f.postS > 0 && f.postO > 0 && f.postD > 0) {
+            fm.riskStatus = QStringLiteral("Mitigated");
+            fm.residualRiskNotes = f.mitActionsTaken;
+        } else if (f.mitStatus == QLatin1String("InProgress")) {
+            fm.riskStatus = QStringLiteral("Mitigating");
+            fm.residualRiskNotes = QStringLiteral("Mitigation plan in progress: %1").arg(f.mitPlan);
+        } else {
+            fm.riskStatus = QStringLiteral("Open");
+            fm.residualRiskNotes = QStringLiteral("Mitigation planned (not yet started): %1").arg(f.mitPlan);
+        }
+
         fm.createdAt = kTsMid; fm.updatedAt = kTsNow;
         must(ws.repo().saveFmeaItem(f.proj, fm), QStringLiteral("save fmea item %1").arg(f.id));
+
+        if (!f.mitPlan.isEmpty()) {
+            FmeaMitigation mit;
+            mit.id = nextMitId(f.id);
+            mit.title = QStringLiteral("%1 — %2").arg(f.comp, f.mitPlan.left(68).trimmed());
+            if (f.mitPlan.size() > 68) mit.title += QStringLiteral("...");
+            classifyMitigation(f.mitPlan, mit.mitigationType, mit.controlStrategy);
+            mit.recommendedAction = f.mitPlan;
+            mit.owner = f.mitOwner;
+            mit.targetDate = f.mitTargetDate;
+            mit.status = f.mitStatus;
+            mit.actionsTaken = f.mitActionsTaken;
+            mit.completionDate = f.mitCompDate;
+            if (f.mitStatus == QLatin1String("Verified")) {
+                mit.verificationNotes = f.mitActionsTaken;
+            } else if (f.mitStatus == QLatin1String("Completed")) {
+                mit.verificationNotes = QStringLiteral("Implementation completed; awaiting final track/bench sign-off.");
+            }
+            mit.tags = {QStringLiteral("fmea-mitigation"), f.cls.toLower()};
+            mit.createdAt = kTsMid; mit.updatedAt = kTsNow;
+            must(ws.repo().saveFmeaMitigation(f.proj, mit), QStringLiteral("save fmea mitigation %1").arg(mit.id));
+
+            primaryMitForFm.insert(f.id, mit.id);
+            QStringList targets = {f.id};
+            // M:N showcase (1 mitigation covering 2 failure modes):
+            // ASM HV-LV separation & shield ground mitigates both CAN-FD EMI (ASM-FM-002) and isoSPI EMI (BMS-FM-002)
+            if (f.id == QLatin1String("ASM-FM-002")) {
+                targets.append(QStringLiteral("BMS-FM-002"));
+            }
+            seededMitLinks.append({mit.id, targets});
+        }
+    }
+
+    // M:N showcase (2 complementary mitigations on a single safety-critical failure mode):
+    // 1) Secondary mitigation on BMS-FM-001 (non-programmable analog latch complementing watchdog)
+    const QString bmsSecondMitId = nextMitId(QStringLiteral("BMS-FM-001"));
+    {
+        FmeaMitigation m;
+        m.id = bmsSecondMitId;
+        m.title = QStringLiteral("Non-Programmable Analog BMS_OK Hardware Latch in 24V SDC");
+        m.mitigationType = QStringLiteral("SeverityReduction");
+        m.controlStrategy = QStringLiteral("InherentlySafeDesign");
+        m.recommendedAction = QStringLiteral("Wire non-programmable analog BMS_OK fault latch directly into 24V SDC requiring protected ESO manual reset.");
+        m.owner = QStringLiteral("Ethan Cole");
+        m.targetDate = QStringLiteral("2026-12-12");
+        m.status = QStringLiteral("Verified");
+        m.actionsTaken = QStringLiteral("Analog BMS_OK latch populated on BMS Master Rev C and verified in series with 24V SDC.");
+        m.completionDate = QStringLiteral("2026-12-18");
+        m.verificationNotes = QStringLiteral("Confirmed non-programmable latch holds SDC open until manual reset in BMS-TEX-001.");
+        m.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("safety"), QStringLiteral("sdc")};
+        m.createdAt = kTsMid; m.updatedAt = kTsNow;
+        must(ws.repo().saveFmeaMitigation(pBms, m), QStringLiteral("save %1").arg(m.id));
+        seededMitLinks.append({m.id, {QStringLiteral("BMS-FM-001")}});
+    }
+    // 2) Secondary mitigation on IAT-FM-001 (300 kg Drop Test certification complementing epoxy + shear pins)
+    const QString iatSecondMitId = nextMitId(QStringLiteral("IAT-FM-001"));
+    {
+        FmeaMitigation m;
+        m.id = iatSecondMitId;
+        m.title = QStringLiteral("300 kg Full-Scale Impact Attenuator Drop-Test Certification");
+        m.mitigationType = QStringLiteral("Detection");
+        m.controlStrategy = QStringLiteral("InspectionTest");
+        m.recommendedAction = QStringLiteral("Qualify bonded Al 5052 honeycomb IA + AIP assembly with 300 kg dynamic drop test (>= 7,300 J, <= 20g avg, <= 40g peak).");
+        m.owner = QStringLiteral("Daniel Carter");
+        m.targetDate = QStringLiteral("2026-12-04");
+        m.status = QStringLiteral("Verified");
+        m.actionsTaken = QStringLiteral("Executed 300 kg dynamic drop test at university structures lab with high-speed accelerometer array.");
+        m.completionDate = QStringLiteral("2026-12-03");
+        m.verificationNotes = QStringLiteral("Drop test passed: 16.8g avg, 31.2g peak, 7,620 J absorbed with zero AIP shear (IAT-TEX-001).");
+        m.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("safety"), QStringLiteral("drop-test")};
+        m.createdAt = kTsMid; m.updatedAt = kTsNow;
+        must(ws.repo().saveFmeaMitigation(pIat, m), QStringLiteral("save %1").arg(m.id));
+        seededMitLinks.append({m.id, {QStringLiteral("IAT-FM-001")}});
     }
 
     // =========================================================================
@@ -2907,6 +3254,16 @@ int main(int argc, char* argv[]) {
     for (const auto& f : fmeaItems) {
         if (!f.reqRef.isEmpty()) {
             must(addLinkFast(ws, f.id, f.reqRef, QStringLiteral("analyzes")), QStringLiteral("fmea %1 analyzes %2").arg(f.id, f.reqRef));
+        }
+    }
+
+    // Systematic M:N FmeaMitigation <-> FmeaItem traceability links
+    for (const auto& sm : seededMitLinks) {
+        for (const auto& fmId : sm.targetFmIds) {
+            must(addLinkFast(ws, sm.mitId, fmId, QStringLiteral("mitigates")),
+                 QStringLiteral("mit %1 mitigates %2").arg(sm.mitId, fmId));
+            must(addLinkFast(ws, fmId, sm.mitId, QStringLiteral("mitigated_by")),
+                 QStringLiteral("fm %1 mitigated_by %2").arg(fmId, sm.mitId));
         }
     }
 
@@ -2961,24 +3318,62 @@ int main(int argc, char* argv[]) {
         {QStringLiteral("TEL-DEF-001"), QStringLiteral("TEL-FM-001"), QStringLiteral("relates_to")},
         {QStringLiteral("FWN-DEF-001"), QStringLiteral("FWN-FM-001"), QStringLiteral("relates_to")},
 
-        // FMEA Mitigations (mitigates, mitigated_by, verified_by, tests)
+        // V-Model FMEA Mitigation Chains (WorkItem --implements--> FmeaMitigation <--verifies-- TestCase
+        // plus FmeaMitigation --implemented_by/verified_by--> WorkItem/TestCase)
         {QStringLiteral("PRC-REQ-001"), QStringLiteral("PRC-FM-001"), QStringLiteral("mitigated_by")},
         {QStringLiteral("ACC-REQ-001"), QStringLiteral("ACC-FM-001"), QStringLiteral("mitigated_by")},
-        {QStringLiteral("BMS-TASK-001"), QStringLiteral("BMS-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("IMD-TASK-001"), QStringLiteral("IMD-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("PRC-TASK-001"), QStringLiteral("PRC-FM-002"), QStringLiteral("mitigates")},
-        {QStringLiteral("TSAL-TASK-001"), QStringLiteral("TSAL-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("APP-TASK-001"), QStringLiteral("APP-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("HVH-TASK-001"), QStringLiteral("HVH-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("IAT-TASK-001"), QStringLiteral("IAT-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("RWN-TASK-002"), QStringLiteral("RWN-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("ECU-TASK-001"), QStringLiteral("ECU-FM-002"), QStringLiteral("mitigates")},
-        {QStringLiteral("BRK-TASK-003"), QStringLiteral("BRK-FM-002"), QStringLiteral("mitigates")},
-        {QStringLiteral("ESO-TASK-002"), QStringLiteral("ESO-FM-001"), QStringLiteral("mitigates")},
-        {QStringLiteral("BMS-FM-001"), QStringLiteral("BMS-TASK-001"), QStringLiteral("mitigated_by")},
-        {QStringLiteral("IMD-FM-001"), QStringLiteral("IMD-TASK-001"), QStringLiteral("mitigated_by")},
-        {QStringLiteral("IAT-FM-001"), QStringLiteral("IAT-TASK-001"), QStringLiteral("mitigated_by")},
-        {QStringLiteral("RWN-FM-001"), QStringLiteral("RWN-TASK-002"), QStringLiteral("mitigated_by")},
+        {QStringLiteral("BMS-TASK-001"), primaryMitForFm.value(QStringLiteral("BMS-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("BMS-TASK-001"), bmsSecondMitId, QStringLiteral("implements")},
+        {QStringLiteral("IMD-TASK-001"), primaryMitForFm.value(QStringLiteral("IMD-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("PRC-TASK-001"), primaryMitForFm.value(QStringLiteral("PRC-FM-002")), QStringLiteral("implements")},
+        {QStringLiteral("TSAL-TASK-001"), primaryMitForFm.value(QStringLiteral("TSAL-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("APP-TASK-001"), primaryMitForFm.value(QStringLiteral("APP-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("HVH-TASK-001"), primaryMitForFm.value(QStringLiteral("HVH-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("IAT-TASK-001"), primaryMitForFm.value(QStringLiteral("IAT-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("IAT-TASK-001"), iatSecondMitId, QStringLiteral("implements")},
+        {QStringLiteral("RWN-TASK-002"), primaryMitForFm.value(QStringLiteral("RWN-FM-001")), QStringLiteral("implements")},
+        {QStringLiteral("ECU-TASK-001"), primaryMitForFm.value(QStringLiteral("ECU-FM-002")), QStringLiteral("implements")},
+        {QStringLiteral("BRK-TASK-003"), primaryMitForFm.value(QStringLiteral("BRK-FM-002")), QStringLiteral("implements")},
+        {QStringLiteral("ESO-TASK-002"), primaryMitForFm.value(QStringLiteral("ESO-FM-001")), QStringLiteral("implements")},
+        {primaryMitForFm.value(QStringLiteral("BMS-FM-001")), QStringLiteral("BMS-TASK-001"), QStringLiteral("implemented_by")},
+        {bmsSecondMitId, QStringLiteral("BMS-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("IMD-FM-001")), QStringLiteral("IMD-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("PRC-FM-002")), QStringLiteral("PRC-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("TSAL-FM-001")), QStringLiteral("TSAL-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("APP-FM-001")), QStringLiteral("APP-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("HVH-FM-001")), QStringLiteral("HVH-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("IAT-FM-001")), QStringLiteral("IAT-TASK-001"), QStringLiteral("implemented_by")},
+        {iatSecondMitId, QStringLiteral("IAT-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("RWN-FM-001")), QStringLiteral("RWN-TASK-002"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("ECU-FM-002")), QStringLiteral("ECU-TASK-001"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("BRK-FM-002")), QStringLiteral("BRK-TASK-003"), QStringLiteral("implemented_by")},
+        {primaryMitForFm.value(QStringLiteral("ESO-FM-001")), QStringLiteral("ESO-TASK-002"), QStringLiteral("implemented_by")},
+        {QStringLiteral("BMS-TC-001"), primaryMitForFm.value(QStringLiteral("BMS-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("BMS-TC-001"), bmsSecondMitId, QStringLiteral("verifies")},
+        {QStringLiteral("IMD-TC-001"), primaryMitForFm.value(QStringLiteral("IMD-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("SDC-TC-001"), primaryMitForFm.value(QStringLiteral("PRC-FM-002")), QStringLiteral("verifies")},
+        {QStringLiteral("TSAL-TC-001"), primaryMitForFm.value(QStringLiteral("TSAL-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("APP-TC-001"), primaryMitForFm.value(QStringLiteral("APP-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("HVH-TC-001"), primaryMitForFm.value(QStringLiteral("HVH-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("IAT-TC-001"), primaryMitForFm.value(QStringLiteral("IAT-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("IAT-TC-001"), iatSecondMitId, QStringLiteral("verifies")},
+        {QStringLiteral("RWN-TC-002"), primaryMitForFm.value(QStringLiteral("RWN-FM-001")), QStringLiteral("verifies")},
+        {QStringLiteral("ECU-TC-002"), primaryMitForFm.value(QStringLiteral("ECU-FM-002")), QStringLiteral("verifies")},
+        {QStringLiteral("BRK-TC-002"), primaryMitForFm.value(QStringLiteral("BRK-FM-002")), QStringLiteral("verifies")},
+        {QStringLiteral("ESO-TC-001"), primaryMitForFm.value(QStringLiteral("ESO-FM-001")), QStringLiteral("verifies")},
+        {primaryMitForFm.value(QStringLiteral("BMS-FM-001")), QStringLiteral("BMS-TC-001"), QStringLiteral("verified_by")},
+        {bmsSecondMitId, QStringLiteral("BMS-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("IMD-FM-001")), QStringLiteral("IMD-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("PRC-FM-002")), QStringLiteral("SDC-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("TSAL-FM-001")), QStringLiteral("TSAL-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("APP-FM-001")), QStringLiteral("APP-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("HVH-FM-001")), QStringLiteral("HVH-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("IAT-FM-001")), QStringLiteral("IAT-TC-001"), QStringLiteral("verified_by")},
+        {iatSecondMitId, QStringLiteral("IAT-TC-001"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("RWN-FM-001")), QStringLiteral("RWN-TC-002"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("ECU-FM-002")), QStringLiteral("ECU-TC-002"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("BRK-FM-002")), QStringLiteral("BRK-TC-002"), QStringLiteral("verified_by")},
+        {primaryMitForFm.value(QStringLiteral("ESO-FM-001")), QStringLiteral("ESO-TC-001"), QStringLiteral("verified_by")},
         {QStringLiteral("BMS-FM-001"), QStringLiteral("BMS-TC-001"), QStringLiteral("verified_by")},
         {QStringLiteral("IMD-FM-001"), QStringLiteral("IMD-TC-001"), QStringLiteral("verified_by")},
         {QStringLiteral("PRC-FM-002"), QStringLiteral("SDC-TC-001"), QStringLiteral("verified_by")},
@@ -3023,7 +3418,33 @@ int main(int argc, char* argv[]) {
         {QStringLiteral("RWN-CR-001"),  QStringLiteral("RWN-REQ-001"), QStringLiteral("implements")},
         {QStringLiteral("BRK-CR-001"),  QStringLiteral("BRK-REQ-001"), QStringLiteral("implements")},
         {QStringLiteral("IMP-TASK-003"), QStringLiteral("IMP-REQ-001"), QStringLiteral("implements")},
-        {QStringLiteral("ECU-TASK-003"), QStringLiteral("ECU-REQ-001"), QStringLiteral("implements")}
+        {QStringLiteral("ECU-TASK-003"), QStringLiteral("ECU-REQ-001"), QStringLiteral("implements")},
+
+        // ChangeRequest -> Affected Artifacts ('affects') across Requirements, FMEA Items & TestBuilds
+        {QStringLiteral("APP-ECR-001"), QStringLiteral("APP-REQ-001"), QStringLiteral("affects")},
+        {QStringLiteral("APP-ECR-001"), QStringLiteral("APP-FM-001"),  QStringLiteral("affects")},
+        {QStringLiteral("APP-ECR-001"), QStringLiteral("FSAE-BLD-003"), QStringLiteral("affects")},
+        {QStringLiteral("BRK-CR-001"),  QStringLiteral("BRK-REQ-001"), QStringLiteral("affects")},
+        {QStringLiteral("BRK-CR-001"),  QStringLiteral("BRK-FM-001"),  QStringLiteral("affects")},
+        {QStringLiteral("BRK-CR-001"),  QStringLiteral("FSAE-BLD-003"), QStringLiteral("affects")},
+        {QStringLiteral("CON-ECR-001"), QStringLiteral("CON-REQ-001"), QStringLiteral("affects")},
+        {QStringLiteral("CON-ECR-001"), QStringLiteral("CON-FM-001"),  QStringLiteral("affects")},
+        {QStringLiteral("CON-ECR-001"), QStringLiteral("FSAE-BLD-002"), QStringLiteral("affects")},
+        {QStringLiteral("RWN-CR-001"),  QStringLiteral("RWN-REQ-001"), QStringLiteral("affects")},
+        {QStringLiteral("RWN-CR-001"),  QStringLiteral("RWN-FM-001"),  QStringLiteral("affects")},
+        {QStringLiteral("RWN-CR-001"),  QStringLiteral("FSAE-BLD-003"), QStringLiteral("affects")},
+
+        // Corrective Action (CAPA) Task -> Defect ('resolves')
+        {QStringLiteral("ACC-TASK-003"), QStringLiteral("ACC-BUG-001"), QStringLiteral("resolves")},
+
+        // First-class TestBuild & SIL/MIL Security Traceability
+        {QStringLiteral("FSAE-BLD-001"), QStringLiteral("SDC-TC-001"),  QStringLiteral("verified_by")},
+        {QStringLiteral("FSAE-BLD-003"), QStringLiteral("FSAE-BLD-001"), QStringLiteral("relates_to")},
+        {QStringLiteral("ECU-REQ-004"),  QStringLiteral("ECU-TC-003"),  QStringLiteral("verified_by")},
+        {QStringLiteral("ECU-TC-003"),   QStringLiteral("ECU-REQ-004"), QStringLiteral("verifies")},
+        {QStringLiteral("ECU-TC-003"),   QStringLiteral("ECU-REQ-001"), QStringLiteral("verifies")},
+        {QStringLiteral("VCL-TC-002"),   QStringLiteral("VCL-REQ-001"), QStringLiteral("verifies")},
+        {QStringLiteral("VCL-TC-002"),   QStringLiteral("CTR-REQ-001"), QStringLiteral("verifies")}
     };
     for (const auto& l : explicitLinks) {
         must(addLinkFast(ws, l.src, l.tgt, l.rel), QStringLiteral("addLink %1 -[%2]-> %3").arg(l.src, l.rel, l.tgt));
@@ -3102,6 +3523,12 @@ int main(int argc, char* argv[]) {
         saveWi({pSdc,  QStringLiteral("SDC-TASK-003"),  QStringLiteral("Task"), QStringLiteral("SDC-FEAT-001"),  QStringLiteral("Capture Confirmation Scope Trace After 36V TVS Clamp Rework (SDC-DEF-001)"), QStringLiteral("phase-c"), QStringLiteral("SAF-MS-001"), QStringLiteral("Safety"), QStringLiteral("HV-Accumulator"), QStringLiteral("Ready"), QStringLiteral("P1-Critical"), QStringLiteral("Critical"), QStringLiteral("Sprint-04-CDR-Freeze"), 2, {13, 13, 13, 1}, QStringLiteral("Ethan Cole"), 4, 0, 0, QStringLiteral("2026-12-27"), QStringLiteral("2026-12-29"), QStringLiteral("Verify AIR opening time drops from 22.4 ms to < 10 ms.")});
         saveWi({pAcc,  QStringLiteral("ACC-TASK-004"),  QStringLiteral("Task"), QStringLiteral("ACC-FEAT-001"),  QStringLiteral("Re-Run 140 A FLIR Busbar Thermal Qualification on 2.0 mm Copper Segment"), QStringLiteral("phase-c"), QStringLiteral("TRV-MS-001"), QStringLiteral("Thermal"), QStringLiteral("HV-Accumulator"), QStringLiteral("Ready"), QStringLiteral("P1-Critical"), QStringLiteral("Critical"), QStringLiteral("Sprint-04-CDR-Freeze"), 3, {13, 13, 13, 2}, QStringLiteral("Ryan Foster"), 6, 0, 0, QStringLiteral("2026-12-28"), QStringLiteral("2027-01-02"), QStringLiteral("Verify peak busbar temp drops below 58 C to close ACC-BUG-001.")});
         saveWi({pFwl,  QStringLiteral("FWL-TASK-003"),  QStringLiteral("Task"), QStringLiteral("FWL-FEAT-001"),  QStringLiteral("Inspect Re-Cut Firewall Radlok Grommet Seal & Close FWL-DEF-001"), QStringLiteral("phase-c"), QStringLiteral("FSAE-MS-004"), QStringLiteral("Structural"), QStringLiteral("Firewall"), QStringLiteral("Ready"), QStringLiteral("P1-Critical"), QStringLiteral("Major"), QStringLiteral("Sprint-04-CDR-Freeze"), 2, {8, 13, 8, 1}, QStringLiteral("Daniel Carter"), 3, 0, 0, QStringLiteral("2026-12-28"), QStringLiteral("2026-12-30"), QStringLiteral("Confirm zero gap and full EV.4.5 fire-barrier seal.")});
+
+        // Link post-BL-003 Corrective Action Tasks -> Defects via 'resolves'
+        must(ws.reloadFromDisk(&err), err);
+        must(addLinkFast(ws, QStringLiteral("SDC-TASK-003"), QStringLiteral("SDC-DEF-001"), QStringLiteral("resolves")), QStringLiteral("link SDC-TASK-003 resolves SDC-DEF-001"));
+        must(addLinkFast(ws, QStringLiteral("ACC-TASK-004"), QStringLiteral("ACC-BUG-001"), QStringLiteral("resolves")), QStringLiteral("link ACC-TASK-004 resolves ACC-BUG-001"));
+        must(addLinkFast(ws, QStringLiteral("FWL-TASK-003"), QStringLiteral("FWL-DEF-001"), QStringLiteral("resolves")), QStringLiteral("link FWL-TASK-003 resolves FWL-DEF-001"));
     }
 
     // =========================================================================
@@ -3204,9 +3631,11 @@ int main(int argc, char* argv[]) {
     const auto testSuites = verifyWs.collectTestSuites(pRoot, true);
     const auto testCasesOut = verifyWs.collectTestCases(pRoot, true);
     const auto testPlans = verifyWs.collectTestPlans(pRoot, true);
+    const auto testBuilds = verifyWs.collectTestBuilds(pRoot, true);
     const auto testExecsOut = verifyWs.collectTestExecutions(pRoot, true);
     const auto fmeaAnalyses = verifyWs.collectFmeaAnalyses(pRoot, true);
     const auto fmeaItemsOut = verifyWs.collectFmeaItems(pRoot, true);
+    const auto fmeaMitigationsOut = verifyWs.collectFmeaMitigations(pRoot, true);
     const auto baselines = verifyWs.repo().loadBaselines(pRoot);
     const auto suspectLinks = verifyWs.index().allSuspectLinks();
 
@@ -3223,17 +3652,23 @@ int main(int argc, char* argv[]) {
 
     int highApTotal = 0;
     int mitigatedWithPost = 0;
+    QMap<QString, int> fmeaTypeCounts;
     for (const auto& fi : fmeaItemsOut) {
         if (fi.actionPriority() == QLatin1String("High")) ++highApTotal;
         if (fi.actionPriority() == QLatin1String("High") && fi.hasPostEvaluation()) ++mitigatedWithPost;
+        fmeaTypeCounts[fi.fmeaType] += 1;
     }
     const int unmitigatedHighAp = verifyWs.index().countUnmitigatedHighApFmea(pRoot);
 
     int totalAttachments = 0;
     int wikiCount = 0;
+    int indexedTestBuilds = 0;
+    int indexedSprints = 0;
     for (const auto& a : allArtifacts) {
         totalAttachments += verifyWs.attachmentsForArtifact(a.id).size();
         if (a.type == ArtifactType::WikiPage) ++wikiCount;
+        if (a.type == ArtifactType::TestBuild) ++indexedTestBuilds;
+        if (a.type == ArtifactType::Sprint) ++indexedSprints;
     }
 
     Baseline bl1, bl2, bl3;
@@ -3252,18 +3687,24 @@ int main(int argc, char* argv[]) {
     must(reqSpecs.size() >= 35, QStringLiteral("Expected >= 35 req specs, got %1").arg(reqSpecs.size()));
     must(reqs.size() >= 170, QStringLiteral("Expected >= 170 reqs/headings, got %1").arg(reqs.size()));
     must(wis.size() >= 200, QStringLiteral("Expected >= 200 work items, got %1").arg(wis.size()));
-    must(sprints.size() == 6, QStringLiteral("Expected 6 sprints, got %1").arg(sprints.size()));
+    must(sprints.size() == 6 && indexedSprints > 0, QStringLiteral("Expected 6 sprints (>0 indexed), got %1 (indexed %2)").arg(sprints.size()).arg(indexedSprints));
     must(milestones.size() == 15, QStringLiteral("Expected 15 milestones, got %1").arg(milestones.size()));
     must(testSuites.size() >= 12, QStringLiteral("Expected >= 12 test suites, got %1").arg(testSuites.size()));
     must(testCasesOut.size() >= 55, QStringLiteral("Expected >= 55 test cases, got %1").arg(testCasesOut.size()));
     must(testPlans.size() == 4, QStringLiteral("Expected 4 test plans, got %1").arg(testPlans.size()));
+    must(testBuilds.size() == 4 && indexedTestBuilds > 0, QStringLiteral("Expected 4 test builds (>0 indexed), got %1 (indexed %2)").arg(testBuilds.size()).arg(indexedTestBuilds));
     must(testExecsOut.size() >= 45 && texCount >= 45, QStringLiteral("Expected >= 45 test executions, got %1").arg(testExecsOut.size()));
     must(fmeaAnalyses.size() == 10, QStringLiteral("Expected 10 FMEA worksheets, got %1").arg(fmeaAnalyses.size()));
     must(fmeaItemsOut.size() >= 50, QStringLiteral("Expected >= 50 FMEA items, got %1").arg(fmeaItemsOut.size()));
+    for (const QString& ft : fmeaTypes()) {
+        must(fmeaTypeCounts.value(ft, 0) >= 1,
+             QStringLiteral("Expected >= 1 FMEA item of type %1").arg(ft));
+    }
+    must(fmeaMitigationsOut.size() >= 45, QStringLiteral("Expected >= 45 FMEA mitigations, got %1").arg(fmeaMitigationsOut.size()));
     must(unmitigatedHighAp >= 6, QStringLiteral("Expected >= 6 unmitigated High-AP FMEA, got %1").arg(unmitigatedHighAp));
     must(mitigatedWithPost >= 16, QStringLiteral("Expected >= 16 mitigated High-AP FMEA with post-eval, got %1").arg(mitigatedWithPost));
     must(totalLinks >= 600, QStringLiteral("Expected >= 600 links, got %1").arg(totalLinks));
-    must(relationTypesSeen.size() == 13, QStringLiteral("Expected all 13 relation types, got %1").arg(relationTypesSeen.size()));
+    must(relationTypesSeen.size() >= 15, QStringLiteral("Expected >= 15 relation types (incl. affects & resolves), got %1").arg(relationTypesSeen.size()));
     must(suspectLinks.size() >= 15, QStringLiteral("Expected >= 15 suspect links, got %1").arg(suspectLinks.size()));
     must(brokenLinks == 4, QStringLiteral("Expected exactly 4 broken links, got %1").arg(brokenLinks));
     must(baselines.size() == 3, QStringLiteral("Expected 3 baselines, got %1").arg(baselines.size()));
@@ -3279,21 +3720,28 @@ int main(int argc, char* argv[]) {
               << "  RequirementSpecs:    " << reqSpecs.size() << "\n"
               << "  Requirements/Heads:  " << reqs.size() << "\n"
               << "  WorkItems:           " << wis.size() << "\n"
-              << "  Sprints:             " << sprints.size() << "\n"
+              << "  Sprints:             " << sprints.size() << " (indexed: " << indexedSprints << ")\n"
               << "  Milestones:          " << milestones.size() << "\n"
               << "  TestSuites:          " << testSuites.size() << "\n"
               << "  TestCases:           " << testCasesOut.size() << "\n"
               << "  TestPlans:           " << testPlans.size() << "\n"
+              << "  TestBuilds:          " << testBuilds.size() << " (indexed: " << indexedTestBuilds << ")\n"
               << "  TestExecutions:      " << testExecsOut.size() << "\n"
               << "  FmeaAnalyses:        " << fmeaAnalyses.size() << "\n"
               << "  FmeaItems:           " << fmeaItemsOut.size()
               << " (Pre-High AP: " << highApTotal
               << ", Mitigated w/ Post-Eval: " << mitigatedWithPost
-              << ", Unmitigated High AP: " << unmitigatedHighAp << ")\n"
+              << ", Unmitigated High AP: " << unmitigatedHighAp
+              << "; DFMEA=" << fmeaTypeCounts.value(QStringLiteral("DFMEA"))
+              << ", PFMEA=" << fmeaTypeCounts.value(QStringLiteral("PFMEA"))
+              << ", SFMEA=" << fmeaTypeCounts.value(QStringLiteral("SFMEA"))
+              << ", UFMEA=" << fmeaTypeCounts.value(QStringLiteral("UFMEA"))
+              << ", SWFMEA=" << fmeaTypeCounts.value(QStringLiteral("SWFMEA")) << ")\n"
+              << "  FmeaMitigations:     " << fmeaMitigationsOut.size() << "\n"
               << "  WikiPages:           " << wikiCount << "\n"
               << "  Baselines:           " << baselines.size() << "\n"
               << "Indexed Links:         " << totalLinks
-              << " (" << relationTypesSeen.size() << "/13 relation types)\n"
+              << " (" << relationTypesSeen.size() << "/15 relation types)\n"
               << "  Suspect Links:       " << suspectLinks.size() << "\n"
               << "  Broken Links:        " << brokenLinks << "\n"
               << "Attachments:           " << totalAttachments << "\n"

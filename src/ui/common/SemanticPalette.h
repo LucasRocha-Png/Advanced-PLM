@@ -7,14 +7,15 @@ namespace plm {
 
 // Single source of truth for semantic colors across Tags, Tables, Kanban, and Calendar.
 enum class SemanticTone {
-    Crimson,     // #800000 — P1-Critical / Blocked / Overdue / High Risk / Fail / Missing
-    Amber,       // #FF9800 — InReview / AtRisk / Standard Tasks
+    Crimson,     // #800000 — P1-Critical / Overdue / Fail / Missing
+    Burgundy,    // #8E1B54 — Blocked auto-tag
+    Amber,       // #FF9800 — InReview / AtRisk / High Risk / Standard Tasks
     Yellow,      // #FFCC00 — P2-High / New / Triaged / Due Soon / Sprints
     MintGreen,   // #008000 — Resolved / Verified / P4-Low / Pass / Approved / Completed
-    Teal,        // #008080 — Ready
-    SteelBlue,   // #000099 — InProgress / P3-Medium / Milestones
+    Teal,        // #008080 — Ready / Untraced auto-tag
+    SteelBlue,   // #000099 — InProgress / P3-Medium / Milestones / Unassigned auto-tag
     Plum,        // #5B2182 — Suspect Link auto-tag
-    Slate,       // #4A586A — Untraced auto-tag
+    Slate,       // #4A586A — Stale auto-tag
     MediumGray,  // #808080 — Deferred / Draft / NotRun
     Charcoal,    // #404040 — Closed
     NeutralGray  // #DDDDD9 — Manual tags / neutral fallback
@@ -34,6 +35,34 @@ inline QColor contrastingTextColor(const QColor& bg) {
     return (lum < 140.0) ? QColor(Qt::white) : QColor(Qt::black);
 }
 
+inline QColor semanticTextColor(SemanticTone tone, const QPalette& pal) {
+    const bool dark = pal.color(QPalette::Base).lightness() < 128;
+    switch (tone) {
+    case SemanticTone::Crimson:
+        return dark ? QColor(240, 106, 106) : QColor(186, 40, 40);
+    case SemanticTone::Burgundy:
+        return dark ? QColor(244, 114, 182) : QColor(158, 28, 91);
+    case SemanticTone::Amber:
+        return dark ? QColor(255, 169, 77) : QColor(192, 86, 0);
+    case SemanticTone::Plum:
+        return dark ? QColor(192, 132, 252) : QColor(107, 33, 168);
+    case SemanticTone::Yellow:
+        return dark ? QColor(250, 204, 21) : QColor(154, 103, 0);
+    case SemanticTone::Teal:
+        return dark ? QColor(77, 212, 212) : QColor(0, 110, 110);
+    case SemanticTone::SteelBlue:
+        return dark ? QColor(122, 167, 255) : QColor(29, 78, 216);
+    case SemanticTone::Slate:
+        return dark ? QColor(154, 165, 177) : QColor(82, 96, 109);
+    default:
+        return pal.color(QPalette::Text);
+    }
+}
+
+inline QColor overdueTextColor(const QPalette& pal) {
+    return semanticTextColor(SemanticTone::Crimson, pal);
+}
+
 inline SemanticStyle semanticStyle(SemanticTone tone, const QPalette& pal) {
     const bool dark = pal.color(QPalette::Base).lightness() < 128;
 
@@ -49,6 +78,10 @@ inline SemanticStyle semanticStyle(SemanticTone tone, const QPalette& pal) {
     case SemanticTone::Crimson:
         return make(QColor(0x80, 0x00, 0x00), QColor(0xB8, 0x33, 0x33), QColor(0x46, 0x00, 0x00),
                     QColor(0xE1, 0x3A, 0x3A), QColor(0xFF, 0xD2, 0xD2));
+
+    case SemanticTone::Burgundy:
+        return make(QColor(0x8E, 0x1B, 0x54), QColor(0xC2, 0x4B, 0x86), QColor(0x52, 0x0A, 0x2E),
+                    QColor(0xE8, 0x5D, 0xA2), QColor(0xFF, 0xD6, 0xEB));
 
     case SemanticTone::Amber:
         return make(QColor(0xFF, 0x98, 0x00), QColor(0xFF, 0xC4, 0x66), QColor(0xA8, 0x60, 0x00),

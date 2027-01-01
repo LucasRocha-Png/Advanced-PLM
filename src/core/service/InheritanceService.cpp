@@ -61,4 +61,22 @@ void InheritanceService::resolveTree(ProjectNode& root) {
     resolveChildren(root);
 }
 
+InheritanceFieldMap InheritanceService::inspectInheritance(const ProjectNode& node,
+                                                           const ProjectNode* parentNode) {
+    InheritanceFieldMap map;
+    if (!parentNode || !node.rawConfig.inherits) {
+        return map;
+    }
+
+    map.disciplinesInherited = node.rawConfig.disciplines.isEmpty();
+    map.subsystemsInherited = node.rawConfig.subsystems.isEmpty();
+    map.sprintsInherited = node.rawConfig.sprints.isEmpty();
+    map.programIncrementsInherited = node.rawConfig.programIncrements.isEmpty();
+    map.workItemStatusesInherited = node.rawConfig.workItemStatuses.isEmpty();
+    map.fmeaScalesInherited = node.rawConfig.fmeaSeverityScale.isEmpty() &&
+                              node.rawConfig.fmeaOccurrenceScale.isEmpty() &&
+                              node.rawConfig.fmeaDetectionScale.isEmpty();
+    return map;
+}
+
 } // namespace plm

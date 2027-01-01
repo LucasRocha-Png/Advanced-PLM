@@ -3,6 +3,7 @@
 #include "core/service/WorkspaceService.h"
 #include "core/storage/RepositoryManager.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/ArtifactContextMenuEngine.h"
 #include "ui/common/ArtifactHoverHelper.h"
 #include "ui/common/BeveledBadgeDelegate.h"
 #include "ui/common/ConfigurableColumnsHelper.h"
@@ -10,12 +11,16 @@
 #include "ui/common/CustomFilterBar.h"
 #include "ui/common/ModuleToolbarHelper.h"
 #include "ui/common/IconProvider.h"
+#include "ui/common/LayoutPersistence.h"
 #include "ui/common/SortableItems.h"
 #include "ui/common/TableStyleHelper.h"
 #include "ui/common/TagPillDelegate.h"
+#include "ui/common/TagRenderer.h"
+#include "ui/common/WrappedColumnsHelper.h"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -23,16 +28,20 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -42,6 +51,7 @@
 #include <QTableWidget>
 #include <QTextBrowser>
 #include <QTextEdit>
+#include <QThreadPool>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -56,6 +66,17 @@ constexpr int kRoleReqId        = Qt::UserRole + 1;
 constexpr int kRoleItemKind     = Qt::UserRole + 2;
 constexpr int kRoleStatus       = Qt::UserRole + 3;
 constexpr int kRoleThumbPath    = Qt::UserRole + 4;
+
+QString executionTypeFromVerificationMethods(const QStringList& methods) {
+    for (const QString& m : methods) {
+        const QString lower = m.trimmed().toLower();
+        if (lower.contains(QStringLiteral("inspection")))    return QStringLiteral("Manual");
+        if (lower.contains(QStringLiteral("analysis")))      return QStringLiteral("Automated");
+        if (lower.contains(QStringLiteral("test")))          return QStringLiteral("HIL/Bench");
+        if (lower.contains(QStringLiteral("demonstration"))) return QStringLiteral("Manual");
+    }
+    return QStringLiteral("Manual");
+}
 constexpr int kRoleAttSummary   = Qt::UserRole + 5;
 constexpr int kRoleHeadingLevel = Qt::UserRole + 6;
 constexpr int kRoleNavSpecId    = Qt::UserRole + 10;
@@ -78,18 +99,8 @@ QFont makeHeadingFont(QFont base, int level) {
     return base;
 }
 
-int headingBandDarkness(int level) {
-    if (!AppSettings::reqMarkdownHeadings()) return 108;
-    switch (level) {
-    case 1:  return 111;
-    case 2:  return 107;
-    case 3:  return 104;
-    default: return 102;
-    }
-}
-
 int headingVerticalPadding(int level) {
-    if (!AppSettings::reqMarkdownHeadings()) return 2;
+    if (!AppSettings::reqMarkdownHeadings() || !AppSettings::hierarchySteppedHeight()) return 2;
     if (level == 1) return 5;
     if (level == 2) return 4;
     return 3;
@@ -101,30 +112,15 @@ bool isImageFile(const QString& path) {
            ext == QLatin1String("jpeg") || ext == QLatin1String("bmp") || ext == QLatin1String("webp");
 }
 
-QString renderPdfCoverThumbnail(const QString& pdfAbsPath, const QString& workspaceRoot) {
+QString pdfCoverThumbnailCachePath(const QString& pdfAbsPath, const QString& workspaceRoot) {
     const QFileInfo fi(pdfAbsPath);
     if (!fi.exists() || fi.suffix().toLower() != QLatin1String("pdf")) return {};
 
     const QString cacheDir = workspaceRoot + QStringLiteral("/.plm-cache/thumbs");
-    QDir().mkpath(cacheDir);
     const QByteArray key = QCryptographicHash::hash(
         (pdfAbsPath + QString::number(fi.lastModified().toSecsSinceEpoch())).toUtf8(),
         QCryptographicHash::Sha1).toHex();
-    const QString outBase = cacheDir + QLatin1Char('/') + QString::fromLatin1(key);
-    const QString outPng = outBase + QStringLiteral(".png");
-    if (QFileInfo::exists(outPng)) return outPng;
-
-    QProcess proc;
-    proc.start(QStringLiteral("pdftoppm"), {
-        QStringLiteral("-png"), QStringLiteral("-singlefile"),
-        QStringLiteral("-f"), QStringLiteral("1"), QStringLiteral("-l"), QStringLiteral("1"),
-        QStringLiteral("-scale-to"), QStringLiteral("220"),
-        pdfAbsPath, outBase
-    });
-    if (proc.waitForFinished(3000) && QFileInfo::exists(outPng)) {
-        return outPng;
-    }
-    return {};
+    return cacheDir + QLatin1Char('/') + QString::fromLatin1(key) + QStringLiteral(".png");
 }
 
 // Custom IBM DOORS-style delegate for the Primary Content column:
@@ -132,9 +128,25 @@ QString renderPdfCoverThumbnail(const QString& pdfAbsPath, const QString& worksp
 // inline image thumbnail preview, and attachment badges without ever overflowing or clipping.
 class DoorsMainColumnDelegate : public QStyledItemDelegate {
 public:
-    explicit DoorsMainColumnDelegate(QTreeWidget* tree)
+    explicit DoorsMainColumnDelegate(QTreeWidget* tree, QHash<QString, QPixmap>* thumbCache)
         : QStyledItemDelegate(tree),
-          m_tree(tree) {}
+          m_tree(tree),
+          m_thumbCache(thumbCache) {}
+
+    QPixmap cachedThumb(const QString& path) const {
+        if (path.isEmpty()) return {};
+        if (m_thumbCache) {
+            const auto it = m_thumbCache->constFind(path);
+            if (it != m_thumbCache->cend()) return it.value();
+            if (QFileInfo::exists(path)) {
+                QPixmap pix(path);
+                m_thumbCache->insert(path, pix);
+                return pix;
+            }
+            return {};
+        }
+        return QFileInfo::exists(path) ? QPixmap(path) : QPixmap();
+    }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QStyleOptionViewItem opt = option;
@@ -163,7 +175,12 @@ public:
         const bool isHeading = (kind == QLatin1String("Heading"));
         const int headingLevel = isHeading ? std::max(1, index.data(kRoleHeadingLevel).toInt()) : 0;
         const int vPad = isHeading ? headingVerticalPadding(headingLevel) : 2;
-        const QRect contentRect = opt.rect.adjusted(4, vPad, -6, -vPad);
+        QRect contentRect = opt.rect.adjusted(4, vPad, -6, -vPad);
+        const bool hasIcon = !opt.icon.isNull();
+        const int iconLeft = contentRect.left();
+        if (hasIcon) {
+            contentRect.setLeft(contentRect.left() + 20);
+        }
         QFont f = m_tree ? m_tree->font() : opt.font;
         if (isHeading) {
             f = makeHeadingFont(f, headingLevel);
@@ -173,6 +190,15 @@ public:
         QColor textColor = (opt.state & QStyle::State_Selected)
             ? opt.palette.highlightedText().color()
             : opt.palette.text().color();
+        if (!(opt.state & QStyle::State_Selected)) {
+            const QVariant fgVar = index.data(Qt::ForegroundRole);
+            if (fgVar.canConvert<QBrush>()) {
+                const QBrush fgBrush = fgVar.value<QBrush>();
+                if (fgBrush.style() != Qt::NoBrush && fgBrush.color().isValid()) {
+                    textColor = fgBrush.color();
+                }
+            }
+        }
         if (colorStatus && !(opt.state & QStyle::State_Selected) && kind != QLatin1String("Heading")) {
             if (status == QLatin1String("Rejected") || status == QLatin1String("Obsolete")) {
                 textColor = QColor(180, 45, 45);
@@ -181,24 +207,50 @@ public:
         painter->setPen(textColor);
 
         const QString text = index.data(Qt::DisplayRole).toString();
+        const bool wrapCol1 = AppSettings::reqWrappedColumns().contains(1);
         const int wrapFlags = Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
         const QFontMetrics fm(f);
-        const QRect textBounds = fm.boundingRect(QRect(0, 0, std::max(80, contentRect.width()), 10000), wrapFlags, text);
-        const bool singleTextOnly = thumbPath.isEmpty() && attSummary.isEmpty() && textBounds.height() <= fm.height() + 2;
-        if (singleTextOnly) {
-            painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignVCenter, text);
-            painter->restore();
-            return;
-        }
+        auto paintIcon = [&](bool vCenterInRow) {
+            if (!hasIcon) return;
+            const int iconY = vCenterInRow
+                ? (opt.rect.top() + std::max(0, (opt.rect.height() - 16) / 2))
+                : (contentRect.top() + std::max(0, (fm.height() - 16) / 2));
+            const QRect iconRect(iconLeft, iconY, 16, 16);
+            opt.icon.paint(painter, iconRect, Qt::AlignCenter,
+                           (opt.state & QStyle::State_Selected) ? QIcon::Selected : QIcon::Normal);
+        };
+        QRect drawTextRect;
+        if (!wrapCol1) {
+            const QString elided = fm.elidedText(text, Qt::ElideRight, std::max(40, contentRect.width()));
+            if (thumbPath.isEmpty() && attSummary.isEmpty()) {
+                paintIcon(true);
+                painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
+                painter->restore();
+                return;
+            }
+            paintIcon(false);
+            drawTextRect = QRect(contentRect.left(), contentRect.top(), contentRect.width(), fm.height() + 1);
+            painter->drawText(drawTextRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
+        } else {
+            const QRect textBounds = fm.boundingRect(QRect(0, 0, std::max(80, contentRect.width()), 10000), wrapFlags, text);
+            const bool singleTextOnly = thumbPath.isEmpty() && attSummary.isEmpty() && textBounds.height() <= fm.height() + 2;
+            if (singleTextOnly) {
+                paintIcon(true);
+                painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignVCenter, text);
+                painter->restore();
+                return;
+            }
 
-        const QRect drawTextRect(contentRect.left(), contentRect.top(), contentRect.width(), textBounds.height() + 1);
-        painter->drawText(drawTextRect, wrapFlags, text);
+            paintIcon(false);
+            drawTextRect = QRect(contentRect.left(), contentRect.top(), contentRect.width(), textBounds.height() + 1);
+            painter->drawText(drawTextRect, wrapFlags, text);
+        }
 
         int yCursor = drawTextRect.bottom() + 4;
 
         // 2. Inline image thumbnail preview (like DOORS <Picture>), clamped to column width
         if (!thumbPath.isEmpty()) {
-            QPixmap pix(thumbPath);
+            const QPixmap pix = cachedThumb(thumbPath);
             if (!pix.isNull()) {
                 const int maxThumbW = std::max(80, std::min(240, contentRect.width()));
                 QPixmap scaled = pix.scaled(maxThumbW, maxThumbH, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -249,15 +301,19 @@ public:
             for (QModelIndex p = index.parent(); p.isValid(); p = p.parent()) ++depth;
             rawColWidth = std::max(110, rawColWidth - depth * m_tree->indentation());
         }
-        const int contentWidth = std::max(100, rawColWidth - 10);
+        const int iconIndent = opt.icon.isNull() ? 0 : 20;
+        const int contentWidth = std::max(100, rawColWidth - 10 - iconIndent);
 
         const QFontMetrics fm(f);
-        const QRect bounds = fm.boundingRect(QRect(0, 0, contentWidth, 10000),
-                                             Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
-                                             index.data(Qt::DisplayRole).toString());
-        int h = bounds.height() + (vPad * 2);
+        const bool wrapCol1 = AppSettings::reqWrappedColumns().contains(1);
+        const int textH = wrapCol1
+            ? fm.boundingRect(QRect(0, 0, contentWidth, 10000),
+                              Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                              index.data(Qt::DisplayRole).toString()).height()
+            : fm.height();
+        int h = textH + (vPad * 2);
         if (!thumbPath.isEmpty()) {
-            QPixmap pix(thumbPath);
+            const QPixmap pix = cachedThumb(thumbPath);
             if (!pix.isNull()) {
                 const int maxThumbW = std::max(80, std::min(240, contentWidth));
                 h += pix.scaled(maxThumbW, maxThumbH, Qt::KeepAspectRatio).height() + 7;
@@ -269,6 +325,7 @@ public:
 
 private:
     QTreeWidget* m_tree = nullptr;
+    QHash<QString, QPixmap>* m_thumbCache = nullptr;
 };
 
 } // namespace
@@ -277,8 +334,8 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
     : QWidget(parent),
       m_ws(workspace) {
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(6, 6, 6, 6);
-    root->setSpacing(6);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
     // Calm IBM DOORS Next-style top bar (minimal buttons; rich actions live in right-click menu!)
     auto* btnNew = new QPushButton(tr("Create"), this);
@@ -286,7 +343,7 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
     createMenu->addAction(tr("New Requirement..."), this, [this]() { promptNewRequirement(QString(), QStringLiteral("Requirement")); });
     createMenu->addAction(tr("New Section Heading..."), this, [this]() { promptNewRequirement(QString(), QStringLiteral("Heading")); });
     createMenu->addSeparator();
-    createMenu->addAction(tr("New Specification Module..."), this, &RequirementsView::promptNewSpec);
+    createMenu->addAction(IconProvider::artifactSuite(), tr("New Requirement Suite..."), this, &RequirementsView::promptNewSpec);
     btnNew->setMenu(createMenu);
 
     m_filterBar = new CustomFilterBar(
@@ -302,23 +359,23 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
             {QStringLiteral("priority"),       tr("Priority"),        FilterFieldDef::Kind::Enum,
                 {QStringLiteral("Must"), QStringLiteral("Should"), QStringLiteral("Could"), QStringLiteral("Wont")}},
             {QStringLiteral("reqType"),        tr("Type"),            FilterFieldDef::Kind::Enum,
-                {QStringLiteral("Functional"), QStringLiteral("NonFunctional"), QStringLiteral("Performance"),
-                 QStringLiteral("Safety"), QStringLiteral("Interface"), QStringLiteral("Environmental"),
-                 QStringLiteral("Constraint")}},
+                requirementTypes()},
+            {QStringLiteral("specLevel"),      tr("Spec Level"),      FilterFieldDef::Kind::Enum,
+                requirementSpecDocTypes()},
             {QStringLiteral("discipline"),     tr("Discipline"),      FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("subsystem"),      tr("Subsystem"),       FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("safetyLevel"),    tr("Safety Level"),    FilterFieldDef::Kind::Enum,
-                {QStringLiteral("ASIL-D"), QStringLiteral("ASIL-C"), QStringLiteral("ASIL-B"),
-                 QStringLiteral("ASIL-A"), QStringLiteral("SIL-3"), QStringLiteral("SIL-2"),
-                 QStringLiteral("QM"), QStringLiteral("N/A")}},
+                safetyIntegrityLevels()},
             {QStringLiteral("riskLevel"),      tr("Risk Level"),      FilterFieldDef::Kind::Enum,
                 {QStringLiteral("High"), QStringLiteral("Medium"), QStringLiteral("Low")}},
             {QStringLiteral("owner"),          tr("Owner"),           FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("project"),        tr("Project"),         FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("version"),        tr("Version"),         FilterFieldDef::Kind::Text, {}},
             {QStringLiteral("tags"),           tr("Tags"),            FilterFieldDef::Kind::Text, {}},
-            {QStringLiteral("hasSuspect"),     tr("Has Suspect Links"), FilterFieldDef::Kind::Bool, {}},
-            {QStringLiteral("hasAttachments"), tr("Has Attachments"), FilterFieldDef::Kind::Bool, {}}
+            {QStringLiteral("hasSuspect"),      tr("Has Suspect Links"),  FilterFieldDef::Kind::Bool, {}},
+            {QStringLiteral("hasAttachments"),  tr("Has Attachments"),    FilterFieldDef::Kind::Bool, {}},
+            {QStringLiteral("hasTestCoverage"), tr("Has Test Coverage"),  FilterFieldDef::Kind::Bool, {}},
+            {QStringLiteral("isHeading"),       tr("Is Section Heading"), FilterFieldDef::Kind::Bool, {}}
         },
         {
             {tr("Safety Critical (ASIL / SIL)"), true, true,
@@ -329,7 +386,10 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
             {tr("Draft & In Review"), true, true,
                 {{QStringLiteral("status"), QStringLiteral("in"), QStringLiteral("Draft, InReview")}}},
             {tr("With Suspect Links"), true, true,
-                {{QStringLiteral("hasSuspect"), QStringLiteral("is_true"), QString()}}}
+                {{QStringLiteral("hasSuspect"), QStringLiteral("is_true"), QString()}}},
+            {tr("Uncovered by Tests"), true, true,
+                {{QStringLiteral("isHeading"), QStringLiteral("is_false"), QString()},
+                 {QStringLiteral("hasTestCoverage"), QStringLiteral("is_false"), QString()}}}
         },
         this);
 
@@ -347,30 +407,28 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
 
     auto* btnCols = new QPushButton(tr("Columns ▾"), this);
 
-    root->addWidget(buildStandardModuleToolbar(this, {
-        btnNew,
-        m_filterBar->viewCombo(),
-        m_filterBar->toggleButton(),
-        nullptr,
-        m_filterEdit,
-        m_filterFieldCombo,
-        m_includeSubsCheck,
-        m_flatListCheck,
-        btnCols
-    }));
-    root->addWidget(m_filterBar);
+    m_btnExportSpec = new QPushButton(IconProvider::exportDoc(), tr("Export..."), this);
+    m_btnExportSpec->setObjectName(QStringLiteral("RequirementsExportSpecBtn"));
+    m_btnExportSpec->setToolTip(tr("Export active requirement suite or all requirement suites"));
+    connect(m_btnExportSpec, &QPushButton::clicked, this, &RequirementsView::exportSpecification);
+
+    auto* contentLay = new QVBoxLayout();
+    contentLay->setContentsMargins(kModuleContentMargin, kModuleContentMargin,
+                                   kModuleContentMargin, kModuleContentMargin);
+    contentLay->setSpacing(6);
+    contentLay->addWidget(m_filterBar);
 
     auto* mainSplit = new QSplitter(Qt::Horizontal, this);
 
-    // 1. SINGLE Unified Left Tree (Specification Modules -> Full Requirement Outline)
+    // 1. SINGLE Unified Left Tree (Requirement Suites -> Full Requirement Outline)
     m_navTree = new ConnectedTreeWidget(mainSplit);
     m_navTree->setObjectName(QStringLiteral("RequirementsNavTree"));
     m_navTree->setMinimumWidth(220);
-    m_navTree->setIndentation(18);
+    m_navTree->setIndentation(16);
     m_navTree->setIconSize(QSize(16, 16));
     m_navTree->setTextElideMode(Qt::ElideRight);
     m_navTree->setUniformRowHeights(true);
-    m_navTree->setHeaderLabels({tr("Modules & Outline")});
+    m_navTree->setHeaderLabels({tr("Requirement Suites & Outline")});
     m_navTree->setContextMenuPolicy(Qt::CustomContextMenu);
     mainSplit->addWidget(m_navTree);
 
@@ -378,7 +436,7 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
     auto* doorsTree = new ConnectedTreeWidget(mainSplit);
     m_doorsGrid = doorsTree;
     m_doorsGrid->setObjectName(QStringLiteral("RequirementsDoorsGrid"));
-    m_doorsGrid->setColumnCount(12);
+    m_doorsGrid->setColumnCount(14);
     m_doorsGrid->setHeaderLabels({
         tr("ID"),
         tr("Title / Statement"),
@@ -391,29 +449,52 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
         tr("Verification"),
         tr("Safety"),
         tr("Type"),
-        tr("Tags")
+        tr("Tags"),
+        tr("Spec Level"),
+        tr("Requirement Suite")
     });
+    registerWrappableView(QStringLiteral("req"), m_doorsGrid, {2, 7, 11});
     doorsTree->setHierarchySettingsKey(QStringLiteral("req/hierarchy_column"));
     doorsTree->applySavedHierarchyColumn();
     m_doorsGrid->setWordWrap(false); // Custom delegate wraps col 1; metadata columns stay crisp single-line
     m_doorsGrid->setTextElideMode(Qt::ElideRight);
-    m_doorsGrid->setIndentation(18);
+    m_doorsGrid->setIndentation(16);
     m_doorsGrid->setIconSize(QSize(16, 16));
     m_doorsGrid->setUniformRowHeights(false);
     m_doorsGrid->setSortingEnabled(true);
     m_doorsGrid->header()->setSortIndicatorShown(true);
     m_doorsGrid->header()->setSortIndicator(-1, Qt::AscendingOrder);
-    m_doorsGrid->setItemDelegateForColumn(1, new DoorsMainColumnDelegate(m_doorsGrid));
-    m_doorsGrid->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::Status, m_doorsGrid));
+    m_doorsGrid->setItemDelegateForColumn(1, new DoorsMainColumnDelegate(m_doorsGrid, &m_thumbCache));
+    m_doorsGrid->setItemDelegateForColumn(2, new BeveledBadgeDelegate(BadgeMode::StatusFull, m_doorsGrid));
     m_doorsGrid->setItemDelegateForColumn(7, new BeveledBadgeDelegate(BadgeMode::Priority, m_doorsGrid));
     m_doorsGrid->setItemDelegateForColumn(11, new TagPillDelegate(m_doorsGrid));
+    applyWrappedColumns(m_doorsGrid, AppSettings::reqWrappedColumns(), {1, 2, 7, 11}, false);
     configureInteractiveHeader(m_doorsGrid->header(), 56);
     m_doorsGrid->setContextMenuPolicy(Qt::CustomContextMenu);
     mainSplit->addWidget(m_doorsGrid);
 
+    m_expandBar = createHierarchyExpandBar(doorsTree, 3, QStringLiteral("RequirementsExpandLevelBar"), this);
+    const bool initFlat = AppSettings::reqFlatList();
+    m_expandBar->setVisible(!initFlat);
+    m_expandBar->setEnabled(!initFlat);
+
+    root->addWidget(buildStandardModuleToolbar(this, {
+        btnNew,
+        m_filterBar->viewCombo(),
+        m_filterBar->toggleButton(),
+        nullptr,
+        m_filterEdit,
+        m_filterFieldCombo,
+        m_includeSubsCheck,
+        m_flatListCheck,
+        btnCols,
+        m_btnExportSpec,
+        m_expandBar
+    }));
+
     // Default clean columns: ID, Title/Statement, Status, Links, Attachments visible; extra columns toggleable!
     m_colHelper = new ConfigurableColumnsHelper(
-        m_doorsGrid->header(), QStringLiteral("requirements_grid_v31"), {5, 6, 7, 8, 9}, this);
+        m_doorsGrid->header(), QStringLiteral("req_doors_grid_v2"), {5, 6, 7, 8, 9, 12, 13}, this);
     syncFilterFieldCombo();
     connect(m_colHelper, &ConfigurableColumnsHelper::columnsChanged, this, [this]() {
         syncFilterFieldCombo();
@@ -439,7 +520,9 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
 
     mainSplit->setStretchFactor(0, 1);
     mainSplit->setStretchFactor(1, 5);
-    root->addWidget(mainSplit, 1);
+    bindPersistentSplitter(mainSplit, QStringLiteral("requirements_main"));
+    contentLay->addWidget(mainSplit, 1);
+    root->addLayout(contentLay, 1);
 
     // Wiring
     connect(btnCols, &QPushButton::clicked, this, [this, btnCols]() { m_colHelper->showColumnsMenuUnder(btnCols); });
@@ -462,6 +545,7 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
         if (m_selectedSpecId != specId) {
             m_selectedSpecId = specId;
             rebuildModuleGrid();
+            emit specSelectionChanged(m_selectedSpecId);
             if (reqId.isEmpty() && !specId.isEmpty()) {
                 item->setExpanded(true);
             }
@@ -486,6 +570,84 @@ RequirementsView::RequirementsView(WorkspaceService* workspace, QWidget* parent)
 void RequirementsView::setProject(const QString& projectRelPath) {
     m_projectPath = projectRelPath;
     refresh();
+}
+
+void RequirementsView::setIncludeSubprojects(bool include) {
+    if (!m_includeSubsCheck || m_includeSubsCheck->isChecked() == include) return;
+    m_includeSubsCheck->setChecked(include);
+}
+
+void RequirementsView::setGlobalScopeManaged(bool managed) {
+    if (m_includeSubsCheck) {
+        m_includeSubsCheck->setVisible(!managed);
+    }
+}
+
+void RequirementsView::setExternalOutlineManaged(bool managed) {
+    m_externalOutlineManaged = managed;
+    if (m_navTree) {
+        m_navTree->setVisible(!managed);
+    }
+    if (!managed && m_ws && m_ws->isOpen()) {
+        refresh();
+    }
+}
+
+void RequirementsView::selectSpecFromOutline(const QString& specId) {
+    if (m_selectedSpecId == specId) {
+        return;
+    }
+    m_selectedSpecId = specId;
+    rebuildModuleGrid();
+    emit specSelectionChanged(m_selectedSpecId);
+}
+
+void RequirementsView::selectHeadingFromOutline(const QString& specId, const QString& reqId) {
+    if (m_selectedSpecId != specId) {
+        m_selectedSpecId = specId;
+        rebuildModuleGrid();
+        emit specSelectionChanged(m_selectedSpecId);
+    }
+    if (!reqId.isEmpty()) {
+        selectArtifact(reqId);
+    }
+}
+
+void RequirementsView::openHeadingEditorFromOutline(const QString& reqId) {
+    if (!reqId.isEmpty()) {
+        emit requestOpenArtifactEditor(reqId);
+    }
+}
+
+void RequirementsView::promptNewSpecFromOutline() {
+    promptNewSpec();
+}
+
+void RequirementsView::promptRenameSpecFromOutline(const QString& specId) {
+    promptRenameSpec(specId);
+}
+
+void RequirementsView::deleteSpecFromOutline(const QString& specId) {
+    deleteSpecById(specId);
+}
+
+void RequirementsView::promptNewRequirementFromOutline(const QString& specId,
+                                                       const QString& parentReqId,
+                                                       bool isHeading) {
+    if (!specId.isEmpty() && m_selectedSpecId != specId) {
+        m_selectedSpecId = specId;
+        emit specSelectionChanged(m_selectedSpecId);
+    }
+    promptNewRequirement(parentReqId, isHeading ? QStringLiteral("Heading") : QStringLiteral("Requirement"));
+}
+
+void RequirementsView::exportSpecFromOutline(const QString& specId) {
+    if (!specId.isEmpty() && m_selectedSpecId != specId) {
+        m_selectedSpecId = specId;
+        rebuildModuleGrid();
+        emit specSelectionChanged(m_selectedSpecId);
+    }
+    exportSpecification();
 }
 
 void RequirementsView::selectArtifact(const QString& id) {
@@ -517,6 +679,7 @@ void RequirementsView::selectArtifact(const QString& id) {
         if (!m_selectedSpecId.isEmpty()) {
             m_selectedSpecId.clear();
             changed = true;
+            emit specSelectionChanged(QString());
         }
         if (m_filterEdit && !m_filterEdit->text().isEmpty()) {
             const QSignalBlocker b(m_filterEdit);
@@ -537,6 +700,7 @@ void RequirementsView::selectArtifact(const QString& id) {
 }
 
 void RequirementsView::refresh() {
+    m_refreshPending = false;
     if (!m_ws || !m_ws->isOpen()) return;
     if (m_flatListCheck) {
         const QSignalBlocker blocker(m_flatListCheck);
@@ -545,11 +709,24 @@ void RequirementsView::refresh() {
     const bool incSubs = m_includeSubsCheck->isChecked();
     m_specs = m_ws->collectRequirementSpecs(m_projectPath, incSubs);
     m_reqs = m_ws->collectRequirements(m_projectPath, incSubs);
+    if (!m_selectedSpecId.isEmpty()) {
+        bool exists = false;
+        for (const auto& s : m_specs) {
+            if (s.id == m_selectedSpecId) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            m_selectedSpecId.clear();
+            emit specSelectionChanged(QString());
+        }
+    }
 
-    // Populate single unified left tree: All Modules -> Spec Module -> Full Requirement Outline
+    // Populate standalone left tree (Modules + Section Headings only) when not managed by OutlineDock
+    if (m_navTree && !m_externalOutlineManaged) {
     const bool showCounts = AppSettings::reqOutlineCounts();
     const bool boldHeadings = AppSettings::reqBoldHeadings();
-    const bool colorStatus = AppSettings::reqColorizeStatus();
     const QString numberingMode = AppSettings::reqNumberingMode();
 
     // Preserve which module nodes were expanded before rebuilding
@@ -568,7 +745,7 @@ void RequirementsView::refresh() {
     m_navTree->blockSignals(true);
     m_navTree->clear();
     auto* allRoot = new QTreeWidgetItem(m_navTree);
-    allRoot->setText(0, showCounts ? tr("All Modules (%1)").arg(m_reqs.size()) : tr("All Modules"));
+    allRoot->setText(0, showCounts ? tr("All Requirement Suites (%1)").arg(m_reqs.size()) : tr("All Requirement Suites"));
     allRoot->setIcon(0, IconProvider::reqModule());
     allRoot->setData(0, kRoleNavSpecId, QString());
     const QFont bf = AppSettings::makeBoldFont(m_navTree->font());
@@ -578,11 +755,18 @@ void RequirementsView::refresh() {
     QSet<QString> placedReqIds;
     auto populateSpecOutline = [&](QTreeWidgetItem* specNode, const QString& specId, const QList<Requirement>& specReqs) {
         QMap<QString, Requirement> localMap;
-        for (const auto& r : specReqs) localMap.insert(r.id, r);
+        QList<Requirement> headings;
+        for (const auto& r : specReqs) {
+            placedReqIds.insert(r.id);
+            if (r.itemKind == QLatin1String("Heading")) {
+                localMap.insert(r.id, r);
+                headings.append(r);
+            }
+        }
 
         QMap<QString, QStringList> childrenOf;
         QStringList roots;
-        for (const auto& r : specReqs) {
+        for (const auto& r : headings) {
             if (!r.parentReqId.isEmpty() && localMap.contains(r.parentReqId) && r.parentReqId != r.id) {
                 childrenOf[r.parentReqId].append(r.id);
             } else {
@@ -592,45 +776,31 @@ void RequirementsView::refresh() {
 
         auto addRec = [&](const auto& self, const QStringList& ids, const QString& prefix, QTreeWidgetItem* parentItem) -> void {
             int headingIdx = 0;
-            int itemIdx = 0;
             for (const QString& id : ids) {
                 const Requirement& r = localMap.value(id);
-                placedReqIds.insert(r.id);
-                const bool isH = (r.itemKind == QLatin1String("Heading"));
-
+                ++headingIdx;
                 QString secNum;
-                if (numberingMode == QLatin1String("all")) {
-                    ++itemIdx;
-                    secNum = prefix.isEmpty()
-                        ? QString::number(itemIdx)
-                        : QStringLiteral("%1.%2").arg(prefix).arg(itemIdx);
-                } else if (numberingMode == QLatin1String("headings") && isH) {
-                    ++headingIdx;
+                if (numberingMode != QLatin1String("none")) {
                     secNum = prefix.isEmpty()
                         ? QString::number(headingIdx)
                         : QStringLiteral("%1.%2").arg(prefix).arg(headingIdx);
                 }
 
-                const QString baseLabel = r.title.trimmed().isEmpty() ? r.statement.trimmed() : r.title.trimmed();
+                const QString baseLabel = r.title.trimmed().isEmpty() ? r.id : r.title.trimmed();
                 const QString displayLabel = secNum.isEmpty()
                     ? baseLabel
                     : QStringLiteral("%1  %2").arg(secNum, baseLabel);
 
                 auto* rNode = new QTreeWidgetItem(parentItem);
                 rNode->setText(0, displayLabel);
-                rNode->setIcon(0, isH ? IconProvider::reqHeading() : IconProvider::reqItem());
+                rNode->setIcon(0, IconProvider::reqHeading());
                 rNode->setToolTip(0, ArtifactHoverHelper::buildRichHoverHtml(m_ws, r.id));
-                if (isH) {
-                    if (boldHeadings) rNode->setFont(0, bf);
-                    rNode->setBackground(0, headBg);
-                } else if (colorStatus && (r.status == QLatin1String("Rejected") || r.status == QLatin1String("Obsolete"))) {
-                    rNode->setForeground(0, QColor(180, 35, 24));
-                }
+                if (boldHeadings) rNode->setFont(0, bf);
+                rNode->setBackground(0, headBg);
                 rNode->setData(0, kRoleNavSpecId, specId);
                 rNode->setData(0, kRoleNavReqId, r.id);
                 if (childrenOf.contains(r.id)) {
-                    const QString childPrefix = (numberingMode == QLatin1String("all") || isH) ? secNum : prefix;
-                    self(self, childrenOf.value(r.id), childPrefix, rNode);
+                    self(self, childrenOf.value(r.id), secNum, rNode);
                     rNode->setExpanded(true);
                 }
             }
@@ -666,16 +836,16 @@ void RequirementsView::refresh() {
         }
     }
 
-    // Any requirements not matched to a loaded spec module
+    // Any unassigned headings not matched to a loaded spec module
     QList<Requirement> unassignedReqs;
     for (const auto& r : m_reqs) {
-        if (!placedReqIds.contains(r.id)) unassignedReqs.append(r);
+        if (!placedReqIds.contains(r.id) && r.itemKind == QLatin1String("Heading")) unassignedReqs.append(r);
     }
     if (!unassignedReqs.isEmpty()) {
         auto* uNode = new QTreeWidgetItem(allRoot);
         uNode->setText(0, showCounts
-            ? tr("Unassigned Requirements (%1)").arg(unassignedReqs.size())
-            : tr("Unassigned Requirements"));
+            ? tr("Unassigned Section Headings (%1)").arg(unassignedReqs.size())
+            : tr("Unassigned Section Headings"));
         uNode->setIcon(0, IconProvider::reqModule());
         uNode->setData(0, kRoleNavSpecId, QString());
         uNode->setFont(0, bf);
@@ -686,6 +856,7 @@ void RequirementsView::refresh() {
     allRoot->setExpanded(true);
     m_navTree->setCurrentItem(activeNavItem);
     m_navTree->blockSignals(false);
+    }
 
     if (m_filterBar) {
         QMap<QString, QStringList> suggestions;
@@ -708,6 +879,62 @@ void RequirementsView::refresh() {
     rebuildModuleGrid();
     if (!m_currentReqId.isEmpty()) {
         syncNavTreeSelection(m_currentReqId);
+    }
+}
+
+void RequirementsView::scheduleRefresh() {
+    if (m_refreshPending) return;
+    m_refreshPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        if (m_refreshPending) refresh();
+    });
+}
+
+void RequirementsView::requestPdfThumbnailAsync(const QString& pdfAbsPath, const QString& outPngPath) {
+    if (outPngPath.isEmpty() || m_thumbCache.contains(outPngPath) || m_pendingPdfThumbs.contains(outPngPath)) {
+        return;
+    }
+    m_pendingPdfThumbs.insert(outPngPath);
+    QPointer<RequirementsView> guard(this);
+    QThreadPool::globalInstance()->start([guard, pdfAbsPath, outPngPath]() {
+        QImage img;
+        if (QFileInfo::exists(outPngPath)) {
+            img.load(outPngPath);
+        } else {
+            const QFileInfo outInfo(outPngPath);
+            QDir().mkpath(outInfo.absolutePath());
+            QString outBase = outPngPath;
+            if (outBase.endsWith(QStringLiteral(".png"), Qt::CaseInsensitive)) {
+                outBase.chop(4);
+            }
+            QProcess proc;
+            proc.start(QStringLiteral("pdftoppm"), {
+                QStringLiteral("-png"), QStringLiteral("-singlefile"),
+                QStringLiteral("-f"), QStringLiteral("1"), QStringLiteral("-l"), QStringLiteral("1"),
+                QStringLiteral("-scale-to"), QStringLiteral("220"),
+                pdfAbsPath, outBase
+            });
+            if (proc.waitForFinished(3000) && QFileInfo::exists(outPngPath)) {
+                img.load(outPngPath);
+            }
+        }
+        if (auto* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [guard, outPngPath, img]() {
+                if (!guard) return;
+                guard->onPdfThumbnailReady(outPngPath, img);
+            }, Qt::QueuedConnection);
+        }
+    });
+}
+
+void RequirementsView::onPdfThumbnailReady(const QString& outPngPath, const QImage& image) {
+    m_pendingPdfThumbs.remove(outPngPath);
+    if (!image.isNull()) {
+        m_thumbCache.insert(outPngPath, QPixmap::fromImage(image));
+        if (m_doorsGrid) {
+            m_doorsGrid->doItemsLayout();
+            m_doorsGrid->viewport()->update();
+        }
     }
 }
 
@@ -767,6 +994,7 @@ void RequirementsView::rebuildModuleGrid() {
     const QString displayMode = AppSettings::reqDisplayMode();
     const QString numberingMode = AppSettings::reqNumberingMode();
     const bool flatList = AppSettings::reqFlatList();
+    const bool showTitleIcons = AppSettings::showTitleIcons();
     const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
     const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
 
@@ -777,6 +1005,15 @@ void RequirementsView::rebuildModuleGrid() {
     };
 
     m_doorsGrid->setRootIsDecorated(!flatList);
+    if (m_expandBar) {
+        m_expandBar->setVisible(!flatList);
+        m_expandBar->setEnabled(!flatList);
+    }
+
+    QMap<QString, QString> specTitleById;
+    for (const auto& sp : m_specs) {
+        specTitleById.insert(sp.id, sp.title.isEmpty() ? sp.id : sp.title);
+    }
 
     auto reqColumnText = [&](const Requirement& r, int col) -> QString {
         const bool isHeading = (r.itemKind == QLatin1String("Heading"));
@@ -814,16 +1051,31 @@ void RequirementsView::rebuildModuleGrid() {
             ? tr("Heading")
             : (r.reqType.trimmed().isEmpty() ? tr("Requirement") : r.reqType);
         case 11: return AutoTagEngine::toPlainText(badgesForReq(r));
+        case 12: return r.specLevel.trimmed().isEmpty() ? QStringLiteral("—") : r.specLevel;
+        case 13: return r.specId.trimmed().isEmpty() ? QStringLiteral("—") : specTitleById.value(r.specId, r.specId);
         default: return {};
         }
     };
 
     QSet<QString> suspectIds;
+    QSet<QString> coveredReqIds;
     const bool useCustomFilter = m_filterBar && m_filterBar->hasActiveFilters();
     if (useCustomFilter) {
         for (const auto& sl : m_ws->index().allSuspectLinks()) {
             suspectIds.insert(sl.sourceId);
             suspectIds.insert(sl.targetId);
+        }
+        for (const auto& tc : m_ws->collectTestCases(QString(), true)) {
+            for (const auto& l : m_ws->index().outgoingLinks(tc.id)) {
+                if (l.relation == QLatin1String("verifies")) {
+                    coveredReqIds.insert(l.targetId);
+                }
+            }
+            for (const auto& l : m_ws->index().incomingLinks(tc.id)) {
+                if (l.relation == QLatin1String("verified_by")) {
+                    coveredReqIds.insert(l.sourceId);
+                }
+            }
         }
     }
 
@@ -861,6 +1113,7 @@ void RequirementsView::rebuildModuleGrid() {
                 if (key == QLatin1String("status"))         return isHeading ? QString() : r.status;
                 if (key == QLatin1String("priority"))       return isHeading ? QString() : r.priority;
                 if (key == QLatin1String("reqType"))        return isHeading ? QString() : r.reqType;
+                if (key == QLatin1String("specLevel"))      return r.specLevel;
                 if (key == QLatin1String("discipline"))     return r.discipline;
                 if (key == QLatin1String("subsystem"))      return r.subsystem;
                 if (key == QLatin1String("safetyLevel"))    return isHeading ? QString() : r.safetyLevel;
@@ -869,8 +1122,10 @@ void RequirementsView::rebuildModuleGrid() {
                 if (key == QLatin1String("project"))        return m_ws->projectDisplayLabel(r.projectPath);
                 if (key == QLatin1String("version"))        return r.version;
                 if (key == QLatin1String("tags"))           return AutoTagEngine::toFilterText(badgesForReq(r));
-                if (key == QLatin1String("hasSuspect"))     return suspectIds.contains(r.id) ? QStringLiteral("true") : QStringLiteral("false");
-                if (key == QLatin1String("hasAttachments")) return !r.attachments.isEmpty() ? QStringLiteral("true") : QStringLiteral("false");
+                if (key == QLatin1String("hasSuspect"))      return suspectIds.contains(r.id) ? QStringLiteral("true") : QStringLiteral("false");
+                if (key == QLatin1String("hasAttachments"))  return !r.attachments.isEmpty() ? QStringLiteral("true") : QStringLiteral("false");
+                if (key == QLatin1String("hasTestCoverage")) return coveredReqIds.contains(r.id) ? QStringLiteral("true") : QStringLiteral("false");
+                if (key == QLatin1String("isHeading"))       return isHeading ? QStringLiteral("true") : QStringLiteral("false");
                 return {};
             });
             if (!ok) continue;
@@ -950,7 +1205,6 @@ void RequirementsView::rebuildModuleGrid() {
             auto* row = parentItem ? new SortableTreeWidgetItem(parentItem) : new SortableTreeWidgetItem(m_doorsGrid);
             row->setData(0, kRoleReqId, r.id);
             row->setText(0, r.id);
-            row->setIcon(0, isHeading ? IconProvider::reqHeading() : IconProvider::reqItem());
 
             QString reqBody;
             if (displayMode == QLatin1String("title")) {
@@ -967,15 +1221,29 @@ void RequirementsView::rebuildModuleGrid() {
                 primaryText = QStringLiteral("%1  %2").arg(secNum, primaryText);
             }
             row->setText(1, primaryText);
+            if (showTitleIcons) {
+                row->setIcon(1, isHeading ? IconProvider::reqHeading() : IconProvider::reqItem());
+            }
             if (isHeading) {
+                const int hierLevel = std::max(0, headingLevel - 1);
+                row->setData(0, kHierarchyLevelRole, hierLevel);
                 row->setData(1, kRoleHeadingLevel, headingLevel);
-                QFont metaFont = AppSettings::reqBoldHeadings()
-                    ? AppSettings::makeBoldFont(m_doorsGrid->font())
-                    : m_doorsGrid->font();
-                const QBrush headBg(m_doorsGrid->palette().alternateBase().color().darker(headingBandDarkness(headingLevel)));
+                const QFont baseFont = m_doorsGrid->font();
+                const QFont metaFont = AppSettings::reqBoldHeadings()
+                    ? AppSettings::makeBoldFont(baseFont)
+                    : baseFont;
+                const QColor headBg = hierarchyBandColor(m_doorsGrid->palette(), hierLevel);
                 for (int c = 0; c < m_doorsGrid->columnCount(); ++c) {
-                    row->setFont(c, c == 1 ? makeHeadingFont(m_doorsGrid->font(), headingLevel) : metaFont);
-                    row->setBackground(c, headBg);
+                    if (c == 1) {
+                        row->setFont(c, makeHeadingFont(baseFont, headingLevel));
+                    } else if (c == 0 && hierLevel >= 4) {
+                        row->setFont(c, baseFont);
+                    } else {
+                        row->setFont(c, metaFont);
+                    }
+                    if (headBg.isValid()) {
+                        row->setBackground(c, headBg);
+                    }
                 }
             }
 
@@ -1012,8 +1280,13 @@ void RequirementsView::rebuildModuleGrid() {
                 if (firstImgAbs.isEmpty() && isImageFile(abs) && QFileInfo::exists(abs)) {
                     firstImgAbs = abs;
                 } else if (firstImgAbs.isEmpty() && QFileInfo(abs).suffix().toLower() == QLatin1String("pdf") && QFileInfo::exists(abs)) {
-                    const QString pdfThumb = renderPdfCoverThumbnail(abs, m_ws->workspaceRoot());
-                    if (!pdfThumb.isEmpty()) firstImgAbs = pdfThumb;
+                    const QString pdfThumb = pdfCoverThumbnailCachePath(abs, m_ws->workspaceRoot());
+                    if (!pdfThumb.isEmpty()) {
+                        firstImgAbs = pdfThumb;
+                        if (!QFileInfo::exists(pdfThumb)) {
+                            requestPdfThumbnailAsync(abs, pdfThumb);
+                        }
+                    }
                     otherAtts.append(a.name);
                 } else {
                     otherAtts.append(a.name);
@@ -1041,7 +1314,20 @@ void RequirementsView::rebuildModuleGrid() {
                 ? tr("Heading")
                 : (r.reqType.trimmed().isEmpty() ? tr("Requirement") : r.reqType));
             row->setIcon(10, isHeading ? IconProvider::reqHeading() : IconProvider::reqItem());
-            TagPillDelegate::setBadges(row, 11, badgesForReq(r));
+            const QList<TagBadge> badges = badgesForReq(r);
+            TagPillDelegate::setBadges(row, 11, badges);
+            row->setText(12, r.specLevel.trimmed().isEmpty() ? QStringLiteral("—") : r.specLevel);
+            if (!r.specLevel.trimmed().isEmpty()) {
+                row->setToolTip(12, requirementSpecDocTypeDisplayName(r.specLevel));
+            }
+            row->setText(13, r.specId.trimmed().isEmpty() ? QStringLiteral("—") : specTitleById.value(r.specId, r.specId));
+            if (!isHeading && AppSettings::highlightAutoTagText()) {
+                if (const auto tagColor = TagRenderer::dominantAutoTagTextColor(badges, m_doorsGrid->palette())) {
+                    const QBrush tagBrush(*tagColor);
+                    row->setForeground(0, tagBrush);
+                    row->setForeground(1, tagBrush);
+                }
+            }
 
             // Rich Hover tooltip on the row
             const QString hoverHtml = ArtifactHoverHelper::buildRichHoverHtml(m_ws, r.id);
@@ -1079,6 +1365,8 @@ void RequirementsView::rebuildModuleGrid() {
             fitCol(9, 64, 96);   // Safety
             fitCol(10, 84, 130); // Type
             fitCol(11, 100, 220); // Tags
+            fitCol(12, 74, 115); // Spec Level
+            fitCol(13, 120, 220); // Requirement Suite
             const int vpW = m_doorsGrid->viewport() ? m_doorsGrid->viewport()->width() : 0;
             m_doorsGrid->setColumnWidth(1, vpW > 0 ? std::max(260, vpW - usedW - 8) : 380);
         };
@@ -1086,8 +1374,7 @@ void RequirementsView::rebuildModuleGrid() {
         else doFit();
     }
     m_doorsGrid->setSortingEnabled(wasSorting);
-    m_doorsGrid->doItemsLayout();
-    m_doorsGrid->viewport()->update();
+    applyWrappedColumns(m_doorsGrid, AppSettings::reqWrappedColumns(), {1, 2, 7, 11}, false);
 }
 
 void RequirementsView::showTreeContextMenu(const QPoint& pos) {
@@ -1095,86 +1382,229 @@ void RequirementsView::showTreeContextMenu(const QPoint& pos) {
     const QString specId = item ? item->data(0, kRoleNavSpecId).toString() : QString();
     const QString reqId  = item ? item->data(0, kRoleNavReqId).toString() : QString();
 
-    QMenu menu(this);
+    auto makeAct = [](const QString& objName, const QString& text, const QIcon& icon,
+                      std::function<void()> fn, bool sepBefore = false, bool sepAfter = false) {
+        ExtraMenuAction ea;
+        ea.objectName = objName;
+        ea.text = text;
+        ea.icon = icon;
+        ea.triggered = std::move(fn);
+        ea.separatorBefore = sepBefore;
+        ea.separatorAfter = sepAfter;
+        return ea;
+    };
+
+    ArtifactMenuRequest req;
+    req.ws = m_ws;
+    req.parent = this;
+    req.globalPos = m_navTree->viewport()->mapToGlobal(pos);
+    req.source = ArtifactMenuSource::RequirementsModule;
+
+    auto appendCommonTreeSecondary = [&]() {
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.newSpecModule"),
+            tr("New Requirement Suite..."),
+            IconProvider::reqModule(),
+            [this]() { promptNewSpec(); }));
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.expandAll"),
+            tr("Expand All"),
+            QIcon(),
+            [this]() { m_navTree->expandAll(); },
+            true,
+            false));
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.collapseModules"),
+            tr("Collapse Requirement Suites"),
+            QIcon(),
+            [this]() {
+                if (auto* rootItem = m_navTree->topLevelItem(0)) {
+                    rootItem->setExpanded(true);
+                    for (int i = 0; i < rootItem->childCount(); ++i) {
+                        rootItem->child(i)->setExpanded(false);
+                    }
+                }
+            },
+            false,
+            true));
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.exportSpec"),
+            tr("Export Requirement Suite (.md / .html)..."),
+            IconProvider::exportDoc(),
+            [this]() { exportSpecification(); }));
+    };
+
     if (!reqId.isEmpty()) {
-        menu.addAction(IconProvider::editPage(), tr("Open Full Editor"), this, [this, reqId]() {
-            emit requestOpenArtifactEditor(reqId);
-        });
-        menu.addAction(IconProvider::reqItem(), tr("Insert Child Requirement..."), this, [this, reqId]() {
-            promptNewRequirement(reqId, QStringLiteral("Requirement"));
-        });
-        menu.addAction(IconProvider::reqHeading(), tr("Insert Child Section Heading..."), this, [this, reqId]() {
-            promptNewRequirement(reqId, QStringLiteral("Heading"));
-        });
-        menu.addSeparator();
-        menu.addAction(IconProvider::del(), tr("Delete"), this, [this, reqId]() {
-            deleteRequirementById(reqId);
-        });
-        menu.addSeparator();
+        req.artifactId = reqId;
+        const auto reqOpt = m_ws ? m_ws->findRequirementById(reqId) : std::nullopt;
+        if (reqOpt && reqOpt->itemKind != QLatin1String("Heading")) {
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.generateTestCase"),
+                tr("Generate Test Case..."),
+                IconProvider::testCase(),
+                [this, reqId]() { generateTestCaseForRequirement(reqId); }));
+        }
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.insertChildReq"),
+            tr("Insert Child Requirement..."),
+            IconProvider::reqItem(),
+            [this, reqId]() { promptNewRequirement(reqId, QStringLiteral("Requirement")); }));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.insertChildHeading"),
+            tr("Insert Child Section Heading..."),
+            IconProvider::reqHeading(),
+            [this, reqId]() { promptNewRequirement(reqId, QStringLiteral("Heading")); }));
+
+        appendCommonTreeSecondary();
+
+        req.onOpen = [this](const QString& id) { emit requestOpenArtifactEditor(id); };
+        req.onDelete = [this](const QString& id) { deleteRequirementById(id); };
+        req.onMutated = [this](const QString&) { refresh(); };
     } else if (!specId.isEmpty()) {
-        menu.addAction(IconProvider::reqItem(), tr("New Requirement..."), this, [this, specId]() {
-            m_selectedSpecId = specId;
-            promptNewRequirement(QString(), QStringLiteral("Requirement"));
-        });
-        menu.addAction(IconProvider::reqHeading(), tr("New Section Heading..."), this, [this, specId]() {
-            m_selectedSpecId = specId;
-            promptNewRequirement(QString(), QStringLiteral("Heading"));
-        });
-        menu.addSeparator();
-        menu.addAction(IconProvider::editPage(), tr("Rename Specification Module..."), this, [this, specId]() {
-            promptRenameSpec(specId);
-        });
-        menu.addAction(IconProvider::del(), tr("Delete Specification Module..."), this, [this, specId]() {
-            deleteSpecById(specId);
-        });
-        menu.addSeparator();
+        req.artifactId = specId;
+        req.showOpen = false;
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newReq"),
+            tr("New Requirement..."),
+            IconProvider::reqItem(),
+            [this, specId]() {
+                m_selectedSpecId = specId;
+                promptNewRequirement(QString(), QStringLiteral("Requirement"));
+            }));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newHeading"),
+            tr("New Section Heading..."),
+            IconProvider::reqHeading(),
+            [this, specId]() {
+                m_selectedSpecId = specId;
+                promptNewRequirement(QString(), QStringLiteral("Heading"));
+            }));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.renameSpec"),
+            tr("Rename Requirement Suite..."),
+            IconProvider::editPage(),
+            [this, specId]() { promptRenameSpec(specId); },
+            true,
+            false));
+
+        appendCommonTreeSecondary();
+
+        req.onDelete = [this](const QString& id) { deleteSpecById(id); };
+        req.onMutated = [this](const QString&) { refresh(); };
+    } else {
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newSpecModule"),
+            tr("New Requirement Suite..."),
+            IconProvider::reqModule(),
+            [this]() { promptNewSpec(); }));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newReq"),
+            tr("New Requirement..."),
+            IconProvider::reqItem(),
+            [this]() { promptNewRequirement(QString(), QStringLiteral("Requirement")); }));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newHeading"),
+            tr("New Section Heading..."),
+            IconProvider::reqHeading(),
+            [this]() { promptNewRequirement(QString(), QStringLiteral("Heading")); }));
+
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.expandAll"),
+            tr("Expand All"),
+            QIcon(),
+            [this]() { m_navTree->expandAll(); }));
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.collapseModules"),
+            tr("Collapse Requirement Suites"),
+            QIcon(),
+            [this]() {
+                if (auto* rootItem = m_navTree->topLevelItem(0)) {
+                    rootItem->setExpanded(true);
+                    for (int i = 0; i < rootItem->childCount(); ++i) {
+                        rootItem->child(i)->setExpanded(false);
+                    }
+                }
+            },
+            false,
+            true));
+        req.secondaryActions.append(makeAct(
+            QStringLiteral("ctx.exportSpec"),
+            tr("Export Requirement Suite (.md / .html)..."),
+            IconProvider::exportDoc(),
+            [this]() { exportSpecification(); }));
     }
 
-    menu.addAction(IconProvider::reqModule(), tr("New Specification Module..."), this, &RequirementsView::promptNewSpec);
-    if (reqId.isEmpty() && specId.isEmpty()) {
-        menu.addAction(IconProvider::reqItem(), tr("New Requirement..."), this, [this]() { promptNewRequirement(QString(), QStringLiteral("Requirement")); });
-        menu.addAction(IconProvider::reqHeading(), tr("New Section Heading..."), this, [this]() { promptNewRequirement(QString(), QStringLiteral("Heading")); });
-    }
-    menu.addSeparator();
-    menu.addAction(tr("Expand All"), this, [this]() { m_navTree->expandAll(); });
-    menu.addAction(tr("Collapse Modules"), this, [this]() {
-        if (auto* rootItem = m_navTree->topLevelItem(0)) {
-            rootItem->setExpanded(true);
-            for (int i = 0; i < rootItem->childCount(); ++i) {
-                rootItem->child(i)->setExpanded(false);
-            }
-        }
-    });
-    menu.addSeparator();
-    menu.addAction(tr("Export Specification (.md / .html)..."), this, &RequirementsView::exportSpecification);
-    menu.exec(m_navTree->viewport()->mapToGlobal(pos));
+    ArtifactContextMenuEngine::execMenu(req);
 }
 
 void RequirementsView::showGridContextMenu(const QPoint& pos) {
     auto* item = m_doorsGrid->itemAt(pos);
     const QString reqId = item ? item->data(0, kRoleReqId).toString() : QString();
 
-    QMenu menu(this);
-    if (!reqId.isEmpty()) {
-        menu.addAction(tr("Open Full Editor"), this, [this, reqId]() { emit requestOpenArtifactEditor(reqId); });
-        menu.addSeparator();
-        menu.addAction(tr("Insert Child Requirement..."), this, [this, reqId]() { promptNewRequirement(reqId, QStringLiteral("Requirement")); });
-        menu.addAction(tr("Insert Child Section Heading..."), this, [this, reqId]() { promptNewRequirement(reqId, QStringLiteral("Heading")); });
-        menu.addSeparator();
-        menu.addAction(tr("Attach Image / File (Copy into Project)..."), this, [this, reqId]() { attachFileToRequirement(reqId, true); });
-        menu.addAction(tr("Reference Existing Repo File..."), this, [this, reqId]() { attachFileToRequirement(reqId, false); });
-        menu.addSeparator();
-        menu.addAction(tr("Delete"), this, [this, reqId]() { deleteRequirementById(reqId); });
-    } else {
-        menu.addAction(tr("New Requirement..."), this, [this]() { promptNewRequirement(QString(), QStringLiteral("Requirement")); });
-        menu.addAction(tr("New Section Heading..."), this, [this]() { promptNewRequirement(QString(), QStringLiteral("Heading")); });
+    auto makeAct = [](const QString& objName, const QString& text, const QIcon& icon,
+                      std::function<void()> fn, bool sepBefore = false) {
+        ExtraMenuAction ea;
+        ea.objectName = objName;
+        ea.text = text;
+        ea.icon = icon;
+        ea.triggered = std::move(fn);
+        ea.separatorBefore = sepBefore;
+        return ea;
+    };
+
+    ArtifactMenuRequest req;
+    req.ws = m_ws;
+    req.parent = this;
+    req.globalPos = m_doorsGrid->viewport()->mapToGlobal(pos);
+    req.source = ArtifactMenuSource::RequirementsModule;
+    if (m_colHelper) {
+        req.onConfigureColumns = [this](const QPoint& gpos) { m_colHelper->showColumnsMenu(gpos); };
     }
-    menu.addSeparator();
-    menu.addAction(tr("Configure Columns..."), this, [this, pos]() {
-        m_colHelper->showColumnsMenu(m_doorsGrid->viewport()->mapToGlobal(pos));
-    });
-    menu.addAction(tr("Export Specification (.md / .html)..."), this, &RequirementsView::exportSpecification);
-    menu.exec(m_doorsGrid->viewport()->mapToGlobal(pos));
+
+    if (!reqId.isEmpty()) {
+        req.artifactId = reqId;
+        if (item->data(0, kRoleItemKind).toString() != QLatin1String("Heading")) {
+            req.primaryActions.append(makeAct(
+                QStringLiteral("ctx.generateTestCase"),
+                tr("Generate Test Case..."),
+                IconProvider::testCase(),
+                [this, reqId]() { generateTestCaseForRequirement(reqId); }));
+        }
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.insertChildReq"),
+            tr("Insert Child Requirement..."),
+            IconProvider::reqItem(),
+            [this, reqId]() { promptNewRequirement(reqId, QStringLiteral("Requirement")); },
+            !req.primaryActions.isEmpty()));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.insertChildHeading"),
+            tr("Insert Child Section Heading..."),
+            IconProvider::reqHeading(),
+            [this, reqId]() { promptNewRequirement(reqId, QStringLiteral("Heading")); }));
+
+        req.onOpen = [this](const QString& id) { emit requestOpenArtifactEditor(id); };
+        req.onDelete = [this](const QString& id) { deleteRequirementById(id); };
+        req.onMutated = [this](const QString&) { refresh(); };
+    } else {
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newReq"),
+            tr("New Requirement..."),
+            IconProvider::reqItem(),
+            [this]() { promptNewRequirement(QString(), QStringLiteral("Requirement")); }));
+        req.primaryActions.append(makeAct(
+            QStringLiteral("ctx.newHeading"),
+            tr("New Section Heading..."),
+            IconProvider::reqHeading(),
+            [this]() { promptNewRequirement(QString(), QStringLiteral("Heading")); }));
+    }
+
+    req.secondaryActions.append(makeAct(
+        QStringLiteral("ctx.exportSpec"),
+        tr("Export Requirement Suite (.md / .html)..."),
+        IconProvider::exportDoc(),
+        [this]() { exportSpecification(); }));
+
+    ArtifactContextMenuEngine::execMenu(req);
 }
 
 void RequirementsView::attachFileToRequirement(const QString& reqId, bool managedCopy) {
@@ -1188,10 +1618,53 @@ void RequirementsView::attachFileToRequirement(const QString& reqId, bool manage
     refresh();
 }
 
+QString RequirementsView::generateTestCaseForRequirement(const QString& reqId) {
+    if (!m_ws || !m_ws->isOpen() || reqId.isEmpty()) return {};
+    const auto req = m_ws->findRequirementById(reqId);
+    if (!req || req->itemKind == QLatin1String("Heading")) return {};
+
+    QString reqTitle = req->title.trimmed().isEmpty() ? req->statement.trimmed() : req->title.trimmed();
+    if (reqTitle.size() > 80) {
+        reqTitle = reqTitle.left(77).trimmed() + QStringLiteral("...");
+    }
+
+    const auto* node = m_ws->findProjectNode(req->projectPath);
+    const QString prefix = (node && !node->effectiveConfig.prefix.isEmpty())
+        ? node->effectiveConfig.prefix
+        : QStringLiteral("PRJ");
+
+    TestCase tc;
+    tc.id = m_ws->repo().nextArtifactId(req->projectPath, prefix, QStringLiteral("TC"), QStringLiteral("tests/cases"));
+    tc.title = tr("Verify %1: %2").arg(req->id, reqTitle);
+    tc.importance = req->priority.trimmed().isEmpty() ? QStringLiteral("Medium") : req->priority.trimmed();
+    tc.discipline = req->discipline;
+    tc.testLevel = QStringLiteral("System");
+    tc.executionType = executionTypeFromVerificationMethods(req->verificationMethods);
+    tc.preconditions = tr("Requirement %1 (%2) configured for verification.")
+        .arg(req->id, req->title.trimmed().isEmpty() ? reqTitle : req->title.trimmed());
+
+    const QString stmt = req->statement.trimmed().isEmpty() ? reqTitle : req->statement.trimmed();
+    tc.steps.append({
+        1,
+        tr("Verify requirement %1: %2").arg(req->id, stmt.left(180)),
+        {},
+        tr("System satisfies %1 within specified acceptance criteria.").arg(req->id)
+    });
+
+    if (!m_ws->saveTestCase(req->projectPath, tc)) {
+        return {};
+    }
+    m_ws->addLink(tc.id, req->id, QStringLiteral("verifies"));
+
+    refresh();
+    emit requestOpenNewArtifactEditor(tc.id);
+    return tc.id;
+}
+
 void RequirementsView::promptNewSpec() {
     if (!m_ws || !m_ws->isOpen()) return;
     QDialog dlg(this);
-    dlg.setWindowTitle(tr("New Specification Module"));
+    dlg.setWindowTitle(tr("New Requirement Suite"));
     auto* form = new QFormLayout(&dlg);
     auto* projCombo = new QComboBox(&dlg);
     for (const QString& p : m_ws->collectProjectAndSubprojectPaths(QString(), true)) {
@@ -1201,16 +1674,23 @@ void RequirementsView::promptNewSpec() {
     if (pIdx >= 0) projCombo->setCurrentIndex(pIdx);
 
     auto* titleEdit = new QLineEdit(&dlg);
-    titleEdit->setPlaceholderText(tr("e.g., System Requirements Specification"));
+    titleEdit->setPlaceholderText(tr("e.g., System Requirements Suite"));
     auto* typeCombo = new QComboBox(&dlg);
     for (const QString& code : requirementSpecDocTypes()) {
         typeCombo->addItem(requirementSpecDocTypeDisplayName(code), code);
     }
     typeCombo->setCurrentIndex(1);
+    auto* typeDescLbl = new QLabel(requirementSpecDocTypeShortDescription(typeCombo->currentData().toString()), &dlg);
+    typeDescLbl->setWordWrap(true);
+    typeDescLbl->setForegroundRole(QPalette::PlaceholderText);
+    connect(typeCombo, &QComboBox::currentIndexChanged, &dlg, [typeCombo, typeDescLbl]() {
+        typeDescLbl->setText(requirementSpecDocTypeShortDescription(typeCombo->currentData().toString()));
+    });
 
     form->addRow(tr("Project *:"), projCombo);
-    form->addRow(tr("Module Title *:"), titleEdit);
+    form->addRow(tr("Suite Title *:"), titleEdit);
     form->addRow(tr("Category *:"), typeCombo);
+    form->addRow(QString(), typeDescLbl);
 
     auto* btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(btns);
@@ -1230,7 +1710,8 @@ void RequirementsView::promptNewSpec() {
     s.docType = typeCombo->currentData().toString();
     m_ws->saveRequirementSpec(targetProj, s);
     m_selectedSpecId = s.id;
-    refresh();
+    emit specSelectionChanged(m_selectedSpecId);
+    scheduleRefresh();
 }
 
 void RequirementsView::promptNewRequirement(const QString& parentReqId, const QString& itemKind) {
@@ -1250,10 +1731,35 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
     if (pIdx >= 0) projCombo->setCurrentIndex(pIdx);
 
     auto* specCombo = new QComboBox(&dlg);
-    specCombo->addItem(tr("(Unassigned Module)"), QString());
-    for (const auto& s : m_specs) specCombo->addItem(QStringLiteral("%1 — %2").arg(s.id, s.title), s.id);
+    specCombo->addItem(tr("(Unassigned Requirement Suite)"), QString());
+    QMap<QString, QString> specDocTypeById;
+    for (const auto& s : m_specs) {
+        specCombo->addItem(QStringLiteral("%1 — %2").arg(s.id, s.title), s.id);
+        specDocTypeById.insert(s.id, s.docType);
+    }
     const int sIdx = specCombo->findData(m_selectedSpecId);
     if (sIdx >= 0) specCombo->setCurrentIndex(sIdx);
+
+    auto* specLevelCombo = new QComboBox(&dlg);
+    specLevelCombo->setObjectName(QStringLiteral("NewReqSpecLevelCombo"));
+    specLevelCombo->addItem(tr("(Unspecified)"), QString());
+    for (const QString& code : requirementSpecDocTypes()) {
+        specLevelCombo->addItem(requirementSpecDocTypeDisplayName(code), code);
+    }
+    auto* specLevelHint = new QLabel(&dlg);
+    specLevelHint->setWordWrap(true);
+    specLevelHint->setForegroundRole(QPalette::PlaceholderText);
+    auto syncSpecLevelFromSuite = [&]() {
+        const QString docType = specDocTypeById.value(specCombo->currentData().toString());
+        const int idx = specLevelCombo->findData(docType);
+        specLevelCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+        specLevelHint->setText(requirementSpecDocTypeShortDescription(specLevelCombo->currentData().toString()));
+    };
+    syncSpecLevelFromSuite();
+    connect(specCombo, &QComboBox::currentIndexChanged, &dlg, syncSpecLevelFromSuite);
+    connect(specLevelCombo, &QComboBox::currentIndexChanged, &dlg, [specLevelCombo, specLevelHint]() {
+        specLevelHint->setText(requirementSpecDocTypeShortDescription(specLevelCombo->currentData().toString()));
+    });
 
     auto* titleEdit = new QLineEdit(&dlg);
     titleEdit->setPlaceholderText(isHeading ? tr("e.g., 2. High-Voltage Battery Protection") : tr("Short requirement title"));
@@ -1268,7 +1774,9 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
     QTextEdit* overviewEdit = nullptr;
 
     form->addRow(tr("Project *:"), projCombo);
-    form->addRow(tr("Module:"), specCombo);
+    form->addRow(tr("Requirement Suite:"), specCombo);
+    form->addRow(tr("Specification Level:"), specLevelCombo);
+    form->addRow(QString(), specLevelHint);
     form->addRow(isHeading ? tr("Heading Title *:") : tr("Title *:"), titleEdit);
 
     if (isHeading) {
@@ -1278,7 +1786,9 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
         form->addRow(tr("Section Overview:"), overviewEdit);
     } else {
         catCombo = new QComboBox(&dlg);
-        catCombo->addItems(requirementTypes());
+        for (const QString& code : requirementTypes()) {
+            catCombo->addItem(requirementTypeDisplayName(code), code);
+        }
         catHint = new QLabel(&dlg);
         catHint->setWordWrap(true);
         catHint->setForegroundRole(QPalette::PlaceholderText);
@@ -1304,8 +1814,8 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
         form->addRow(tr("Statement *:"), stmtEdit);
 
         auto adaptCategory = [&]() {
-            const QString cat = catCombo->currentText();
-            catHint->setText(requirementCategoryGuidance(cat));
+            const QString cat = catCombo->currentData().toString();
+            catHint->setText(requirementTypeShortDescription(cat));
             form->setRowVisible(safetyCombo, cat == QLatin1String("Safety"));
             form->setRowVisible(sourceRefEdit, cat == QLatin1String("Regulatory") || cat == QLatin1String("Safety"));
             const auto defs = requirementCategoryFields(cat);
@@ -1351,13 +1861,14 @@ void RequirementsView::promptNewRequirement(const QString& parentReqId, const QS
     Requirement r;
     r.id = m_ws->repo().nextArtifactId(targetProj, prefix, isHeading ? QStringLiteral("SEC") : QStringLiteral("REQ"), QStringLiteral("requirements/items"));
     r.specId = specCombo->currentData().toString();
+    r.specLevel = specLevelCombo->currentData().toString();
     r.parentReqId = parentReqId;
     r.itemKind = itemKind;
     r.title = titleEdit->text().trimmed();
     if (isHeading) {
         r.rationale = overviewEdit ? overviewEdit->toPlainText().trimmed() : QString();
     } else {
-        r.reqType = catCombo->currentText();
+        r.reqType = catCombo->currentData().toString();
         r.safetyLevel = safetyCombo->currentData().toString();
         r.sourceReference = sourceRefEdit->text().trimmed();
         r.statement = stmtEdit->toPlainText().trimmed();
@@ -1405,12 +1916,12 @@ void RequirementsView::promptRenameSpec(const QString& specId) {
         if (s.id != specId) continue;
         bool ok = false;
         const QString title = QInputDialog::getText(
-            this, tr("Rename Specification Module"), tr("Module title:"),
+            this, tr("Rename Requirement Suite"), tr("Suite title:"),
             QLineEdit::Normal, s.title, &ok);
         if (!ok || title.trimmed().isEmpty()) return;
         s.title = title.trimmed();
         m_ws->saveRequirementSpec(s.projectPath, s);
-        refresh();
+        scheduleRefresh();
         return;
     }
 }
@@ -1435,17 +1946,17 @@ void RequirementsView::deleteSpecById(const QString& specId) {
 
     if (childReqs.isEmpty()) {
         if (QMessageBox::question(
-                this, tr("Delete Specification Module"),
-                tr("Delete Specification Module %1 (%2)?").arg(target.id, target.title)) != QMessageBox::Yes) {
+                this, tr("Delete Requirement Suite"),
+                tr("Delete Requirement Suite %1 (%2)?").arg(target.id, target.title)) != QMessageBox::Yes) {
             return;
         }
     } else {
         QMessageBox box(this);
         box.setIcon(QMessageBox::Warning);
-        box.setWindowTitle(tr("Delete Specification Module"));
-        box.setText(tr("Module %1 (%2) contains %3 item(s).").arg(target.id, target.title).arg(childReqs.size()));
-        auto* btnModuleOnly = box.addButton(tr("Delete Module Only"), QMessageBox::AcceptRole);
-        auto* btnModuleAndItems = box.addButton(tr("Delete Module && All Items"), QMessageBox::DestructiveRole);
+        box.setWindowTitle(tr("Delete Requirement Suite"));
+        box.setText(tr("Requirement Suite %1 (%2) contains %3 item(s).").arg(target.id, target.title).arg(childReqs.size()));
+        auto* btnModuleOnly = box.addButton(tr("Delete Suite Only"), QMessageBox::AcceptRole);
+        auto* btnModuleAndItems = box.addButton(tr("Delete Suite && All Items"), QMessageBox::DestructiveRole);
         box.addButton(QMessageBox::Cancel);
         box.exec();
 
@@ -1464,8 +1975,11 @@ void RequirementsView::deleteSpecById(const QString& specId) {
     }
 
     m_ws->deleteRequirementSpec(target.projectPath, target.id);
-    if (m_selectedSpecId == specId) m_selectedSpecId.clear();
-    refresh();
+    if (m_selectedSpecId == specId) {
+        m_selectedSpecId.clear();
+        emit specSelectionChanged(QString());
+    }
+    scheduleRefresh();
 }
 
 void RequirementsView::deleteRequirementById(const QString& reqId) {
@@ -1474,7 +1988,7 @@ void RequirementsView::deleteRequirementById(const QString& reqId) {
     if (!r) return;
     if (QMessageBox::question(this, tr("Delete"), tr("Delete %1 (%2)?").arg(r->id, r->title)) != QMessageBox::Yes) return;
     m_ws->deleteRequirement(r->projectPath, r->id);
-    refresh();
+    scheduleRefresh();
 }
 
 } // namespace plm

@@ -10,19 +10,25 @@
 #include "ui/common/AppSettings.h"
 #include "ui/common/CustomFilterBar.h"
 #include "ui/common/TagEditorWidget.h"
+#include "ui/common/TagPillDelegate.h"
+#include "ui/common/TagRenderer.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QCompleter>
 #include <QDate>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QStringListModel>
+#include <QStyleOptionViewItem>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -376,38 +382,87 @@ private slots:
             QVERIFY(!hasBadgeId(bDep, "stale"));
         }
 
-        // 3. FmeaItem: Overdue, Due Soon, High Risk AP/RPN, Unassigned
+        // 3. FmeaItem: High Risk AP/RPN, Suspect Link, Stale (overdue/due_soon/unassigned live on FmeaMitigation)
         {
-            FmeaItem fOver;
-            fOver.actionStatus = QStringLiteral("Open");
-            fOver.targetDate = QStringLiteral("2026-06-10");
-            fOver.severity = 9;
-            fOver.occurrence = 5;
-            fOver.detection = 4; // RPN = 180 >= 100 & AP = High
-            fOver.actionOwner.clear();
-            const auto bOver = AutoTagEngine::evaluateFmeaItem(fOver, cfg, true, false, today);
+            FmeaItem fOpen;
+            fOpen.riskStatus = QStringLiteral("Open");
+            fOpen.severity = 9;
+            fOpen.occurrence = 5;
+            fOpen.detection = 4; // RPN = 180 & AP = High
+            fOpen.updatedAt = QStringLiteral("2026-05-01"); // stale (> 14 days before 2026-06-15)
+            const auto bOpen = AutoTagEngine::evaluateFmeaItem(fOpen, cfg, false, true, today);
+            QVERIFY(hasBadgeId(bOpen, "high_risk"));
+            QVERIFY(hasBadgeId(bOpen, "suspect_link"));
+            QVERIFY(hasBadgeId(bOpen, "stale"));
+            QVERIFY(!hasBadgeId(bOpen, "overdue"));
+            QVERIFY(!hasBadgeId(bOpen, "due_soon"));
+            QVERIFY(!hasBadgeId(bOpen, "unassigned"));
+
+            FmeaItem fMitigating;
+            fMitigating.riskStatus = QStringLiteral("Mitigating");
+            fMitigating.severity = 2;
+            fMitigating.occurrence = 2;
+            fMitigating.detection = 2; // RPN = 8, AP = Low
+            fMitigating.updatedAt = QStringLiteral("2026-06-15");
+            const auto bLow = AutoTagEngine::evaluateFmeaItem(fMitigating, cfg, true, false, today);
+            QVERIFY(!hasBadgeId(bLow, "high_risk"));
+            QVERIFY(!hasBadgeId(bLow, "stale"));
+            QVERIFY(!hasBadgeId(bLow, "suspect_link"));
+
+            fOpen.riskStatus = QStringLiteral("Mitigated");
+            const auto bMit = AutoTagEngine::evaluateFmeaItem(fOpen, cfg, true, false, today);
+            QVERIFY(!hasBadgeId(bMit, "high_risk"));
+            QVERIFY(!hasBadgeId(bMit, "stale"));
+
+            fOpen.riskStatus = QStringLiteral("Accepted");
+            const auto bAcc = AutoTagEngine::evaluateFmeaItem(fOpen, cfg, true, false, today);
+            QVERIFY(!hasBadgeId(bAcc, "high_risk"));
+            QVERIFY(!hasBadgeId(bAcc, "stale"));
+        }
+
+        // 3b. FmeaMitigation: Overdue, Due Soon, Unassigned, Untraced, Suspect Link, Stale & closed suppression
+        {
+            FmeaMitigation mOver;
+            mOver.status = QStringLiteral("Open");
+            mOver.targetDate = QStringLiteral("2026-06-10"); // overdue relative to 2026-06-15
+            mOver.owner.clear();
+            mOver.updatedAt = QStringLiteral("2026-05-01"); // stale
+            const auto bOver = AutoTagEngine::evaluateFmeaMitigation(mOver, cfg, false, true, today);
             QVERIFY(hasBadgeId(bOver, "overdue"));
-            QVERIFY(hasBadgeId(bOver, "high_risk"));
+            QVERIFY(!hasBadgeId(bOver, "due_soon"));
             QVERIFY(hasBadgeId(bOver, "unassigned"));
+            QVERIFY(hasBadgeId(bOver, "untraced"));
+            QVERIFY(hasBadgeId(bOver, "suspect_link"));
+            QVERIFY(hasBadgeId(bOver, "stale"));
 
-            FmeaItem fSoon;
-            fSoon.actionStatus = QStringLiteral("InProgress");
-            fSoon.targetDate = QStringLiteral("2026-06-17");
-            fSoon.severity = 2;
-            fSoon.occurrence = 2;
-            fSoon.detection = 2; // RPN = 8, AP = Low
-            fSoon.actionOwner = QStringLiteral("carol");
-            fSoon.updatedAt = QStringLiteral("2026-06-15");
-            const auto bSoon = AutoTagEngine::evaluateFmeaItem(fSoon, cfg, true, false, today);
+            FmeaMitigation mSoon;
+            mSoon.status = QStringLiteral("InProgress");
+            mSoon.targetDate = QStringLiteral("2026-06-17"); // within 3 days
+            mSoon.owner = QStringLiteral("carol");
+            mSoon.updatedAt = QStringLiteral("2026-06-15");
+            const auto bSoon = AutoTagEngine::evaluateFmeaMitigation(mSoon, cfg, true, false, today);
             QVERIFY(hasBadgeId(bSoon, "due_soon"));
-            QVERIFY(!hasBadgeId(bSoon, "high_risk"));
+            QVERIFY(!hasBadgeId(bSoon, "overdue"));
             QVERIFY(!hasBadgeId(bSoon, "unassigned"));
+            QVERIFY(!hasBadgeId(bSoon, "untraced"));
+            QVERIFY(!hasBadgeId(bSoon, "suspect_link"));
+            QVERIFY(!hasBadgeId(bSoon, "stale"));
 
-            fOver.actionStatus = QStringLiteral("Completed");
-            const auto bComp = AutoTagEngine::evaluateFmeaItem(fOver, cfg, true, false, today);
-            QVERIFY(!hasBadgeId(bComp, "overdue"));
-            QVERIFY(!hasBadgeId(bComp, "high_risk"));
-            QVERIFY(!hasBadgeId(bComp, "unassigned"));
+            // Closed statuses (Completed, Verified, Rejected) suppress overdue, due_soon, unassigned, untraced, stale
+            for (const QString& closedStatus : {QStringLiteral("Completed"), QStringLiteral("Verified"), QStringLiteral("Rejected")}) {
+                FmeaMitigation mClosed = mOver;
+                mClosed.status = closedStatus;
+                const auto bClosed = AutoTagEngine::evaluateFmeaMitigation(mClosed, cfg, false, false, today);
+                QVERIFY2(!hasBadgeId(bClosed, "overdue"), qPrintable(closedStatus));
+                QVERIFY2(!hasBadgeId(bClosed, "due_soon"), qPrintable(closedStatus));
+                QVERIFY2(!hasBadgeId(bClosed, "unassigned"), qPrintable(closedStatus));
+                QVERIFY2(!hasBadgeId(bClosed, "untraced"), qPrintable(closedStatus));
+                QVERIFY2(!hasBadgeId(bClosed, "stale"), qPrintable(closedStatus));
+
+                // Suspect link still surfaces on closed mitigations if a linked artifact changed
+                const auto bClosedSus = AutoTagEngine::evaluateFmeaMitigation(mClosed, cfg, true, true, today);
+                QVERIFY2(hasBadgeId(bClosedSus, "suspect_link"), qPrintable(closedStatus));
+            }
         }
 
         // 4. Milestone: Overdue/Missed, Due Soon, High Risk AtRisk, Unassigned
@@ -509,7 +564,29 @@ private slots:
         QVERIFY(fmEmptyParsed.has_value());
         QVERIFY(fmEmptyParsed->tags.isEmpty());
 
-        // 2. Milestone with tags & empty tags
+        // 2. FmeaMitigation with tags & empty tags
+        FmeaMitigation mit;
+        mit.id = QStringLiteral("TAG-MIT-001");
+        mit.title = QStringLiteral("Install Contactor Weld Check");
+        mit.recommendedAction = QStringLiteral("Measure bus voltage prior to pre-charge");
+        mit.tags = {QStringLiteral("HV"), QStringLiteral("Safety-Action")};
+
+        const QString mitYaml = YamlSerializer::toYaml(mit);
+        QVERIFY(mitYaml.contains(QStringLiteral("tags:")));
+        const auto mitParsed = YamlSerializer::fmeaMitigationFromYaml(mitYaml);
+        QVERIFY(mitParsed.has_value());
+        QCOMPARE(mitParsed->tags, mit.tags);
+        QCOMPARE(YamlSerializer::toYaml(*mitParsed), mitYaml);
+
+        FmeaMitigation mitEmpty = mit;
+        mitEmpty.tags.clear();
+        const QString mitEmptyYaml = YamlSerializer::toYaml(mitEmpty);
+        QVERIFY(!mitEmptyYaml.contains(QStringLiteral("tags:")));
+        const auto mitEmptyParsed = YamlSerializer::fmeaMitigationFromYaml(mitEmptyYaml);
+        QVERIFY(mitEmptyParsed.has_value());
+        QVERIFY(mitEmptyParsed->tags.isEmpty());
+
+        // 3. Milestone with tags & empty tags
         Milestone ms;
         ms.id = QStringLiteral("MS-CDR-01");
         ms.title = QStringLiteral("Critical Design Review");
@@ -834,6 +911,276 @@ private slots:
         }));
 
         AppSettings::resetToDefaults();
+    }
+
+    void tagRendererLayoutModes() {
+        auto makeBadge = [](const QString& id, const QString& label, bool isAuto, const QString& cat) {
+            TagBadge b;
+            b.id = id;
+            b.label = label;
+            b.isAuto = isAuto;
+            b.category = cat;
+            b.tooltip = label + QStringLiteral(" tip");
+            return b;
+        };
+
+        const QList<TagBadge> badges = {
+            makeBadge(QStringLiteral("overdue"), QStringLiteral("Overdue"), true, QStringLiteral("danger")),
+            makeBadge(QStringLiteral("blocked"), QStringLiteral("Blocked"), true, QStringLiteral("blocked")),
+            makeBadge(QStringLiteral("safety"), QStringLiteral("Safety-Critical"), false, QStringLiteral("manual")),
+            makeBadge(QStringLiteral("hv"), QStringLiteral("High-Voltage-600V"), false, QStringLiteral("manual")),
+            makeBadge(QStringLiteral("hil"), QStringLiteral("HIL-Verified"), false, QStringLiteral("manual"))
+        };
+
+        const QFont baseFont = QApplication::font();
+        const QFont cFont = TagRenderer::chipFont(baseFont);
+        const int chipH = TagRenderer::chipHeight(baseFont);
+
+        // 1. Single-row fits all when wide enough
+        {
+            const QSize single = TagRenderer::measureSingleRow(badges, baseFont);
+            QVERIFY(single.width() > 0);
+            QVERIFY(single.height() >= chipH + 4);
+
+            TagRenderer::LayoutOptions opts;
+            opts.maxRows = 1;
+            opts.marginX = 4;
+            opts.centerVertically = true;
+            const auto res = TagRenderer::layoutBadges(
+                badges, QRect(0, 0, single.width() + 20, 28), baseFont, opts);
+            QCOMPARE(res.hiddenCount, 0);
+            QCOMPARE(res.chips.size(), badges.size());
+            for (const auto& c : res.chips) {
+                QVERIFY(!c.isOverflow);
+                QCOMPARE(c.rect.height(), chipH);
+                QCOMPARE(c.rect.top(), (28 - chipH) / 2);
+            }
+        }
+
+        // 2. Single-row overflow with +N chip when moderately constrained
+        {
+            const int twoChipsW = 4 + TagRenderer::chipWidth(badges[0], cFont)
+                                + 4 + TagRenderer::chipWidth(badges[1], cFont)
+                                + 4 + TagRenderer::overflowChipWidth(3, cFont) + 4;
+            TagRenderer::LayoutOptions opts;
+            opts.maxRows = 1;
+            opts.marginX = 4;
+            const auto res = TagRenderer::layoutBadges(
+                badges, QRect(0, 0, twoChipsW + 2, 24), baseFont, opts);
+            QCOMPARE(res.hiddenCount, 3);
+            QCOMPARE(res.chips.size(), 3);
+            QVERIFY(!res.chips[0].isOverflow);
+            QVERIFY(!res.chips[1].isOverflow);
+            QVERIFY(res.chips[2].isOverflow);
+            QCOMPARE(res.chips[2].overflowCount, 3);
+            QCOMPARE(res.chips[2].text, QStringLiteral("+3"));
+        }
+
+        // 3. Single-row first-chip elision + +N overflow when first chip alone + overflow exceeds width
+        {
+            const int narrowW = TagRenderer::chipWidth(badges[0], cFont) + 12;
+            TagRenderer::LayoutOptions opts;
+            opts.maxRows = 1;
+            opts.marginX = 4;
+            const auto res = TagRenderer::layoutBadges(
+                badges, QRect(0, 0, narrowW, 24), baseFont, opts);
+            QCOMPARE(res.hiddenCount, 4);
+            QCOMPARE(res.chips.size(), 2);
+            QVERIFY(!res.chips[0].isOverflow);
+            QVERIFY(res.chips[0].text.length() < badges[0].label.length()
+                    || res.chips[0].text.contains(QChar(0x2026)));
+            QVERIFY(res.chips[1].isOverflow);
+            QCOMPARE(res.chips[1].overflowCount, 4);
+            QCOMPARE(res.chips[1].text, QStringLiteral("+4"));
+        }
+
+        // 4. 2-row Kanban mode with +N overflow
+        {
+            TagRenderer::LayoutOptions opts;
+            opts.maxRows = 2;
+            opts.marginX = 0;
+            opts.marginY = 0;
+            opts.hGap = 4;
+            opts.vGap = 3;
+            opts.centerVertically = false;
+
+            const int w0 = TagRenderer::chipWidth(badges[0], cFont);
+            const int w1 = TagRenderer::chipWidth(badges[1], cFont);
+            // Force wrap after 2nd badge onto row 1, and overflow before 4th/5th badges
+            const int kanbanW = w0 + 4 + w1 + 8;
+            const auto res = TagRenderer::layoutBadges(
+                badges, QRect(0, 0, kanbanW, 1000), baseFont, opts);
+            QVERIFY(res.hiddenCount > 0);
+            QVERIFY(!res.chips.isEmpty());
+            QVERIFY(res.chips.last().isOverflow);
+            QCOMPARE(res.chips.last().overflowCount, res.hiddenCount);
+            QCOMPARE(res.totalHeight, 2 * chipH + 3);
+
+            QSet<int> rowYs;
+            for (const auto& c : res.chips) {
+                rowYs.insert(c.rect.top());
+                QVERIFY(c.rect.right() < kanbanW);
+            }
+            QCOMPARE(rowYs.size(), 2);
+            QVERIFY(rowYs.contains(0));
+            QVERIFY(rowYs.contains(chipH + 3));
+        }
+
+        // 5. Unlimited wrapping mode (maxRows = 0): no overflow, elides wide single chip
+        {
+            TagRenderer::LayoutOptions opts;
+            opts.maxRows = 0;
+            opts.marginX = 0;
+            opts.marginY = 0;
+            opts.hGap = 4;
+            opts.vGap = 4;
+            opts.centerVertically = false;
+
+            const int wrapW = 140;
+            const auto res = TagRenderer::layoutBadges(
+                badges, QRect(0, 0, wrapW, 0), baseFont, opts);
+            QCOMPARE(res.hiddenCount, 0);
+            QCOMPARE(res.chips.size(), badges.size());
+            for (const auto& c : res.chips) {
+                QVERIFY(!c.isOverflow);
+                QVERIFY(c.rect.right() < wrapW);
+            }
+            QVERIFY(res.totalHeight >= 2 * chipH + 4);
+
+            const QList<TagBadge> superWide = {
+                makeBadge(QStringLiteral("wide"),
+                          QStringLiteral("Extremely-Long-Single-Tag-Exceeding-Width"),
+                          false,
+                          QStringLiteral("manual"))
+            };
+            const auto elidedRes = TagRenderer::layoutBadges(
+                superWide, QRect(0, 0, 90, 0), baseFont, opts);
+            QCOMPARE(elidedRes.hiddenCount, 0);
+            QCOMPARE(elidedRes.chips.size(), 1);
+            QCOMPARE(elidedRes.chips[0].rect.width(), 90);
+            QVERIFY(elidedRes.chips[0].text != superWide[0].label);
+        }
+    }
+
+    void tagRendererOffscreenPainting() {
+        TagBadge autoBadge;
+        autoBadge.id = QStringLiteral("overdue");
+        autoBadge.label = QStringLiteral("Overdue");
+        autoBadge.isAuto = true;
+        autoBadge.category = QStringLiteral("danger");
+        autoBadge.tooltip = QStringLiteral("Past due date");
+
+        TagBadge manualBadge;
+        manualBadge.id = QStringLiteral("Safety");
+        manualBadge.label = QStringLiteral("Safety");
+        manualBadge.isAuto = false;
+        manualBadge.category = QStringLiteral("manual");
+
+        TagBadge extraBadge;
+        extraBadge.id = QStringLiteral("Thermal-Test");
+        extraBadge.label = QStringLiteral("Thermal-Test");
+        extraBadge.isAuto = false;
+        extraBadge.category = QStringLiteral("manual");
+
+        const QList<TagBadge> badges = {autoBadge, manualBadge, extraBadge};
+        const QPalette pal = QApplication::palette();
+        const QFont baseFont = QApplication::font();
+
+        // 1. TagRenderer::paintBadges renders chips and 3D bevels onto QImage
+        {
+            QImage img(220, 30, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            QPainter p(&img);
+            TagRenderer::LayoutOptions opts;
+            opts.maxRows = 1;
+            opts.marginX = 4;
+            opts.centerVertically = true;
+            const auto res = TagRenderer::paintBadges(&p, badges, img.rect(), baseFont, pal, opts);
+            p.end();
+
+            QVERIFY(!res.chips.isEmpty());
+            const QRect firstRect = res.chips.first().rect;
+            const SemanticStyle st = TagRenderer::styleFor(autoBadge, pal);
+            QCOMPARE(img.pixelColor(firstRect.left(), firstRect.top()), st.bevelLight);
+            QCOMPARE(img.pixelColor(firstRect.right(), firstRect.bottom()), st.bevelDark);
+        }
+
+        // 2. TagChipWidget (auto non-removable & manual removable)
+        {
+            TagChipWidget autoChip(autoBadge, false);
+            QVERIFY(autoChip.findChildren<QToolButton*>().isEmpty());
+            QVERIFY(autoChip.sizeHint().width() >= TagRenderer::kMinChipWidth);
+            autoChip.resize(autoChip.sizeHint());
+            QImage autoImg(autoChip.size(), QImage::Format_ARGB32_Premultiplied);
+            autoImg.fill(Qt::transparent);
+            autoChip.render(&autoImg);
+            const SemanticStyle st = TagRenderer::styleFor(autoBadge, autoChip.palette());
+            QCOMPARE(autoImg.pixelColor(0, 0), st.bevelLight);
+
+            TagChipWidget manualChip(manualBadge, true);
+            const auto btns = manualChip.findChildren<QToolButton*>();
+            QCOMPARE(btns.size(), 1);
+            QCOMPARE(btns.first()->text(), QStringLiteral("×"));
+            QCOMPARE(btns.first()->size(), QSize(14, 14));
+            QSignalSpy rmSpy(&manualChip, &TagChipWidget::removeRequested);
+            btns.first()->click();
+            QCOMPARE(rmSpy.count(), 1);
+
+            manualChip.resize(manualChip.sizeHint());
+            QImage manImg(manualChip.size(), QImage::Format_ARGB32_Premultiplied);
+            manImg.fill(Qt::transparent);
+            manualChip.render(&manImg);
+            const SemanticStyle mst = TagRenderer::styleFor(manualBadge, manualChip.palette());
+            QCOMPARE(manImg.pixelColor(0, 0), mst.bevelLight);
+        }
+
+        // 3. TagBadgeStripWidget heightForWidth, tooltip, and offscreen render
+        {
+            TagBadgeStripWidget strip(badges);
+            QVERIFY(strip.hasHeightForWidth());
+            QVERIFY(!strip.toolTip().isEmpty());
+            QCOMPARE(strip.toolTip(), TagRenderer::buildTooltip(badges));
+            const int narrowH = strip.heightForWidth(110);
+            const int wideH = strip.heightForWidth(500);
+            QVERIFY(narrowH > wideH);
+
+            strip.resize(110, narrowH);
+            QImage stripImg(strip.size(), QImage::Format_ARGB32_Premultiplied);
+            stripImg.fill(Qt::transparent);
+            strip.render(&stripImg);
+            const SemanticStyle st = TagRenderer::styleFor(autoBadge, strip.palette());
+            QCOMPARE(stripImg.pixelColor(0, 0), st.bevelLight);
+        }
+
+        // 4. TagPillDelegate sizeHint & offscreen paint
+        {
+            QTableWidget table(1, 1);
+            auto* del = new TagPillDelegate(&table);
+            table.setItemDelegateForColumn(0, del);
+            auto* item = new QTableWidgetItem();
+            TagPillDelegate::setBadges(item, badges);
+            table.setItem(0, 0, item);
+
+            QStyleOptionViewItem opt;
+            opt.font = baseFont;
+            opt.palette = pal;
+            opt.rect = QRect(0, 0, 260, 28);
+            const QModelIndex idx = table.model()->index(0, 0);
+            const QSize hint = del->sizeHint(opt, idx);
+            QCOMPARE(hint.width(), TagRenderer::measureSingleRow(badges, baseFont).width());
+
+            QImage delImg(opt.rect.size(), QImage::Format_ARGB32_Premultiplied);
+            delImg.fill(Qt::white);
+            QPainter p(&delImg);
+            del->paint(&p, opt, idx);
+            p.end();
+
+            const auto layout = TagRenderer::layoutBadges(badges, opt.rect, baseFont);
+            QVERIFY(!layout.chips.isEmpty());
+            const QRect firstRect = layout.chips.first().rect;
+            const SemanticStyle st = TagRenderer::styleFor(autoBadge, pal);
+            QCOMPARE(delImg.pixelColor(firstRect.left(), firstRect.top()), st.bevelLight);
+        }
     }
 };
 

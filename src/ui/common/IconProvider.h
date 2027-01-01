@@ -35,6 +35,7 @@ public:
     }
 
     // Main Modules
+    static QIcon projectHome()  { return themed({"go-home", "user-home", "folder-home"}, "report"); }
     static QIcon dashboard()    { return themed({"view-grid", "user-desktop", "applications-other"}, "application_view_tile"); }
     static QIcon requirements() { return themed({"x-office-document", "text-x-generic", "document-properties"}, "page_white_text"); }
     static QIcon tasks()        { return themed({"view-task", "accessories-text-editor", "view-list-tree", "applications-development"}, "bricks"); }
@@ -43,6 +44,9 @@ public:
     static QIcon traceability() { return themed({"network-workgroup", "insert-link", "emblem-symbolic-link"}, "link"); }
     static QIcon wiki()         { return themed({"help-contents", "accessories-dictionary", "x-office-address-book"}, "book_open"); }
     static QIcon lifecycle()    { return themed({"flag", "bookmark-new", "emblem-favorite"}, "flag_blue"); }
+    static QIcon kanban()       { return themed({"view-grid", "view-list-icons", "applications-other"}, "application_view_tile"); }
+    static QIcon milestones()   { return themed({"flag", "bookmark-new"}, "flag_green"); }
+    static QIcon baselines()    { return themed({"security-high", "emblem-readonly"}, "shield"); }
 
     // Projects & Folders
     static QIcon project()      { return themed({"folder", "inode-directory"}, "folder"); }
@@ -52,9 +56,9 @@ public:
     // Work Item Trackers (IBM EWM style)
     static QIcon workItemType(const QString& type) {
         if (type == QLatin1String("Epic") || type == QLatin1String("PortfolioEpic"))
-            return themed({"emblem-favorite", "starred", "bookmark-new"}, "crown");
+            return icon("crown"); // Bundled: theme icons for Epic collided with Feature's star
         if (type == QLatin1String("Feature") || type == QLatin1String("Capability"))
-            return themed({"starred", "emblem-favorite", "non-starred"}, "star");
+            return themed({"starred", "non-starred"}, "star");
         if (type == QLatin1String("Story"))
             return themed({"accessories-text-editor", "x-office-document", "text-x-generic"}, "book");
         if (type == QLatin1String("Defect") || type == QLatin1String("Bug"))
@@ -64,14 +68,17 @@ public:
         return themed({"preferences-system", "system-run", "emblem-system"}, "cog"); // Task / Enabler
     }
 
+    // Unified Suite icon (Requirements, Tests, FMEA)
+    static QIcon artifactSuite() { return themed({"folder-open", "folder-documents", "folder"}, "folder_page"); }
+
     // Requirements
-    static QIcon reqModule()    { return themed({"folder-documents", "x-office-document", "document-open"}, "page_white_stack"); }
+    static QIcon reqModule()    { return artifactSuite(); }
     static QIcon reqHeading()   { return themed({"format-text-bold", "bookmark-new", "folder"}, "text_heading_1"); }
     static QIcon reqItem()      { return themed({"text-x-generic", "x-office-document", "document-new"}, "page_white_text"); }
 
     // Tests (IBM ETM style)
     static QIcon testPlan()     { return themed({"x-office-spreadsheet", "x-office-document", "document-properties"}, "report"); }
-    static QIcon testSuite()    { return themed({"folder-open", "folder"}, "folder_page"); }
+    static QIcon testSuite()    { return artifactSuite(); }
     static QIcon testCase()     { return themed({"text-x-generic", "document-properties"}, "page_white_text"); }
     static QIcon testBuild()    { return themed({"package-x-generic", "application-x-archive"}, "package"); }
     static QIcon testRun()      { return themed({"media-playback-start", "system-run"}, "control_play_blue"); }
@@ -86,13 +93,19 @@ public:
         return themed({"text-x-generic", "document-new"}, "page_white");
     }
 
-    // FMEA
-    static QIcon fmeaWorksheet(){ return themed({"x-office-spreadsheet", "view-list-details"}, "table"); }
+    // FMEA (consistent per artifact type, independent of Action Priority)
+    static QIcon fmeaWorksheet(){ return artifactSuite(); }
     static QIcon fmeaComponent(){ return themed({"package-x-generic", "preferences-system"}, "box"); }
-    static QIcon fmeaFailure(const QString& actionPriority) {
-        if (actionPriority == QLatin1String("High"))
+    static QIcon fmeaMitigation(){ return themed({"security-high", "dialog-ok-apply", "emblem-default"}, "shield"); }
+    static QIcon fmeaFailure(const QString& /*actionPriority*/ = {}) {
+        return themed({"dialog-warning", "emblem-important"}, "error");
+    }
+
+    // Generic alert severity icons (e.g., status bar notification indicator)
+    static QIcon alertSeverity(const QString& level) {
+        if (level == QLatin1String("High"))
             return themed({"dialog-error", "emblem-important", "security-low"}, "exclamation");
-        if (actionPriority == QLatin1String("Medium"))
+        if (level == QLatin1String("Medium"))
             return themed({"dialog-warning", "security-medium"}, "error");
         return themed({"security-high", "emblem-default"}, "shield");
     }
@@ -106,10 +119,13 @@ public:
         case ArtifactType::TestSuite:       return testSuite();
         case ArtifactType::TestCase:        return testCase();
         case ArtifactType::TestPlan:        return testPlan();
+        case ArtifactType::TestBuild:       return testBuild();
         case ArtifactType::TestExecution:   return testRun();
         case ArtifactType::FmeaAnalysis:    return fmeaWorksheet();
-        case ArtifactType::FmeaItem:        return themed({"dialog-warning", "emblem-important"}, "error");
+        case ArtifactType::FmeaItem:        return fmeaFailure();
+        case ArtifactType::FmeaMitigation:  return fmeaMitigation();
         case ArtifactType::Milestone:       return themed({"flag", "bookmark-new"}, "flag_green");
+        case ArtifactType::Sprint:          return sprint();
         case ArtifactType::Baseline:        return themed({"security-high", "emblem-readonly"}, "shield");
         default:                            return themed({"text-x-generic", "document-new"}, "page_white");
         }
@@ -180,6 +196,11 @@ public:
     static QIcon editPage()     { return themed({"document-edit", "accessories-text-editor", "gtk-edit"}, "page_edit"); }
     static QIcon add()          { return themed({"list-add", "document-new"}, "add"); }
     static QIcon del()          { return themed({"edit-delete", "user-trash", "process-stop"}, "delete"); }
+    static QIcon properties()   { return themed({"document-properties", "preferences-system", "configure"}, "wrench"); }
+    static QIcon clone()        { return themed({"edit-copy", "document-new"}, "page_white_stack"); }
+    static QIcon rename()       { return themed({"edit-rename", "document-edit", "accessories-text-editor"}, "page_edit"); }
+    static QIcon columns()      { return themed({"view-list-details", "view-column", "x-office-spreadsheet"}, "table"); }
+    static QIcon exportDoc()    { return themed({"document-export", "document-save-as", "document-save"}, "disk"); }
 };
 
 } // namespace plm

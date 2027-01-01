@@ -493,7 +493,7 @@ int main(int argc, char* argv[]) {
     }
 
     // =========================================================================
-    // 3. Milestones (All 5 statuses + subproject BMS-MS-001)
+    // 3. Milestones (All 5 statuses + all 4 milestone types + subproject BMS-MS-001)
     // =========================================================================
     {
         Milestone m1;
@@ -501,6 +501,7 @@ int main(int argc, char* argv[]) {
         m1.title = QStringLiteral("SRR Gate Freeze");
         m1.phaseId = QStringLiteral("phase-a");
         m1.gateCode = QStringLiteral("SRR");
+        m1.milestoneType = QStringLiteral("Gate");
         m1.targetDate = QStringLiteral("2026-11-18");
         m1.status = QStringLiteral("Completed");
         m1.owner = QStringLiteral("Dr. Elena Vance");
@@ -512,6 +513,7 @@ int main(int argc, char* argv[]) {
         m2.title = QStringLiteral("Chassis Proto Delivery");
         m2.phaseId = QStringLiteral("phase-b");
         m2.gateCode = QStringLiteral("PDR");
+        m2.milestoneType = QStringLiteral("Delivery");
         m2.targetDate = QStringLiteral("2026-12-05");
         m2.status = QStringLiteral("Missed");
         m2.owner = QStringLiteral("Carlos Mendez");
@@ -523,6 +525,7 @@ int main(int argc, char* argv[]) {
         m3.title = QStringLiteral("Avionics Bench Integration");
         m3.phaseId = QStringLiteral("phase-c");
         m3.gateCode = QStringLiteral("CDR");
+        m3.milestoneType = QStringLiteral("Release");
         m3.targetDate = QStringLiteral("2026-12-28");
         m3.status = QStringLiteral("Active");
         m3.owner = QStringLiteral("Sofia Almeida");
@@ -534,6 +537,7 @@ int main(int argc, char* argv[]) {
         m4.title = QStringLiteral("Critical Design Review (CDR)");
         m4.phaseId = QStringLiteral("phase-c");
         m4.gateCode = QStringLiteral("CDR");
+        m4.milestoneType = QStringLiteral("Gate");
         m4.targetDate = QStringLiteral("2027-01-20");
         m4.status = QStringLiteral("AtRisk");
         m4.owner = QStringLiteral("Dr. Elena Vance");
@@ -545,6 +549,7 @@ int main(int argc, char* argv[]) {
         m5.title = QStringLiteral("Field Validation Readiness (TRR)");
         m5.phaseId = QStringLiteral("phase-d");
         m5.gateCode = QStringLiteral("TRR");
+        m5.milestoneType = QStringLiteral("Compliance");
         m5.targetDate = QStringLiteral("2027-02-18");
         m5.status = QStringLiteral("Planned");
         m5.owner = QStringLiteral("Liam Patel");
@@ -556,6 +561,7 @@ int main(int argc, char* argv[]) {
         mbms.title = QStringLiteral("BMS EVT Pack Freeze");
         mbms.phaseId = QStringLiteral("phase-c");
         mbms.gateCode = QStringLiteral("CDR");
+        mbms.milestoneType = QStringLiteral("Release");
         mbms.targetDate = QStringLiteral("2026-12-22");
         mbms.status = QStringLiteral("AtRisk");
         mbms.owner = QStringLiteral("Liam Patel");
@@ -595,6 +601,7 @@ int main(int argc, char* argv[]) {
         Requirement sec1;
         sec1.id = QStringLiteral("ROV-SEC-001");
         sec1.specId = QStringLiteral("ROV-SPEC-002");
+        sec1.specLevel = QStringLiteral("SyRS");
         sec1.itemKind = QStringLiteral("Heading");
         sec1.title = QStringLiteral("System Mobility & Power Architecture");
         sec1.owner = QStringLiteral("Dr. Elena Vance");
@@ -603,6 +610,7 @@ int main(int argc, char* argv[]) {
         Requirement sec2;
         sec2.id = QStringLiteral("ROV-SEC-002");
         sec2.specId = QStringLiteral("ROV-SPEC-002");
+        sec2.specLevel = QStringLiteral("SyRS");
         sec2.itemKind = QStringLiteral("Heading");
         sec2.title = QStringLiteral("Autonomy, Safety & Environmental Envelope");
         sec2.owner = QStringLiteral("Dr. Elena Vance");
@@ -611,6 +619,7 @@ int main(int argc, char* argv[]) {
         Requirement r1;
         r1.id = QStringLiteral("ROV-REQ-001");
         r1.specId = QStringLiteral("ROV-SPEC-002");
+        r1.specLevel = QStringLiteral("SyRS");
         r1.parentReqId = QStringLiteral("ROV-SEC-001");
         r1.title = QStringLiteral("Nominal Cruise Speed & Gradeability");
         r1.version = QStringLiteral("1.0");
@@ -639,6 +648,7 @@ int main(int argc, char* argv[]) {
         Requirement r2;
         r2.id = QStringLiteral("ROV-REQ-002");
         r2.specId = QStringLiteral("ROV-SPEC-002");
+        r2.specLevel = QStringLiteral("SyRS");
         r2.parentReqId = QStringLiteral("ROV-SEC-002");
         r2.title = QStringLiteral("Emergency Stop Disconnect Latency");
         r2.version = QStringLiteral("1.0");
@@ -660,6 +670,7 @@ int main(int argc, char* argv[]) {
         Requirement r3;
         r3.id = QStringLiteral("ROV-REQ-003");
         r3.specId = QStringLiteral("ROV-SPEC-002");
+        r3.specLevel = QStringLiteral("SyRS");
         r3.parentReqId = QStringLiteral("ROV-SEC-002");
         r3.title = QStringLiteral("Dust & Water Ingress Protection");
         r3.version = QStringLiteral("1.0");
@@ -681,6 +692,7 @@ int main(int argc, char* argv[]) {
         Requirement r4;
         r4.id = QStringLiteral("ROV-REQ-004");
         r4.specId = QStringLiteral("ROV-SPEC-001");
+        r4.specLevel = QStringLiteral("StRS");
         r4.title = QStringLiteral("Mission Operational Endurance");
         r4.version = QStringLiteral("1.0");
         r4.baseline = QStringLiteral("ROV-BL-001");
@@ -704,6 +716,7 @@ int main(int argc, char* argv[]) {
         Requirement aviReq1;
         aviReq1.id = QStringLiteral("AVI-REQ-001");
         aviReq1.specId = QStringLiteral("AVI-SPEC-001");
+        aviReq1.specLevel = QStringLiteral("SRS");
         aviReq1.parentReqId = QStringLiteral("ROV-REQ-001");
         aviReq1.title = QStringLiteral("Deterministic CAN-FD Traction Control Loop");
         aviReq1.version = QStringLiteral("1.0");
@@ -787,6 +800,7 @@ int main(int argc, char* argv[]) {
         Requirement r1a;
         r1a.id = QStringLiteral("ROV-REQ-001A");
         r1a.specId = QStringLiteral("ROV-SPEC-002");
+        r1a.specLevel = QStringLiteral("SyRS");
         r1a.parentReqId = QStringLiteral("ROV-REQ-001");
         r1a.title = QStringLiteral("Wheel Slip Torque Limiting");
         r1a.version = QStringLiteral("1.0");
@@ -807,6 +821,7 @@ int main(int argc, char* argv[]) {
         Requirement r5;
         r5.id = QStringLiteral("ROV-REQ-005");
         r5.specId = QStringLiteral("ROV-SPEC-002");
+        r5.specLevel = QStringLiteral("SyRS");
         r5.parentReqId = QStringLiteral("ROV-SEC-002");
         r5.title = QStringLiteral("Legacy 2.4 GHz Analog Video Downlink");
         r5.version = QStringLiteral("1.0");
@@ -825,6 +840,7 @@ int main(int argc, char* argv[]) {
         Requirement r6;
         r6.id = QStringLiteral("ROV-REQ-006");
         r6.specId = QStringLiteral("ROV-SPEC-002");
+        r6.specLevel = QStringLiteral("SyRS");
         r6.parentReqId = QStringLiteral("ROV-SEC-002");
         r6.title = QStringLiteral("Auxiliary 24V NiMH Telemetry Pack");
         r6.version = QStringLiteral("1.0");
@@ -843,6 +859,7 @@ int main(int argc, char* argv[]) {
         Requirement aviReq2;
         aviReq2.id = QStringLiteral("AVI-REQ-002");
         aviReq2.specId = QStringLiteral("AVI-SPEC-002");
+        aviReq2.specLevel = QStringLiteral("ICD");
         aviReq2.parentReqId = QStringLiteral("AVI-REQ-001");
         aviReq2.title = QStringLiteral("24-Pin Umbilical & CAN-FD Harness Pinout");
         aviReq2.version = QStringLiteral("1.0");
@@ -862,10 +879,41 @@ int main(int argc, char* argv[]) {
         aviReq2.tags = {QStringLiteral("icd"), QStringLiteral("harness")};
         must(ws.saveRequirement(pAvi, aviReq2), QStringLiteral("save AVI-REQ-002"));
 
+        // Cybersecurity / Security requirement (ISO/SAE 21434)
+        Requirement aviReq3;
+        aviReq3.id = QStringLiteral("AVI-REQ-003");
+        aviReq3.specId = QStringLiteral("AVI-SPEC-001");
+        aviReq3.specLevel = QStringLiteral("SRS");
+        aviReq3.parentReqId = QStringLiteral("AVI-REQ-001");
+        aviReq3.title = QStringLiteral("Authenticated CAN-FD Command Frames & Secure Boot Verification");
+        aviReq3.version = QStringLiteral("1.0");
+        aviReq3.status = QStringLiteral("Approved");
+        aviReq3.reqType = QStringLiteral("Security");
+        aviReq3.discipline = QStringLiteral("Firmware");
+        aviReq3.subsystem = QStringLiteral("Communications");
+        aviReq3.priority = QStringLiteral("Must");
+        aviReq3.riskLevel = QStringLiteral("High");
+        aviReq3.safetyLevel = QStringLiteral("ASIL-B");
+        aviReq3.statement = QStringLiteral("The flight computer SHALL verify SecOC AES-128-CMAC authentication tags on traction command frames and reject unsigned firmware images at boot.");
+        aviReq3.rationale = QStringLiteral("Prevents spoofed CAN-FD torque injection or unauthorized diagnostic flashing over 5.8 GHz telemetry links.");
+        aviReq3.acceptanceThreshold = {QStringLiteral("128"), QStringLiteral("== 128"), QStringLiteral("bit MAC")};
+        aviReq3.verificationMethods = {QStringLiteral("Test"), QStringLiteral("Analysis")};
+        aviReq3.owner = QStringLiteral("Sofia Almeida");
+        aviReq3.approver = QStringLiteral("Dr. Elena Vance");
+        aviReq3.approvedAt = QStringLiteral("2026-12-09T11:30:00Z");
+        aviReq3.tags = {QStringLiteral("security"), QStringLiteral("secoc"), QStringLiteral("iso21434")};
+        aviReq3.typeFields.insert(QStringLiteral("threat_scenario"),
+                                  QStringLiteral("Spoofed CAN-FD traction command injection or unauthorized OTA firmware write"));
+        aviReq3.typeFields.insert(QStringLiteral("cal_level"), QStringLiteral("CAL-3"));
+        aviReq3.typeFields.insert(QStringLiteral("security_control"),
+                                  QStringLiteral("SecOC AES-128-CMAC frame authentication + ECDSA-P256 hardware secure boot"));
+        must(ws.saveRequirement(pAvi, aviReq3), QStringLiteral("save AVI-REQ-003"));
+
         // 3rd-level child in BMS: ROV-REQ-001 -> AVI-REQ-001 -> BMS-REQ-001
         Requirement bmsReq1;
         bmsReq1.id = QStringLiteral("BMS-REQ-001");
         bmsReq1.specId = QStringLiteral("BMS-SPEC-001");
+        bmsReq1.specLevel = QStringLiteral("HRS");
         bmsReq1.parentReqId = QStringLiteral("AVI-REQ-001");
         bmsReq1.title = QStringLiteral("14S Cell Over-Voltage & Over-Temp Contactor Trip");
         bmsReq1.version = QStringLiteral("1.0");
@@ -890,6 +938,7 @@ int main(int argc, char* argv[]) {
         Requirement bmsReq2;
         bmsReq2.id = QStringLiteral("BMS-REQ-002");
         bmsReq2.specId = QStringLiteral("BMS-SPEC-001");
+        bmsReq2.specLevel = QStringLiteral("HRS");
         bmsReq2.parentReqId = QStringLiteral("BMS-REQ-001");
         bmsReq2.title = QStringLiteral("Passive Cell Balancing Bleed Current");
         bmsReq2.version = QStringLiteral("1.0");
@@ -911,6 +960,7 @@ int main(int argc, char* argv[]) {
         Requirement mechReq1;
         mechReq1.id = QStringLiteral("MECH-REQ-001");
         mechReq1.specId = QStringLiteral("MECH-SPEC-001");
+        mechReq1.specLevel = QStringLiteral("Rules");
         mechReq1.parentReqId = QStringLiteral("ROV-REQ-003");
         mechReq1.title = QStringLiteral("EN ISO 13849-1 Chassis Structural Safety Factor");
         mechReq1.version = QStringLiteral("1.0");
@@ -933,6 +983,7 @@ int main(int argc, char* argv[]) {
         Requirement mechReq2;
         mechReq2.id = QStringLiteral("MECH-REQ-002");
         mechReq2.specId = QStringLiteral("MECH-SPEC-001");
+        mechReq2.specLevel = QStringLiteral("Rules");
         mechReq2.parentReqId = QStringLiteral("MECH-REQ-001");
         mechReq2.title = QStringLiteral("CNC Bearing Bore Tolerance & Type III Anodizing");
         mechReq2.version = QStringLiteral("1.0");
@@ -1217,7 +1268,9 @@ int main(int argc, char* argv[]) {
         bug1.discipline = QStringLiteral("Electrical");
         bug1.subsystem = QStringLiteral("PowerSystem");
         bug1.filedAgainst = QStringLiteral("BMS Rev A Hardware");
-        bug1.foundIn = QStringLiteral("BMS-EVT-01");
+        bug1.foundIn = QStringLiteral("BMS-BLD-001");
+        bug1.detectionPhase = QStringLiteral("Bench / HIL");
+        bug1.reproducibility = QStringLiteral("Always (100%)");
         bug1.status = QStringLiteral("InProgress");
         bug1.resolution = QStringLiteral("Unresolved");
         bug1.priority = QStringLiteral("P1-Critical");
@@ -1272,6 +1325,13 @@ int main(int argc, char* argv[]) {
         WorkItem ecr;
         ecr.id = QStringLiteral("MECH-ECR-001");
         ecr.workItemType = QStringLiteral("ChangeRequest");
+        ecr.changeOrderKind = QStringLiteral("ECR");
+        ecr.changeClass = QStringLiteral("Class I - Major (Form/Fit/Function/Safety)");
+        ecr.changeUrgency = QStringLiteral("Urgent (Next Build)");
+        ecr.affectedBaseline = QStringLiteral("ROV-BL-002");
+        ecr.affectedItems = QStringLiteral("MECH-REQ-001, ROV-REQ-003, ROV-BLD-002");
+        ecr.proposedSolution = QStringLiteral("Replace single-lip groove seal with dual-lip EPDM profile across payload bay lid.");
+        ecr.ccbDecision = QStringLiteral("Pending Review");
         ecr.parentId = QStringLiteral("ROV-EPIC-001");
         ecr.summary = QStringLiteral("ECR-014: Upgrade Payload Bay Seal to Dual-Lip EPDM Gasket");
         ecr.phaseId = QStringLiteral("phase-c");
@@ -1292,6 +1352,68 @@ int main(int argc, char* argv[]) {
         ecr.description = QStringLiteral("Engineering Change Request to improve IP65 seal compression uniformity across corner radii.");
         ecr.tags = {QStringLiteral("ecr"), QStringLiteral("ip65")};
         must(ws.saveWorkItem(pMech, ecr), QStringLiteral("save MECH-ECR-001"));
+
+        WorkItem eco;
+        eco.id = QStringLiteral("BMS-ECO-001");
+        eco.workItemType = QStringLiteral("ChangeRequest");
+        eco.changeOrderKind = QStringLiteral("ECO");
+        eco.changeClass = QStringLiteral("Class I - Major (Form/Fit/Function/Safety)");
+        eco.changeUrgency = QStringLiteral("Emergency (Stop-Ship)");
+        eco.affectedBaseline = QStringLiteral("ROV-BL-002");
+        eco.affectedItems = QStringLiteral("BMS-REQ-001, ROV-FM-001, BMS-BLD-002");
+        eco.proposedSolution = QStringLiteral("Replace freewheeling diode D14 with 36V bidirectional TVS clamp on BMS Rev B PCB.");
+        eco.ccbDecision = QStringLiteral("Approved");
+        eco.ccbDecisionDate = QStringLiteral("2026-12-22");
+        eco.parentId = QStringLiteral("ROV-EPIC-001");
+        eco.summary = QStringLiteral("ECO-009: Replace Freewheeling Diode D14 with 36V Bidirectional TVS Clamp");
+        eco.phaseId = QStringLiteral("phase-c");
+        eco.milestoneId = QStringLiteral("BMS-MS-001");
+        eco.discipline = QStringLiteral("Electrical");
+        eco.subsystem = QStringLiteral("PowerSystem");
+        eco.status = QStringLiteral("Approved");
+        eco.priority = QStringLiteral("P1-Critical");
+        eco.severity = QStringLiteral("Blocker");
+        eco.sprint = QStringLiteral("Sprint-02-CDR-Prep");
+        eco.storyPoints = 3;
+        eco.wsjf = {13, 13, 13, 2};
+        eco.owner = QStringLiteral("Liam Patel");
+        eco.estimatedHours = 8.0;
+        eco.spentHours = 3.0;
+        eco.remainingHours = 5.0;
+        eco.percentComplete = 40;
+        eco.startDate = QStringLiteral("2026-12-21");
+        eco.dueDate = QStringLiteral("2026-12-29");
+        eco.description = QStringLiteral("Approved Engineering Change Order authorizing BMS-PCA-RevB coil clamp rework to close BMS-BUG-001.");
+        eco.tags = {QStringLiteral("eco"), QStringLiteral("safety"), QStringLiteral("bms")};
+        must(ws.saveWorkItem(pBms, eco), QStringLiteral("save BMS-ECO-001"));
+
+        WorkItem bmsCapa;
+        bmsCapa.id = QStringLiteral("BMS-TASK-002");
+        bmsCapa.workItemType = QStringLiteral("Task");
+        bmsCapa.parentId = QStringLiteral("BMS-BUG-001");
+        bmsCapa.summary = QStringLiteral("CAPA: Rework BMS Contactor Clamp (36V TVS) & Verify <= 6.5 ms Trip");
+        bmsCapa.phaseId = QStringLiteral("phase-c");
+        bmsCapa.milestoneId = QStringLiteral("BMS-MS-001");
+        bmsCapa.discipline = QStringLiteral("Electrical");
+        bmsCapa.subsystem = QStringLiteral("PowerSystem");
+        bmsCapa.activityType = QStringLiteral("Prototyping");
+        bmsCapa.deliverable = QStringLiteral("Scope trace proving contactor trip <= 6.5 ms on BMS-BLD-002");
+        bmsCapa.status = QStringLiteral("InProgress");
+        bmsCapa.priority = QStringLiteral("P1-Critical");
+        bmsCapa.severity = QStringLiteral("Blocker");
+        bmsCapa.sprint = QStringLiteral("Sprint-02-CDR-Prep");
+        bmsCapa.storyPoints = 3;
+        bmsCapa.wsjf = {13, 13, 13, 1};
+        bmsCapa.owner = QStringLiteral("Liam Patel");
+        bmsCapa.estimatedHours = 6.0;
+        bmsCapa.spentHours = 2.0;
+        bmsCapa.remainingHours = 4.0;
+        bmsCapa.percentComplete = 35;
+        bmsCapa.startDate = QStringLiteral("2026-12-22");
+        bmsCapa.dueDate = QStringLiteral("2026-12-28");
+        bmsCapa.description = QStringLiteral("Corrective action task resolving blocker defect BMS-BUG-001 per BMS-ECO-001.");
+        bmsCapa.tags = {QStringLiteral("capa"), QStringLiteral("bms")};
+        must(ws.saveWorkItem(pBms, bmsCapa), QStringLiteral("save BMS-TASK-002"));
 
         WorkItem aviTask;
         aviTask.id = QStringLiteral("AVI-TASK-001");
@@ -1507,24 +1629,118 @@ int main(int argc, char* argv[]) {
         tc3.owner = QStringLiteral("Marcus Chen");
         must(ws.saveTestCase(pRoot, tc3), QStringLiteral("save ROV-TC-003"));
 
-        // TestPlans with multiple Builds (EVT & DVT)
+        // SIL TestCase (Software-in-the-Loop) with methodology typeFields
+        TestCase aviTcSil;
+        aviTcSil.id = QStringLiteral("AVI-TC-002");
+        aviTcSil.suiteId = QStringLiteral("ROV-TSUITE-002");
+        aviTcSil.title = QStringLiteral("SIL SecOC Frame Auth & Watchdog Fault-Injection Suite");
+        aviTcSil.status = QStringLiteral("Approved");
+        aviTcSil.importance = QStringLiteral("High");
+        aviTcSil.testLevel = QStringLiteral("Integration");
+        aviTcSil.executionType = QStringLiteral("SIL");
+        aviTcSil.discipline = QStringLiteral("Firmware");
+        aviTcSil.subsystem = QStringLiteral("Communications");
+        aviTcSil.preconditions = QStringLiteral("Compiled SIL target binary mounted inside QEMU/SocketCAN container.");
+        aviTcSil.testEquipment = {QStringLiteral("QEMU ARM Cortex-M7"), QStringLiteral("Virtual SocketCAN Bus")};
+        aviTcSil.estimatedDurationMin = 15;
+        aviTcSil.steps = {
+            {1, QStringLiteral("Inject spoofed CAN-FD torque frame with invalid AES-128-CMAC."), QStringLiteral("Invalid MAC"), QStringLiteral("Frame dropped; security alert counter incremented")},
+            {2, QStringLiteral("Inject 50 ms frame drop + bus-off fault burst."), QStringLiteral("Bus-off 50 ms"), QStringLiteral("Safe-stop latched within <= 15 ms")}
+        };
+        aviTcSil.owner = QStringLiteral("Sofia Almeida");
+        aviTcSil.tags = {QStringLiteral("sil"), QStringLiteral("security"), QStringLiteral("secoc")};
+        aviTcSil.typeFields.insert(QStringLiteral("sil_binary"), QStringLiteral("build/sil/rover_flight_fw_v1.0.0-rc1.elf"));
+        aviTcSil.typeFields.insert(QStringLiteral("sim_environment"), QStringLiteral("Linux x86_64 Docker / QEMU ARM Cortex-M7 / Virtual SocketCAN"));
+        aviTcSil.typeFields.insert(QStringLiteral("fault_injection"), QStringLiteral("CAN bus-off, spoofed SecOC MAC tag, 50 ms frame drop"));
+        must(ws.saveTestCase(pAvi, aviTcSil), QStringLiteral("save AVI-TC-002"));
+
+        // MIL TestCase (Model-in-the-Loop) with methodology typeFields
+        TestCase bmsTcMil;
+        bmsTcMil.id = QStringLiteral("BMS-TC-002");
+        bmsTcMil.suiteId = QStringLiteral("BMS-TSUITE-001");
+        bmsTcMil.title = QStringLiteral("MIL 14S Thermal Runaway & Passive Balancing Plant Co-Simulation");
+        bmsTcMil.status = QStringLiteral("Approved");
+        bmsTcMil.importance = QStringLiteral("High");
+        bmsTcMil.testLevel = QStringLiteral("Unit");
+        bmsTcMil.executionType = QStringLiteral("MIL");
+        bmsTcMil.discipline = QStringLiteral("Electrical");
+        bmsTcMil.subsystem = QStringLiteral("PowerSystem");
+        bmsTcMil.preconditions = QStringLiteral("14S LiFePO4 electro-thermal Simulink plant model checked out at clean baseline.");
+        bmsTcMil.testEquipment = {QStringLiteral("MATLAB/Simulink R2025a"), QStringLiteral("Simscape Battery")};
+        bmsTcMil.estimatedDurationMin = 20;
+        bmsTcMil.steps = {
+            {1, QStringLiteral("Simulate 200 mA passive bleed on imbalanced Cell 4 at 55 C ambient."), QStringLiteral("I_bleed = 200 mA"), QStringLiteral("Bleed resistor junction <= 105 C; convergence < 90 min")},
+            {2, QStringLiteral("Inject cell-7 thermal spike to 62 C into plant model."), QStringLiteral("T_cell7 = 62 C"), QStringLiteral("Contactor trip command asserted in <= 10 ms")}
+        };
+        bmsTcMil.owner = QStringLiteral("Liam Patel");
+        bmsTcMil.tags = {QStringLiteral("mil"), QStringLiteral("thermal"), QStringLiteral("bms")};
+        bmsTcMil.typeFields.insert(QStringLiteral("model_ref"), QStringLiteral("models/bms_14s_thermal_plant_v2.1.slx @ git:7f3c91a"));
+        bmsTcMil.typeFields.insert(QStringLiteral("sim_tool"), QStringLiteral("MATLAB/Simulink R2025a / Simscape Battery"));
+        bmsTcMil.typeFields.insert(QStringLiteral("solver_config"), QStringLiteral("Fixed-step ode4 (Runge-Kutta), dt = 1 ms"));
+        must(ws.saveTestCase(pBms, bmsTcMil), QStringLiteral("save BMS-TC-002"));
+
+        // First-class TestBuild artifacts (shared across TestPlans and TestExecutions)
+        TestBuild rovBld1;
+        rovBld1.id = QStringLiteral("ROV-BLD-001");
+        rovBld1.name = QStringLiteral("EVT Prototype v0.8");
+        rovBld1.hardwareRev = QStringLiteral("PCA Rev A");
+        rovBld1.firmwareRev = QStringLiteral("FW 0.8.2");
+        rovBld1.releaseDate = QStringLiteral("2026-12-15");
+        rovBld1.status = QStringLiteral("Active");
+        rovBld1.notes = QStringLiteral("Initial bench and ramp validation");
+        rovBld1.tags = {QStringLiteral("evt"), QStringLiteral("bench")};
+        must(ws.saveTestBuild(pRoot, rovBld1), QStringLiteral("save ROV-BLD-001"));
+
+        TestBuild rovBld2;
+        rovBld2.id = QStringLiteral("ROV-BLD-002");
+        rovBld2.name = QStringLiteral("DVT Pre-Prod v1.0-rc1");
+        rovBld2.hardwareRev = QStringLiteral("PCA Rev B");
+        rovBld2.firmwareRev = QStringLiteral("FW 1.0.0-rc1");
+        rovBld2.releaseDate = QStringLiteral("2027-01-10");
+        rovBld2.status = QStringLiteral("Planned");
+        rovBld2.notes = QStringLiteral("TVS clamp fix & dual-lip EPDM seal (shared across Rover & BMS DVT plans)");
+        rovBld2.tags = {QStringLiteral("dvt"), QStringLiteral("rc1")};
+        must(ws.saveTestBuild(pRoot, rovBld2), QStringLiteral("save ROV-BLD-002"));
+
+        TestBuild bmsBld1;
+        bmsBld1.id = QStringLiteral("BMS-BLD-001");
+        bmsBld1.name = QStringLiteral("BMS EVT Rev A");
+        bmsBld1.hardwareRev = QStringLiteral("BMS-PCA-RevA");
+        bmsBld1.firmwareRev = QStringLiteral("BMS-FW-0.8.2");
+        bmsBld1.releaseDate = QStringLiteral("2026-12-16");
+        bmsBld1.status = QStringLiteral("Active");
+        bmsBld1.notes = QStringLiteral("Initial EVT pack");
+        bmsBld1.tags = {QStringLiteral("bms"), QStringLiteral("evt")};
+        must(ws.saveTestBuild(pBms, bmsBld1), QStringLiteral("save BMS-BLD-001"));
+
+        TestBuild bmsBld2;
+        bmsBld2.id = QStringLiteral("BMS-BLD-002");
+        bmsBld2.name = QStringLiteral("BMS DVT Rev B");
+        bmsBld2.hardwareRev = QStringLiteral("BMS-PCA-RevB");
+        bmsBld2.firmwareRev = QStringLiteral("BMS-FW-1.0.0");
+        bmsBld2.releaseDate = QStringLiteral("2027-01-08");
+        bmsBld2.status = QStringLiteral("Planned");
+        bmsBld2.notes = QStringLiteral("TVS clamp rework per BMS-ECO-001");
+        bmsBld2.tags = {QStringLiteral("bms"), QStringLiteral("dvt")};
+        must(ws.saveTestBuild(pBms, bmsBld2), QStringLiteral("save BMS-BLD-002"));
+
+        // TestPlans referencing first-class TestBuild IDs (ROV-BLD-002 shared across plans!)
         TestPlan tp1;
         tp1.id = QStringLiteral("ROV-TPLAN-001");
         tp1.title = QStringLiteral("Rover MK-IV EVT/DVT Qualification Plan");
         tp1.milestoneId = QStringLiteral("ROV-MS-003");
-        tp1.scope = QStringLiteral("System mobility, E-Stop safety, CAN-FD protocol, and IP65 mechanical verification.");
+        tp1.scope = QStringLiteral("System mobility, E-Stop safety, CAN-FD protocol, SIL security, and IP65 mechanical verification.");
         tp1.entryCriteria = QStringLiteral("Bench harness bring-up complete; firmware >= v0.8.2.");
         tp1.exitCriteria = QStringLiteral("100% safety tests Pass; zero open Blocker defects.");
-        tp1.builds = {
-            {QStringLiteral("BUILD-EVT-01"), QStringLiteral("EVT Prototype v0.8"), QStringLiteral("2026-12-15"),
-             QStringLiteral("PCA Rev A"), QStringLiteral("FW 0.8.2"), QStringLiteral("Initial bench and ramp validation")},
-            {QStringLiteral("BUILD-DVT-01"), QStringLiteral("DVT Pre-Prod v1.0-rc1"), QStringLiteral("2027-01-10"),
-             QStringLiteral("PCA Rev B"), QStringLiteral("FW 1.0.0-rc1"), QStringLiteral("TVS clamp fix & dual-lip EPDM seal")}
+        tp1.buildIds = {
+            QStringLiteral("ROV-BLD-001"),
+            QStringLiteral("ROV-BLD-002")
         };
         tp1.testCaseIds = {
             QStringLiteral("ROV-TC-001"),
             QStringLiteral("ROV-TC-002"),
             QStringLiteral("AVI-TC-001"),
+            QStringLiteral("AVI-TC-002"),
             QStringLiteral("MECH-TC-001")
         };
         tp1.owner = QStringLiteral("Sofia Almeida");
@@ -1535,15 +1751,14 @@ int main(int argc, char* argv[]) {
         tpBms.title = QStringLiteral("BMS 14S Protection & Balancing Plan");
         tpBms.milestoneId = QStringLiteral("BMS-MS-001");
         tpBms.scope = QStringLiteral("OV/OT hardware safety trip and passive balancing thermal verification.");
-        tpBms.entryCriteria = QStringLiteral("BMS-EVT-01 board populated and calibrated.");
+        tpBms.entryCriteria = QStringLiteral("BMS-BLD-001 board populated and calibrated.");
         tpBms.exitCriteria = QStringLiteral("Trip latency <= 10.0 ms verified across all 14 channels.");
-        tpBms.builds = {
-            {QStringLiteral("BMS-EVT-01"), QStringLiteral("BMS EVT Rev A"), QStringLiteral("2026-12-16"),
-             QStringLiteral("BMS-PCA-RevA"), QStringLiteral("BMS-FW-0.8.2"), QStringLiteral("Initial EVT pack")},
-            {QStringLiteral("BMS-DVT-01"), QStringLiteral("BMS DVT Rev B"), QStringLiteral("2027-01-08"),
-             QStringLiteral("BMS-PCA-RevB"), QStringLiteral("BMS-FW-1.0.0"), QStringLiteral("TVS clamp rework")}
+        tpBms.buildIds = {
+            QStringLiteral("BMS-BLD-001"),
+            QStringLiteral("BMS-BLD-002"),
+            QStringLiteral("ROV-BLD-002") // Shared vehicle DVT build across plans
         };
-        tpBms.testCaseIds = {QStringLiteral("BMS-TC-001")};
+        tpBms.testCaseIds = {QStringLiteral("BMS-TC-001"), QStringLiteral("BMS-TC-002")};
         tpBms.owner = QStringLiteral("Liam Patel");
         must(ws.saveTestPlan(pBms, tpBms), QStringLiteral("save BMS-TPLAN-001"));
 
@@ -1553,7 +1768,7 @@ int main(int argc, char* argv[]) {
         ex1.testPlanId = QStringLiteral("ROV-TPLAN-001");
         ex1.testCaseId = QStringLiteral("ROV-TC-001");
         ex1.testCaseVersion = QStringLiteral("1.0");
-        ex1.buildId = QStringLiteral("BUILD-EVT-01");
+        ex1.buildId = QStringLiteral("ROV-BLD-001");
         ex1.executedBy = QStringLiteral("Marcus Chen");
         ex1.executedAt = QStringLiteral("2026-12-18T15:30:00Z");
         ex1.actualDurationMin = 32;
@@ -1561,9 +1776,9 @@ int main(int argc, char* argv[]) {
         ex1.environmentUsed = QStringLiteral("Outdoor Gravel Track, 21 C, Dry");
         ex1.overallStatus = QStringLiteral("Pass");
         ex1.stepResults = {
-            {1, QStringLiteral("Pass"), QStringLiteral("Sustained cruise logged via RTK-GPS"), QStringLiteral("4.52 m/s"), QStringLiteral("Nominal")},
-            {2, QStringLiteral("Pass"), QStringLiteral("Climbed 20 deg ramp cleanly"), QStringLiteral("4.31 m/s"), QStringLiteral("Peak motor temp 49 C")},
-            {3, QStringLiteral("Pass"), QStringLiteral("Braked smoothly with zero wheel lockup"), QStringLiteral("2.15 m"), QStringLiteral("Hub seals intact")}
+            {1, QStringLiteral("Pass"), QStringLiteral("Sustained cruise logged via RTK-GPS"), QStringLiteral("4.52 m/s"), QStringLiteral("Nominal"), {}},
+            {2, QStringLiteral("Pass"), QStringLiteral("Climbed 20 deg ramp cleanly"), QStringLiteral("4.31 m/s"), QStringLiteral("Peak motor temp 49 C"), {}},
+            {3, QStringLiteral("Pass"), QStringLiteral("Braked smoothly with zero wheel lockup"), QStringLiteral("2.15 m"), QStringLiteral("Hub seals intact"), {}}
         };
         ex1.summaryNotes = QStringLiteral("All mobility targets met on EVT unit #1.");
         must(ws.saveTestExecution(pRoot, ex1), QStringLiteral("save ROV-TEX-001"));
@@ -1580,7 +1795,7 @@ int main(int argc, char* argv[]) {
         ex2.testPlanId = QStringLiteral("ROV-TPLAN-001");
         ex2.testCaseId = QStringLiteral("ROV-TC-002");
         ex2.testCaseVersion = QStringLiteral("1.0");
-        ex2.buildId = QStringLiteral("BUILD-EVT-01");
+        ex2.buildId = QStringLiteral("ROV-BLD-001");
         ex2.executedBy = QStringLiteral("Sofia Almeida");
         ex2.executedAt = QStringLiteral("2026-12-19T11:20:00Z");
         ex2.actualDurationMin = 22;
@@ -1588,9 +1803,9 @@ int main(int argc, char* argv[]) {
         ex2.environmentUsed = QStringLiteral("HIL Bench Rig #1, 23 C");
         ex2.overallStatus = QStringLiteral("ConditionalPass");
         ex2.stepResults = {
-            {1, QStringLiteral("Pass"), QStringLiteral("48.0 V bus energized"), QStringLiteral("48.02 V"), QStringLiteral("Within tolerance")},
-            {2, QStringLiteral("ConditionalPass"), QStringLiteral("E-Stop tripped within 15 ms margin"), QStringLiteral("13.8 ms"), QStringLiteral("Passes 15 ms spec but tight margin before TVS rework")},
-            {3, QStringLiteral("Pass"), QStringLiteral("CAN-FD fault frame observed"), QStringLiteral("3.2 ms"), QStringLiteral("OK")}
+            {1, QStringLiteral("Pass"), QStringLiteral("48.0 V bus energized"), QStringLiteral("48.02 V"), QStringLiteral("Within tolerance"), {}},
+            {2, QStringLiteral("ConditionalPass"), QStringLiteral("E-Stop tripped within 15 ms margin"), QStringLiteral("13.8 ms"), QStringLiteral("Passes 15 ms spec but tight margin before TVS rework"), {}},
+            {3, QStringLiteral("Pass"), QStringLiteral("CAN-FD fault frame observed"), QStringLiteral("3.2 ms"), QStringLiteral("OK"), {}}
         };
         ex2.summaryNotes = QStringLiteral("ConditionalPass: 13.8 ms satisfies <=15 ms spec; re-verify after TVS clamp rework.");
         must(ws.saveTestExecution(pRoot, ex2), QStringLiteral("save ROV-TEX-002"));
@@ -1600,7 +1815,7 @@ int main(int argc, char* argv[]) {
         exFail.testPlanId = QStringLiteral("BMS-TPLAN-001");
         exFail.testCaseId = QStringLiteral("BMS-TC-001");
         exFail.testCaseVersion = QStringLiteral("1.0");
-        exFail.buildId = QStringLiteral("BMS-EVT-01");
+        exFail.buildId = QStringLiteral("BMS-BLD-001");
         exFail.executedBy = QStringLiteral("Liam Patel");
         exFail.executedAt = QStringLiteral("2026-12-20T14:10:00Z");
         exFail.actualDurationMin = 18;
@@ -1608,9 +1823,9 @@ int main(int argc, char* argv[]) {
         exFail.environmentUsed = QStringLiteral("HIL Bench Rig #2, 23 C");
         exFail.overallStatus = QStringLiteral("Fail");
         exFail.stepResults = {
-            {1, QStringLiteral("Pass"), QStringLiteral("All 14 channels nominal at 3.30 V"), QStringLiteral("3.301 V"), QStringLiteral("Nominal")},
-            {2, QStringLiteral("Fail"), QStringLiteral("Contactor drop-out exceeded 10.0 ms limit"), QStringLiteral("14.2 ms"), QStringLiteral("Logged blocker BMS-BUG-001")},
-            {3, QStringLiteral("Blocked"), QStringLiteral("Skipped OT timing re-test pending TVS clamp rework"), QStringLiteral("N/A"), QStringLiteral("Blocked by Step 2 failure")}
+            {1, QStringLiteral("Pass"), QStringLiteral("All 14 channels nominal at 3.30 V"), QStringLiteral("3.301 V"), QStringLiteral("Nominal"), {}},
+            {2, QStringLiteral("Fail"), QStringLiteral("Contactor drop-out exceeded 10.0 ms limit"), QStringLiteral("14.2 ms"), QStringLiteral("Logged blocker BMS-BUG-001"), {}},
+            {3, QStringLiteral("Blocked"), QStringLiteral("Skipped OT timing re-test pending TVS clamp rework"), QStringLiteral("N/A"), QStringLiteral("Blocked by Step 2 failure"), {}}
         };
         exFail.summaryNotes = QStringLiteral("FAILED Step 2 (14.2 ms > 10.0 ms). Linked to blocker defect BMS-BUG-001.");
         must(ws.saveTestExecution(pBms, exFail), QStringLiteral("save BMS-TEX-001"));
@@ -1620,7 +1835,7 @@ int main(int argc, char* argv[]) {
         exBlocked.testPlanId = QStringLiteral("ROV-TPLAN-001");
         exBlocked.testCaseId = QStringLiteral("MECH-TC-001");
         exBlocked.testCaseVersion = QStringLiteral("1.0");
-        exBlocked.buildId = QStringLiteral("BUILD-EVT-01");
+        exBlocked.buildId = QStringLiteral("ROV-BLD-001");
         exBlocked.executedBy = QStringLiteral("Carlos Mendez");
         exBlocked.executedAt = QStringLiteral("2026-12-21T10:00:00Z");
         exBlocked.actualDurationMin = 10;
@@ -1628,8 +1843,8 @@ int main(int argc, char* argv[]) {
         exBlocked.environmentUsed = QStringLiteral("Environmental Bay #1");
         exBlocked.overallStatus = QStringLiteral("Blocked");
         exBlocked.stepResults = {
-            {1, QStringLiteral("Pass"), QStringLiteral("16 fasteners torqued"), QStringLiteral("5.2 N-m"), QStringLiteral("OK")},
-            {2, QStringLiteral("Blocked"), QStringLiteral("IP65 spray fixture calibration overdue"), QStringLiteral("N/A"), QStringLiteral("Rescheduled for DVT")}
+            {1, QStringLiteral("Pass"), QStringLiteral("16 fasteners torqued"), QStringLiteral("5.2 N-m"), QStringLiteral("OK"), {}},
+            {2, QStringLiteral("Blocked"), QStringLiteral("IP65 spray fixture calibration overdue"), QStringLiteral("N/A"), QStringLiteral("Rescheduled for DVT"), {}}
         };
         exBlocked.summaryNotes = QStringLiteral("Blocked pending IP65 spray rig calibration and ECR-014 dual-lip gasket.");
         must(ws.saveTestExecution(pMech, exBlocked), QStringLiteral("save MECH-TEX-001"));
@@ -1639,22 +1854,23 @@ int main(int argc, char* argv[]) {
         exNotRun.testPlanId = QStringLiteral("ROV-TPLAN-001");
         exNotRun.testCaseId = QStringLiteral("AVI-TC-001");
         exNotRun.testCaseVersion = QStringLiteral("1.0");
-        exNotRun.buildId = QStringLiteral("BUILD-DVT-01");
+        exNotRun.buildId = QStringLiteral("ROV-BLD-002");
         exNotRun.executedBy = QStringLiteral("Sofia Almeida");
         exNotRun.executedAt = QStringLiteral("2026-12-24T09:00:00Z");
         exNotRun.uutId = QStringLiteral("CI-RUNNER-01");
         exNotRun.environmentUsed = QStringLiteral("Linux CI SocketCAN");
         exNotRun.overallStatus = QStringLiteral("NotRun");
         exNotRun.stepResults = {
-            {1, QStringLiteral("NotRun"), QString(), QString(), QStringLiteral("Queued for BUILD-DVT-01")},
-            {2, QStringLiteral("NotRun"), QString(), QString(), QStringLiteral("Queued for BUILD-DVT-01")}
+            {1, QStringLiteral("NotRun"), QString(), QString(), QStringLiteral("Queued for ROV-BLD-002"), {}},
+            {2, QStringLiteral("NotRun"), QString(), QString(), QStringLiteral("Queued for ROV-BLD-002"), {}}
         };
-        exNotRun.summaryNotes = QStringLiteral("Scheduled for DVT build sign-off.");
+        exNotRun.summaryNotes = QStringLiteral("Scheduled for DVT build ROV-BLD-002 sign-off.");
         must(ws.saveTestExecution(pAvi, exNotRun), QStringLiteral("save AVI-TEX-001"));
     }
 
     // =========================================================================
-    // 9. FMEA Analyses (DFMEA, SFMEA, PFMEA) & Items (All APs, CC/SC/Safety)
+    // 9. FMEA Suites (DFMEA, SFMEA, PFMEA) & Failure Modes (All 5 FMEA Types:
+    //    DFMEA, PFMEA, SFMEA, UFMEA, SWFMEA; All APs, CC/SC/Safety)
     // =========================================================================
     {
         FmeaAnalysis faRoot;
@@ -1705,10 +1921,11 @@ int main(int argc, char* argv[]) {
         faBms.scopeBoundaries = QStringLiteral("Cell voltage/temperature sensing, passive balancing, and HV contactor trip.");
         must(ws.saveFmeaAnalysis(pBms, faBms), QStringLiteral("save BMS-FMEA-001"));
 
-        // 1) High AP UNMITIGATED (S=9, O=6, D=7 -> RPN=378, AP=High, Open, Safety, empty recommendedActions)
+        // 1) High AP UNMITIGATED (DFMEA, S=9, O=6, D=7 -> RPN=378, AP=High, Open, Safety, no linked mitigations)
         FmeaItem fm1;
         fm1.id = QStringLiteral("ROV-FM-001");
         fm1.analysisId = QStringLiteral("ROV-FMEA-001");
+        fm1.fmeaType = QStringLiteral("DFMEA");
         fm1.itemComponent = QStringLiteral("E-Stop Hardwire Relay Chain");
         fm1.functionDesc = QStringLiteral("De-energize 48V traction bus within 15 ms on E-Stop press");
         fm1.requirementRef = QStringLiteral("ROV-REQ-002");
@@ -1724,18 +1941,19 @@ int main(int argc, char* argv[]) {
         fm1.occurrence = 6;
         fm1.detectionControls = QStringLiteral("Auxiliary weld-detect contact polled at boot");
         fm1.detection = 7;
-        fm1.recommendedActions = QString(); // Intentionally empty -> triggers unmitigated High-AP warning
-        fm1.actionOwner = QStringLiteral("Liam Patel");
-        fm1.targetDate = QStringLiteral("2027-01-10");
-        fm1.actionStatus = QStringLiteral("Open");
+        fm1.riskStatus = QStringLiteral("Open"); // Intentionally unmitigated -> triggers High-AP warning
+        fm1.typeFields.insert(QStringLiteral("part_drawing_ref"), QStringLiteral("P/N TE-EV200AAANA / Sheet 02-HV-ESTOP"));
+        fm1.typeFields.insert(QStringLiteral("design_interface"), QStringLiteral("48V DC traction bus, 1200 uF inverter bank, -20 C to +55 C"));
+        fm1.typeFields.insert(QStringLiteral("design_verification_ref"), QStringLiteral("Bench Inrush & Contactor Endurance DVP&R v1.2"));
         fm1.comments.append({QStringLiteral("Dr. Elena Vance"), QStringLiteral("2026-12-22T10:00:00Z"),
                              QStringLiteral("HIGH-AP UNMITIGATED: Define precharge interlock & secondary pyro/MOSFET disconnect before CDR.")});
         must(ws.saveFmeaItem(pRoot, fm1), QStringLiteral("save ROV-FM-001"));
 
-        // 2) High AP MITIGATED & VERIFIED (pre S=9, O=5, D=6 -> post S=9, O=2, D=2)
+        // 2) High AP MITIGATED & VERIFIED (DFMEA, pre S=9, O=5, D=6 -> post S=9, O=2, D=2)
         FmeaItem fmBms;
         fmBms.id = QStringLiteral("BMS-FM-001");
         fmBms.analysisId = QStringLiteral("BMS-FMEA-001");
+        fmBms.fmeaType = QStringLiteral("DFMEA");
         fmBms.itemComponent = QStringLiteral("14S Cell Voltage & NTC Supervisor");
         fmBms.functionDesc = QStringLiteral("Detect cell over-voltage (>3.70 V) or over-temp (>60 C) and open HV contactor");
         fmBms.requirementRef = QStringLiteral("BMS-REQ-001");
@@ -1751,21 +1969,21 @@ int main(int argc, char* argv[]) {
         fmBms.occurrence = 5;
         fmBms.detectionControls = QStringLiteral("Periodic CRC check on AFE registers");
         fmBms.detection = 6;
-        fmBms.recommendedActions = QStringLiteral("Add independent hardware window comparator latch + dual NTC voting.");
-        fmBms.actionOwner = QStringLiteral("Liam Patel");
-        fmBms.targetDate = QStringLiteral("2026-12-12");
-        fmBms.actionStatus = QStringLiteral("Verified");
-        fmBms.actionsTaken = QStringLiteral("Implemented hardware window comparator U12 and dual-channel NTC plausibility check in AVI-STORY-001.");
-        fmBms.completionDate = QStringLiteral("2026-12-12");
+        fmBms.riskStatus = QStringLiteral("Mitigated");
+        fmBms.residualRiskNotes = QStringLiteral("Hardware window comparator latch U12 (BMS-MIT-001) and dual-channel NTC plausibility voting (BMS-MIT-002) eliminate single-point MCU deadlock risk; verified via BMS-TC-001.");
         fmBms.postSeverity = 9;
         fmBms.postOccurrence = 2;
         fmBms.postDetection = 2;
+        fmBms.typeFields.insert(QStringLiteral("part_drawing_ref"), QStringLiteral("BMS-PCB-REV-C / LTC6813 + Comparator U12"));
+        fmBms.typeFields.insert(QStringLiteral("design_interface"), QStringLiteral("14S LiFePO4 pack (44.8V nom / 51.1V max), dual NTC sense rails"));
+        fmBms.typeFields.insert(QStringLiteral("design_verification_ref"), QStringLiteral("HIL Fault Injection BMS-TC-001"));
         must(ws.saveFmeaItem(pBms, fmBms), QStringLiteral("save BMS-FM-001"));
 
-        // 3) Medium AP (InProgress, classification = SC)
+        // 3) Medium AP (SFMEA, Mitigating, classification = SC)
         FmeaItem fmAvi;
         fmAvi.id = QStringLiteral("AVI-FM-001");
         fmAvi.analysisId = QStringLiteral("AVI-FMEA-001");
+        fmAvi.fmeaType = QStringLiteral("SFMEA");
         fmAvi.itemComponent = QStringLiteral("CAN-FD 1 Mbps Transceiver");
         fmAvi.functionDesc = QStringLiteral("Deliver wheel torque setpoints every 5 ms");
         fmAvi.requirementRef = QStringLiteral("AVI-REQ-001");
@@ -1781,16 +1999,18 @@ int main(int argc, char* argv[]) {
         fmAvi.occurrence = 3;
         fmAvi.detectionControls = QStringLiteral("50 ms heartbeat timeout monitor");
         fmAvi.detection = 6;
-        fmAvi.recommendedActions = QStringLiteral("Enable CAN-FD bus-off auto-recovery with 20 ms bounded retry.");
-        fmAvi.actionOwner = QStringLiteral("Sofia Almeida");
-        fmAvi.targetDate = QStringLiteral("2026-12-29");
-        fmAvi.actionStatus = QStringLiteral("InProgress");
+        fmAvi.riskStatus = QStringLiteral("Mitigating");
+        fmAvi.residualRiskNotes = QStringLiteral("Bounded CAN-FD bus-off auto-recovery (AVI-MIT-001) in progress; field containment limp-home alert (AVI-MIT-002) planned prior to DVT sign-off.");
+        fmAvi.typeFields.insert(QStringLiteral("operational_mode"), QStringLiteral("Autonomous Slope Traverse / High-Torque Traction"));
+        fmAvi.typeFields.insert(QStringLiteral("interacting_subsystems"), QStringLiteral("Flight Computer (AVI) -> CAN-FD 1 Mbps Backbone -> 6x Wheel Hub Inverters"));
+        fmAvi.typeFields.insert(QStringLiteral("redundancy_failsafe"), QStringLiteral("50 ms heartbeat timeout triggers safe-coast limp-home mode"));
         must(ws.saveFmeaItem(pAvi, fmAvi), QStringLiteral("save AVI-FM-001"));
 
-        // 4) Critical Characteristic (classification = CC) in PFMEA
+        // 4) Critical Characteristic (PFMEA, classification = CC)
         FmeaItem fmMech;
         fmMech.id = QStringLiteral("MECH-FM-001");
         fmMech.analysisId = QStringLiteral("MECH-FMEA-001");
+        fmMech.fmeaType = QStringLiteral("PFMEA");
         fmMech.itemComponent = QStringLiteral("Wheel Hub Bearing Bore");
         fmMech.functionDesc = QStringLiteral("Maintain +/- 0.10 mm concentricity for dual angular contact bearings");
         fmMech.requirementRef = QStringLiteral("MECH-REQ-002");
@@ -1806,21 +2026,21 @@ int main(int argc, char* argv[]) {
         fmMech.occurrence = 4;
         fmMech.detectionControls = QStringLiteral("Go/No-Go plug gauge sampling");
         fmMech.detection = 5;
-        fmMech.recommendedActions = QStringLiteral("Deploy 100% CMM bore inspection on CNC cell #2.");
-        fmMech.actionOwner = QStringLiteral("Carlos Mendez");
-        fmMech.targetDate = QStringLiteral("2026-12-10");
-        fmMech.actionStatus = QStringLiteral("Completed");
-        fmMech.actionsTaken = QStringLiteral("CMM bore inspection routine deployed and signed off.");
-        fmMech.completionDate = QStringLiteral("2026-12-10");
+        fmMech.riskStatus = QStringLiteral("Mitigated");
+        fmMech.residualRiskNotes = QStringLiteral("100% CMM bore inspection routine (MECH-MIT-001) deployed and signed off on CNC cell #2; residual AP reduced to Low.");
         fmMech.postSeverity = 8;
         fmMech.postOccurrence = 2;
         fmMech.postDetection = 2;
+        fmMech.typeFields.insert(QStringLiteral("four_m_category"), QStringLiteral("Machine"));
+        fmMech.typeFields.insert(QStringLiteral("workstation_tooling"), QStringLiteral("CNC Cell #2 — 5-Axis Mill + Finishing Boring Bar #07"));
+        fmMech.typeFields.insert(QStringLiteral("process_characteristic"), QStringLiteral("Bearing bore diameter & concentricity +/- 0.10 mm"));
         must(ws.saveFmeaItem(pMech, fmMech), QStringLiteral("save MECH-FM-001"));
 
-        // 5) Low AP (Completed, classification = None)
+        // 5) Low AP (DFMEA, Accepted ALARP, classification = None)
         FmeaItem fmLow;
         fmLow.id = QStringLiteral("ROV-FM-002");
         fmLow.analysisId = QStringLiteral("ROV-FMEA-001");
+        fmLow.fmeaType = QStringLiteral("DFMEA");
         fmLow.itemComponent = QStringLiteral("Payload Rail M4 Mounting Bolts");
         fmLow.functionDesc = QStringLiteral("Retain auxiliary sensor mast under vibration");
         fmLow.failureMode = QStringLiteral("Fastener vibration back-out");
@@ -1835,18 +2055,177 @@ int main(int argc, char* argv[]) {
         fmLow.occurrence = 2;
         fmLow.detectionControls = QStringLiteral("Visual torque-stripe inspection");
         fmLow.detection = 3;
-        fmLow.recommendedActions = QStringLiteral("Apply Loctite 243 threadlocker per assembly SOP-04.");
-        fmLow.actionOwner = QStringLiteral("Carlos Mendez");
-        fmLow.targetDate = QStringLiteral("2026-12-01");
-        fmLow.actionStatus = QStringLiteral("Completed");
-        fmLow.actionsTaken = QStringLiteral("SOP-04 updated with Loctite 243 and torque-stripe verification.");
-        fmLow.completionDate = QStringLiteral("2026-12-01");
+        fmLow.riskStatus = QStringLiteral("Accepted");
+        fmLow.residualRiskNotes = QStringLiteral("Residual risk ALARP accepted after Loctite 243 threadlocker and torque-stripe verification (ROV-MIT-001) were mandated in SOP-04.");
+        fmLow.typeFields.insert(QStringLiteral("part_drawing_ref"), QStringLiteral("MECH-CAD-044 / M4x12 ISO 4762 A4-80"));
+        fmLow.typeFields.insert(QStringLiteral("design_interface"), QStringLiteral("6061-T6 Payload Rail under 4g random field vibration"));
+        fmLow.typeFields.insert(QStringLiteral("design_verification_ref"), QStringLiteral("Random Vibration Sweep Test ROV-VIB-01"));
         must(ws.saveFmeaItem(pRoot, fmLow), QStringLiteral("save ROV-FM-002"));
+
+        // 6) Use / Human Factors FMEA (UFMEA, Medium AP -> Mitigated Low AP, Safety)
+        FmeaItem fmUse;
+        fmUse.id = QStringLiteral("ROV-FM-003");
+        fmUse.analysisId = QStringLiteral("ROV-FMEA-001");
+        fmUse.fmeaType = QStringLiteral("UFMEA");
+        fmUse.itemComponent = QStringLiteral("Emergency-Stop Switch & 48V Maintenance Connector");
+        fmUse.functionDesc = QStringLiteral("Allow field operator to halt rover or disconnect 48V service plug safely without error");
+        fmUse.requirementRef = QStringLiteral("ROV-REQ-002");
+        fmUse.failureMode = QStringLiteral("Operator presses adjacent power toggle or forces service plug reversed under emergency stress");
+        fmUse.effectLocal = QStringLiteral("Delayed emergency halt or partial maintenance connector seating");
+        fmUse.effectSystem = QStringLiteral("48V traction bus remains energized during maintenance approach");
+        fmUse.effectEndUser = QStringLiteral("Operator crush or 48V arc-flash burn hazard");
+        fmUse.severity = 8;
+        fmUse.classification = QStringLiteral("Safety");
+        fmUse.failureCause = QStringLiteral("Tight switch spacing, low-contrast legend in dusk light, and insulated-glove operation");
+        fmUse.failureMechanism = QStringLiteral("Perception slip and action error under emergency cognitive load");
+        fmUse.preventionControls = QStringLiteral("Recessed yellow guard around red E-Stop mushroom + keyed Deutsch HV plug");
+        fmUse.occurrence = 3;
+        fmUse.detectionControls = QStringLiteral("Pre-deployment usability drill and HVIL continuity check");
+        fmUse.detection = 5;
+        fmUse.riskStatus = QStringLiteral("Mitigated");
+        fmUse.residualRiskNotes = QStringLiteral("High-contrast backlit E-Stop placard, mechanical keyed HV service plug, and tactile guard verified in field usability walkthrough (ROV-MIT-002).");
+        fmUse.postSeverity = 8;
+        fmUse.postOccurrence = 1;
+        fmUse.postDetection = 2;
+        fmUse.typeFields.insert(QStringLiteral("user_profile"), QStringLiteral("Field operator & maintenance technician (gloved hands)"));
+        fmUse.typeFields.insert(QStringLiteral("use_error_category"), QStringLiteral("Action"));
+        fmUse.typeFields.insert(QStringLiteral("use_environment"), QStringLiteral("Low light, rain, fine dust, emergency stop stress"));
+        fmUse.typeFields.insert(QStringLiteral("hmi_control_if"), QStringLiteral("Keyed Deutsch HV connector, red-on-yellow recessed E-Stop mushroom, high-contrast IFU placard"));
+        must(ws.saveFmeaItem(pRoot, fmUse), QStringLiteral("save ROV-FM-003"));
+
+        // 7) Software / Firmware FMEA (SWFMEA, Medium AP, Mitigating, SC)
+        FmeaItem fmSw;
+        fmSw.id = QStringLiteral("AVI-FM-002");
+        fmSw.analysisId = QStringLiteral("AVI-FMEA-001");
+        fmSw.fmeaType = QStringLiteral("SWFMEA");
+        fmSw.itemComponent = QStringLiteral("CAN-FD Watchdog & Autonomy State Machine");
+        fmSw.functionDesc = QStringLiteral("Monitor 5 ms torque-loop heartbeat and command Safe-Stop within 15 ms on fault");
+        fmSw.requirementRef = QStringLiteral("AVI-REQ-001");
+        fmSw.failureMode = QStringLiteral("Priority inversion delays watchdog service task past 15 ms safety deadline");
+        fmSw.effectLocal = QStringLiteral("Missed safety-supervisor deadline and stalled state transition");
+        fmSw.effectSystem = QStringLiteral("Stale wheel torque setpoint held on CAN-FD bus until hardware watchdog trips");
+        fmSw.effectEndUser = QStringLiteral("Delayed autonomous halt near obstacle");
+        fmSw.severity = 8;
+        fmSw.classification = QStringLiteral("SC");
+        fmSw.failureCause = QStringLiteral("Unbounded LiDAR point-cloud callback contends for mutex shared with CAN-FD safety supervisor");
+        fmSw.failureMechanism = QStringLiteral("Priority inversion / lock contention");
+        fmSw.preventionControls = QStringLiteral("Static RTOS priority ceiling and MISRA-C static analysis");
+        fmSw.occurrence = 3;
+        fmSw.detectionControls = QStringLiteral("CI deterministic jitter test and external hardware window watchdog");
+        fmSw.detection = 5;
+        fmSw.riskStatus = QStringLiteral("Mitigating");
+        fmSw.residualRiskNotes = QStringLiteral("Lock-free ring buffer and dedicated high-priority CAN-FD watchdog supervisor task implemented under AVI-MIT-001; pending final DVT jitter sign-off.");
+        fmSw.typeFields.insert(QStringLiteral("sw_module"), QStringLiteral("can_watchdog_fsm.cpp / AVI_SAFETY_MCU_v1.4"));
+        fmSw.typeFields.insert(QStringLiteral("sw_fault_type"), QStringLiteral("Timing / Deadline Miss"));
+        fmSw.typeFields.insert(QStringLiteral("integrity_level"), QStringLiteral("ASIL-B"));
+        must(ws.saveFmeaItem(pAvi, fmSw), QStringLiteral("save AVI-FM-002"));
+
+        // First-class FmeaMitigation Register (showcases M:N: BMS-FM-001 & AVI-FM-001 each have 2 mitigations)
+        FmeaMitigation mitBms1;
+        mitBms1.id = QStringLiteral("BMS-MIT-001");
+        mitBms1.title = QStringLiteral("Add Independent Hardware Window Comparator Latch (U12)");
+        mitBms1.mitigationType = QStringLiteral("Prevention");
+        mitBms1.controlStrategy = QStringLiteral("ProtectiveMeasure");
+        mitBms1.recommendedAction = QStringLiteral("Add independent hardware window comparator latch U12 driving the HV contactor interlock independent of MCU firmware.");
+        mitBms1.owner = QStringLiteral("Liam Patel");
+        mitBms1.targetDate = QStringLiteral("2026-12-12");
+        mitBms1.status = QStringLiteral("Verified");
+        mitBms1.actionsTaken = QStringLiteral("Implemented hardware window comparator U12 in AVI-STORY-001; trips contactor directly without MCU involvement.");
+        mitBms1.completionDate = QStringLiteral("2026-12-12");
+        mitBms1.verificationNotes = QStringLiteral("Verified on HIL bench via BMS-TC-001 (cell OV/OT trips hardware latch reliably).");
+        mitBms1.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("bms"), QStringLiteral("safety")};
+        must(ws.saveFmeaMitigation(pBms, mitBms1), QStringLiteral("save BMS-MIT-001"));
+
+        FmeaMitigation mitBms2;
+        mitBms2.id = QStringLiteral("BMS-MIT-002");
+        mitBms2.title = QStringLiteral("Dual-Channel NTC Temperature Plausibility Voting");
+        mitBms2.mitigationType = QStringLiteral("Detection");
+        mitBms2.controlStrategy = QStringLiteral("InspectionTest");
+        mitBms2.recommendedAction = QStringLiteral("Implement dual-channel NTC sensor cross-check and plausibility voting across pack modules to detect sensor drift or SPI lockup.");
+        mitBms2.owner = QStringLiteral("Liam Patel");
+        mitBms2.targetDate = QStringLiteral("2026-12-12");
+        mitBms2.status = QStringLiteral("Verified");
+        mitBms2.actionsTaken = QStringLiteral("Added dual-channel NTC plausibility monitor and hardware comparator voting in AVI-STORY-001.");
+        mitBms2.completionDate = QStringLiteral("2026-12-12");
+        mitBms2.verificationNotes = QStringLiteral("Confirmed hardware OT latch trip at 62 C equivalent in BMS-TC-001 Step 3.");
+        mitBms2.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("bms"), QStringLiteral("ntc")};
+        must(ws.saveFmeaMitigation(pBms, mitBms2), QStringLiteral("save BMS-MIT-002"));
+
+        FmeaMitigation mitAvi1;
+        mitAvi1.id = QStringLiteral("AVI-MIT-001");
+        mitAvi1.title = QStringLiteral("Enable CAN-FD Bus-Off Auto-Recovery with 20 ms Bounded Retry");
+        mitAvi1.mitigationType = QStringLiteral("SeverityReduction");
+        mitAvi1.controlStrategy = QStringLiteral("ProtectiveMeasure");
+        mitAvi1.recommendedAction = QStringLiteral("Enable CAN-FD bus-off auto-recovery with 20 ms bounded retry and error-passive telemetry counters.");
+        mitAvi1.owner = QStringLiteral("Sofia Almeida");
+        mitAvi1.targetDate = QStringLiteral("2026-12-29");
+        mitAvi1.status = QStringLiteral("InProgress");
+        mitAvi1.actionsTaken = QStringLiteral("Auto-recovery state machine drafted in AVI-FEAT-001; pending SocketCAN EMI burst test.");
+        mitAvi1.verificationNotes = QStringLiteral("Scheduled for automated CI verification in AVI-TC-001 on ROV-BLD-002.");
+        mitAvi1.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("can-fd"), QStringLiteral("avionics")};
+        must(ws.saveFmeaMitigation(pAvi, mitAvi1), QStringLiteral("save AVI-MIT-001"));
+
+        FmeaMitigation mitAvi2;
+        mitAvi2.id = QStringLiteral("AVI-MIT-002");
+        mitAvi2.title = QStringLiteral("Limp-Home Torque Derate & Operator CAN Fault Alert");
+        mitAvi2.mitigationType = QStringLiteral("Containment");
+        mitAvi2.controlStrategy = QStringLiteral("InformationForSafety");
+        mitAvi2.recommendedAction = QStringLiteral("Latch controlled 30% limp-home torque derate and emit operator alert banner upon repeated CAN-FD bus-off events.");
+        mitAvi2.owner = QStringLiteral("Sofia Almeida");
+        mitAvi2.targetDate = QStringLiteral("2027-01-12");
+        mitAvi2.status = QStringLiteral("Open");
+        mitAvi2.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("containment"), QStringLiteral("can-fd")};
+        must(ws.saveFmeaMitigation(pAvi, mitAvi2), QStringLiteral("save AVI-MIT-002"));
+
+        FmeaMitigation mitMech1;
+        mitMech1.id = QStringLiteral("MECH-MIT-001");
+        mitMech1.title = QStringLiteral("Deploy 100% CMM Bore Inspection on CNC Cell #2");
+        mitMech1.mitigationType = QStringLiteral("Detection");
+        mitMech1.controlStrategy = QStringLiteral("ProcessControl");
+        mitMech1.recommendedAction = QStringLiteral("Deploy 100% CMM bore concentricity and diameter inspection on CNC cell #2 with automatic tool-offset alert.");
+        mitMech1.owner = QStringLiteral("Carlos Mendez");
+        mitMech1.targetDate = QStringLiteral("2026-12-10");
+        mitMech1.status = QStringLiteral("Completed");
+        mitMech1.actionsTaken = QStringLiteral("CMM bore inspection routine deployed and signed off on all EVT wheel hubs in MECH-TASK-001.");
+        mitMech1.completionDate = QStringLiteral("2026-12-10");
+        mitMech1.verificationNotes = QStringLiteral("100% of EVT hub bores measured within +/- 0.04 mm (spec +/- 0.10 mm).");
+        mitMech1.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("cmm"), QStringLiteral("pfmea")};
+        must(ws.saveFmeaMitigation(pMech, mitMech1), QStringLiteral("save MECH-MIT-001"));
+
+        FmeaMitigation mitRov1;
+        mitRov1.id = QStringLiteral("ROV-MIT-001");
+        mitRov1.title = QStringLiteral("Apply Loctite 243 Threadlocker & Torque-Stripe SOP-04");
+        mitRov1.mitigationType = QStringLiteral("Prevention");
+        mitRov1.controlStrategy = QStringLiteral("InherentlySafeDesign");
+        mitRov1.recommendedAction = QStringLiteral("Mandate Loctite 243 medium-strength threadlocker and visual torque-stripe callout on payload rail M4 fasteners in SOP-04.");
+        mitRov1.owner = QStringLiteral("Carlos Mendez");
+        mitRov1.targetDate = QStringLiteral("2026-12-01");
+        mitRov1.status = QStringLiteral("Completed");
+        mitRov1.actionsTaken = QStringLiteral("SOP-04 updated with Loctite 243 threadlocker and torque-stripe QA inspection sign-off.");
+        mitRov1.completionDate = QStringLiteral("2026-12-01");
+        mitRov1.verificationNotes = QStringLiteral("Verified on EVT-001 assembly checklist prior to track vibration run.");
+        mitRov1.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("fasteners"), QStringLiteral("sop")};
+        must(ws.saveFmeaMitigation(pRoot, mitRov1), QStringLiteral("save ROV-MIT-001"));
+
+        FmeaMitigation mitRov2;
+        mitRov2.id = QStringLiteral("ROV-MIT-002");
+        mitRov2.title = QStringLiteral("Keyed 48V Maintenance Plug & High-Contrast Backlit E-Stop Guard");
+        mitRov2.mitigationType = QStringLiteral("Prevention");
+        mitRov2.controlStrategy = QStringLiteral("InherentlySafeDesign");
+        mitRov2.recommendedAction = QStringLiteral("Install mechanically keyed Deutsch HV service connector, recessed yellow E-Stop shroud, and backlit bilingual safety placard.");
+        mitRov2.owner = QStringLiteral("Dr. Elena Vance");
+        mitRov2.targetDate = QStringLiteral("2026-12-14");
+        mitRov2.status = QStringLiteral("Verified");
+        mitRov2.actionsTaken = QStringLiteral("Keyed service plug and backlit E-Stop guard mounted on EVT-001 chassis; operator usability walkthrough completed in low light with gloves.");
+        mitRov2.completionDate = QStringLiteral("2026-12-14");
+        mitRov2.verificationNotes = QStringLiteral("Zero use errors across 10/10 gloved low-light emergency-stop and service-disconnect trials.");
+        mitRov2.tags = {QStringLiteral("fmea-mitigation"), QStringLiteral("ufmea"), QStringLiteral("hmi")};
+        must(ws.saveFmeaMitigation(pRoot, mitRov2), QStringLiteral("save ROV-MIT-002"));
     }
 
     // =========================================================================
-    // 10. Traceability Matrix Links (All 13 relations + pre-modification links
-    //     that will become SUSPECT after BL-002)
+    // 10. Traceability Matrix Links (All 13 relations + V-Model FMEA Mitigation
+    //     chains + pre-modification links that will become SUSPECT after BL-002)
     // =========================================================================
     {
         // Requirement outgoing links
@@ -1860,24 +2239,42 @@ int main(int argc, char* argv[]) {
         must(ws.addLink(QStringLiteral("AVI-REQ-001"), QStringLiteral("AVI-FEAT-001"), QStringLiteral("implemented_by")), QStringLiteral("link implemented_by 2"));
         must(ws.addLink(QStringLiteral("ROV-REQ-002"), QStringLiteral("ROV-FM-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 1"));
 
-        // WorkItem outgoing links (including blocks & depends_on for Kanban & Gantt)
+        // WorkItem outgoing links (including implements -> FmeaMitigation & blocks/depends_on for Kanban/Gantt)
         must(ws.addLink(QStringLiteral("ROV-TASK-001"), QStringLiteral("ROV-REQ-001"), QStringLiteral("implements")), QStringLiteral("link implements 1"));
         must(ws.addLink(QStringLiteral("AVI-FEAT-001"), QStringLiteral("AVI-REQ-001"), QStringLiteral("implements")), QStringLiteral("link implements 2"));
         must(ws.addLink(QStringLiteral("MECH-TASK-001"), QStringLiteral("MECH-REQ-002"), QStringLiteral("implements")), QStringLiteral("link implements 3"));
-        must(ws.addLink(QStringLiteral("AVI-STORY-001"), QStringLiteral("BMS-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mitigates 1"));
-        must(ws.addLink(QStringLiteral("BMS-TASK-001"), QStringLiteral("AVI-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mitigates 2"));
+        must(ws.addLink(QStringLiteral("AVI-STORY-001"), QStringLiteral("BMS-MIT-001"), QStringLiteral("implements")), QStringLiteral("link implements mit 1"));
+        must(ws.addLink(QStringLiteral("AVI-STORY-001"), QStringLiteral("BMS-MIT-002"), QStringLiteral("implements")), QStringLiteral("link implements mit 2"));
+        must(ws.addLink(QStringLiteral("AVI-FEAT-001"), QStringLiteral("AVI-MIT-001"), QStringLiteral("implements")), QStringLiteral("link implements mit 3"));
+        must(ws.addLink(QStringLiteral("BMS-TASK-001"), QStringLiteral("AVI-MIT-001"), QStringLiteral("implements")), QStringLiteral("link implements mit 4"));
+        must(ws.addLink(QStringLiteral("MECH-TASK-001"), QStringLiteral("MECH-MIT-001"), QStringLiteral("implements")), QStringLiteral("link implements mit 5"));
         must(ws.addLink(QStringLiteral("BMS-BUG-001"), QStringLiteral("BMS-TASK-001"), QStringLiteral("blocks")), QStringLiteral("link blocks 1"));
         must(ws.addLink(QStringLiteral("BMS-TASK-001"), QStringLiteral("BMS-BUG-001"), QStringLiteral("depends_on")), QStringLiteral("link depends_on 1"));
         must(ws.addLink(QStringLiteral("AVI-FEAT-001"), QStringLiteral("ROV-TASK-001"), QStringLiteral("blocks")), QStringLiteral("link blocks 2"));
         must(ws.addLink(QStringLiteral("ROV-TASK-001"), QStringLiteral("AVI-FEAT-001"), QStringLiteral("depends_on")), QStringLiteral("link depends_on 2"));
         must(ws.addLink(QStringLiteral("BMS-BUG-001"), QStringLiteral("BMS-TC-001"), QStringLiteral("relates_to")), QStringLiteral("link relates_to 1"));
-        must(ws.addLink(QStringLiteral("MECH-ECR-001"), QStringLiteral("MECH-REQ-001"), QStringLiteral("relates_to")), QStringLiteral("link relates_to 2"));
+        must(ws.addLink(QStringLiteral("MECH-ECR-001"), QStringLiteral("MECH-REQ-001"), QStringLiteral("affects")), QStringLiteral("link affects ecr 1"));
+        must(ws.addLink(QStringLiteral("MECH-ECR-001"), QStringLiteral("ROV-REQ-003"), QStringLiteral("affects")), QStringLiteral("link affects ecr 2"));
+        must(ws.addLink(QStringLiteral("MECH-ECR-001"), QStringLiteral("ROV-BLD-002"), QStringLiteral("affects")), QStringLiteral("link affects ecr 3"));
+        must(ws.addLink(QStringLiteral("BMS-ECO-001"), QStringLiteral("BMS-REQ-001"), QStringLiteral("affects")), QStringLiteral("link affects eco 1"));
+        must(ws.addLink(QStringLiteral("BMS-ECO-001"), QStringLiteral("ROV-FM-001"), QStringLiteral("affects")), QStringLiteral("link affects eco 2"));
+        must(ws.addLink(QStringLiteral("BMS-ECO-001"), QStringLiteral("BMS-BLD-002"), QStringLiteral("affects")), QStringLiteral("link affects eco 3"));
+        must(ws.addLink(QStringLiteral("BMS-TASK-002"), QStringLiteral("BMS-BUG-001"), QStringLiteral("resolves")), QStringLiteral("link resolves capa 1"));
+        must(ws.addLink(QStringLiteral("ROV-BLD-001"), QStringLiteral("ROV-TC-001"), QStringLiteral("verified_by")), QStringLiteral("link build verified_by 1"));
+        must(ws.addLink(QStringLiteral("ROV-BLD-001"), QStringLiteral("BMS-BLD-001"), QStringLiteral("relates_to")), QStringLiteral("link build relates_to 1"));
+        must(ws.addLink(QStringLiteral("AVI-REQ-003"), QStringLiteral("AVI-TC-002"), QStringLiteral("verified_by")), QStringLiteral("link verified_by sec"));
+        must(ws.addLink(QStringLiteral("AVI-TC-002"), QStringLiteral("AVI-REQ-003"), QStringLiteral("verifies")), QStringLiteral("link verifies sil"));
+        must(ws.addLink(QStringLiteral("BMS-TC-002"), QStringLiteral("BMS-REQ-001"), QStringLiteral("verifies")), QStringLiteral("link verifies mil 1"));
+        must(ws.addLink(QStringLiteral("BMS-TC-002"), QStringLiteral("BMS-REQ-002"), QStringLiteral("verifies")), QStringLiteral("link verifies mil 2"));
 
-        // TestCase & TestExecution outgoing links
+        // TestCase & TestExecution outgoing links (including verifies -> FmeaMitigation)
         must(ws.addLink(QStringLiteral("ROV-TC-001"), QStringLiteral("ROV-REQ-001"), QStringLiteral("verifies")), QStringLiteral("link verifies 1"));
         must(ws.addLink(QStringLiteral("ROV-TC-002"), QStringLiteral("ROV-REQ-002"), QStringLiteral("verifies")), QStringLiteral("link verifies 2"));
         must(ws.addLink(QStringLiteral("BMS-TC-001"), QStringLiteral("BMS-REQ-001"), QStringLiteral("verifies")), QStringLiteral("link verifies 3"));
         must(ws.addLink(QStringLiteral("MECH-TC-001"), QStringLiteral("MECH-REQ-001"), QStringLiteral("verifies")), QStringLiteral("link verifies 4"));
+        must(ws.addLink(QStringLiteral("BMS-TC-001"), QStringLiteral("BMS-MIT-001"), QStringLiteral("verifies")), QStringLiteral("link verifies mit 1"));
+        must(ws.addLink(QStringLiteral("BMS-TC-001"), QStringLiteral("BMS-MIT-002"), QStringLiteral("verifies")), QStringLiteral("link verifies mit 2"));
+        must(ws.addLink(QStringLiteral("AVI-TC-001"), QStringLiteral("AVI-MIT-001"), QStringLiteral("verifies")), QStringLiteral("link verifies mit 3"));
         must(ws.addLink(QStringLiteral("BMS-TC-001"), QStringLiteral("BMS-FM-001"), QStringLiteral("tests")), QStringLiteral("link tests 1"));
         must(ws.addLink(QStringLiteral("AVI-TC-001"), QStringLiteral("AVI-FEAT-001"), QStringLiteral("tests")), QStringLiteral("link tests 2"));
         must(ws.addLink(QStringLiteral("BMS-TEX-001"), QStringLiteral("BMS-BUG-001"), QStringLiteral("relates_to")), QStringLiteral("link relates_to 3"));
@@ -1887,8 +2284,34 @@ int main(int argc, char* argv[]) {
         must(ws.addLink(QStringLiteral("BMS-FM-001"), QStringLiteral("BMS-REQ-001"), QStringLiteral("analyzes")), QStringLiteral("link analyzes 2"));
         must(ws.addLink(QStringLiteral("AVI-FM-001"), QStringLiteral("AVI-REQ-001"), QStringLiteral("analyzes")), QStringLiteral("link analyzes 3"));
         must(ws.addLink(QStringLiteral("MECH-FM-001"), QStringLiteral("MECH-REQ-002"), QStringLiteral("analyzes")), QStringLiteral("link analyzes 4"));
-        must(ws.addLink(QStringLiteral("BMS-FM-001"), QStringLiteral("AVI-STORY-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 2"));
+        must(ws.addLink(QStringLiteral("ROV-FM-003"), QStringLiteral("ROV-REQ-002"), QStringLiteral("analyzes")), QStringLiteral("link analyzes 5"));
+        must(ws.addLink(QStringLiteral("AVI-FM-002"), QStringLiteral("AVI-REQ-001"), QStringLiteral("analyzes")), QStringLiteral("link analyzes 6"));
+        must(ws.addLink(QStringLiteral("BMS-FM-001"), QStringLiteral("BMS-MIT-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 2"));
+        must(ws.addLink(QStringLiteral("BMS-FM-001"), QStringLiteral("BMS-MIT-002"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 3"));
+        must(ws.addLink(QStringLiteral("AVI-FM-001"), QStringLiteral("AVI-MIT-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 4"));
+        must(ws.addLink(QStringLiteral("AVI-FM-001"), QStringLiteral("AVI-MIT-002"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 5"));
+        must(ws.addLink(QStringLiteral("MECH-FM-001"), QStringLiteral("MECH-MIT-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 6"));
+        must(ws.addLink(QStringLiteral("ROV-FM-002"), QStringLiteral("ROV-MIT-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 7"));
+        must(ws.addLink(QStringLiteral("ROV-FM-003"), QStringLiteral("ROV-MIT-002"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 8"));
+        must(ws.addLink(QStringLiteral("AVI-FM-002"), QStringLiteral("AVI-MIT-001"), QStringLiteral("mitigated_by")), QStringLiteral("link mitigated_by 9"));
         must(ws.addLink(QStringLiteral("BMS-FM-001"), QStringLiteral("BMS-TC-001"), QStringLiteral("verified_by")), QStringLiteral("link verified_by 5"));
+
+        // FmeaMitigation outgoing links (mitigates -> FmeaItem, implemented_by -> WorkItem, verified_by -> TestCase)
+        must(ws.addLink(QStringLiteral("BMS-MIT-001"), QStringLiteral("BMS-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 1"));
+        must(ws.addLink(QStringLiteral("BMS-MIT-002"), QStringLiteral("BMS-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 2"));
+        must(ws.addLink(QStringLiteral("AVI-MIT-001"), QStringLiteral("AVI-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 3"));
+        must(ws.addLink(QStringLiteral("AVI-MIT-001"), QStringLiteral("AVI-FM-002"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 3b"));
+        must(ws.addLink(QStringLiteral("AVI-MIT-002"), QStringLiteral("AVI-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 4"));
+        must(ws.addLink(QStringLiteral("MECH-MIT-001"), QStringLiteral("MECH-FM-001"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 5"));
+        must(ws.addLink(QStringLiteral("ROV-MIT-001"), QStringLiteral("ROV-FM-002"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 6"));
+        must(ws.addLink(QStringLiteral("ROV-MIT-002"), QStringLiteral("ROV-FM-003"), QStringLiteral("mitigates")), QStringLiteral("link mit mitigates 7"));
+        must(ws.addLink(QStringLiteral("BMS-MIT-001"), QStringLiteral("AVI-STORY-001"), QStringLiteral("implemented_by")), QStringLiteral("link mit implemented_by 1"));
+        must(ws.addLink(QStringLiteral("BMS-MIT-002"), QStringLiteral("AVI-STORY-001"), QStringLiteral("implemented_by")), QStringLiteral("link mit implemented_by 2"));
+        must(ws.addLink(QStringLiteral("AVI-MIT-001"), QStringLiteral("AVI-FEAT-001"), QStringLiteral("implemented_by")), QStringLiteral("link mit implemented_by 3"));
+        must(ws.addLink(QStringLiteral("MECH-MIT-001"), QStringLiteral("MECH-TASK-001"), QStringLiteral("implemented_by")), QStringLiteral("link mit implemented_by 4"));
+        must(ws.addLink(QStringLiteral("BMS-MIT-001"), QStringLiteral("BMS-TC-001"), QStringLiteral("verified_by")), QStringLiteral("link mit verified_by 1"));
+        must(ws.addLink(QStringLiteral("BMS-MIT-002"), QStringLiteral("BMS-TC-001"), QStringLiteral("verified_by")), QStringLiteral("link mit verified_by 2"));
+        must(ws.addLink(QStringLiteral("AVI-MIT-001"), QStringLiteral("AVI-TC-001"), QStringLiteral("verified_by")), QStringLiteral("link mit verified_by 3"));
 
         // Links to BMS-REQ-002 (created BEFORE BMS-REQ-002 is modified -> will become SUSPECT!)
         must(ws.addLink(QStringLiteral("AVI-TC-001"), QStringLiteral("BMS-REQ-002"), QStringLiteral("verifies")), QStringLiteral("suspect-seed link 1"));
@@ -2065,9 +2488,12 @@ int main(int argc, char* argv[]) {
     }
 
     const auto fmeaItems = verifyWs.collectFmeaItems(pRoot, true);
+    const auto fmeaMitigations = verifyWs.collectFmeaMitigations(pRoot, true);
     int highApTotal = 0;
+    QMap<QString, int> fmeaTypeCounts;
     for (const auto& fi : fmeaItems) {
         if (fi.actionPriority() == QLatin1String("High")) ++highApTotal;
+        fmeaTypeCounts[fi.fmeaType] += 1;
     }
     const int unmitigatedHighAp = verifyWs.index().countUnmitigatedHighApFmea(pRoot);
 
@@ -2085,10 +2511,27 @@ int main(int argc, char* argv[]) {
     const auto diff12 = LifecycleService::diffBaselines(bl1, bl2);
     const auto diff2Live = LifecycleService::diffBaselineAgainstCurrent(bl2, verifyWs.index());
 
+    const auto testBuilds = verifyWs.collectTestBuilds(pRoot, true);
+    const auto sprintsOut = verifyWs.collectSprints(pRoot, true);
+    int indexedTestBuilds = 0;
+    int indexedSprints = 0;
+    for (const auto& a : allArtifacts) {
+        if (a.type == ArtifactType::TestBuild) ++indexedTestBuilds;
+        if (a.type == ArtifactType::Sprint) ++indexedSprints;
+    }
+
     // Sanity assertions to guarantee zero silent gaps
+    must(testBuilds.size() >= 4 && indexedTestBuilds > 0, QStringLiteral("Expected >= 4 TestBuilds and > 0 in index"));
+    must(sprintsOut.size() >= 3 && indexedSprints > 0, QStringLiteral("Expected >= 3 Sprints and > 0 in index"));
     must(suspectLinks.size() >= 2, QStringLiteral("Expected >= 2 suspect links"));
     must(brokenLinks >= 1, QStringLiteral("Expected >= 1 broken link"));
     must(unmitigatedHighAp >= 1, QStringLiteral("Expected >= 1 unmitigated High-AP FMEA item"));
+    must(fmeaItems.size() >= 7, QStringLiteral("Expected >= 7 FMEA items across all 5 FMEA types"));
+    for (const QString& ft : fmeaTypes()) {
+        must(fmeaTypeCounts.value(ft, 0) >= 1,
+             QStringLiteral("Expected >= 1 FMEA item of type %1").arg(ft));
+    }
+    must(fmeaMitigations.size() >= 7, QStringLiteral("Expected >= 7 FMEA mitigations"));
     must(baselines.size() == 2, QStringLiteral("Expected 2 baselines"));
     must(!diff12.items.isEmpty() && !diff2Live.items.isEmpty(), QStringLiteral("Expected non-empty baseline diffs"));
 
@@ -2099,15 +2542,22 @@ int main(int argc, char* argv[]) {
               << "  RequirementSpecs:    " << verifyWs.collectRequirementSpecs(pRoot, true).size() << "\n"
               << "  Requirements/Heads:  " << verifyWs.collectRequirements(pRoot, true).size() << "\n"
               << "  WorkItems:           " << verifyWs.collectWorkItems(pRoot, true).size() << "\n"
-              << "  Sprints:             " << verifyWs.collectSprints(pRoot, true).size() << "\n"
+              << "  Sprints:             " << sprintsOut.size() << " (indexed: " << indexedSprints << ")\n"
               << "  Milestones:          " << verifyWs.collectMilestones(pRoot, true).size() << "\n"
               << "  TestSuites:          " << verifyWs.collectTestSuites(pRoot, true).size() << "\n"
               << "  TestCases:           " << verifyWs.collectTestCases(pRoot, true).size() << "\n"
               << "  TestPlans:           " << verifyWs.collectTestPlans(pRoot, true).size() << "\n"
+              << "  TestBuilds:          " << testBuilds.size() << " (indexed: " << indexedTestBuilds << ")\n"
               << "  TestExecutions:      " << verifyWs.collectTestExecutions(pRoot, true).size() << "\n"
               << "  FmeaAnalyses:        " << verifyWs.collectFmeaAnalyses(pRoot, true).size() << "\n"
               << "  FmeaItems:           " << fmeaItems.size()
-              << " (High AP: " << highApTotal << ", Unmitigated High AP: " << unmitigatedHighAp << ")\n"
+              << " (High AP: " << highApTotal << ", Unmitigated High AP: " << unmitigatedHighAp
+              << "; DFMEA=" << fmeaTypeCounts.value(QStringLiteral("DFMEA"))
+              << ", PFMEA=" << fmeaTypeCounts.value(QStringLiteral("PFMEA"))
+              << ", SFMEA=" << fmeaTypeCounts.value(QStringLiteral("SFMEA"))
+              << ", UFMEA=" << fmeaTypeCounts.value(QStringLiteral("UFMEA"))
+              << ", SWFMEA=" << fmeaTypeCounts.value(QStringLiteral("SWFMEA")) << ")\n"
+              << "  FmeaMitigations:     " << fmeaMitigations.size() << "\n"
               << "  Baselines:           " << baselines.size() << "\n"
               << "Indexed Links:         " << totalLinks << "\n"
               << "  Suspect Links:       " << suspectLinks.size() << "\n"

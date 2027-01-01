@@ -19,6 +19,7 @@ namespace plm {
 class GraphNodeItem;
 class GraphEdgeItem;
 class GraphGroupItem;
+class WorkspaceService;
 
 class TraceabilityGraphWidget : public QGraphicsView {
     Q_OBJECT
@@ -42,6 +43,9 @@ public:
 
     explicit TraceabilityGraphWidget(QWidget* parent = nullptr);
     ~TraceabilityGraphWidget() override;
+
+    void setWorkspaceService(WorkspaceService* ws);
+    WorkspaceService* workspaceService() const { return m_ws; }
 
     void setDisplayMode(NodeDisplayMode mode);
     NodeDisplayMode displayMode() const { return m_displayMode; }
@@ -73,6 +77,8 @@ public:
 signals:
     void nodeSelected(const QString& artifactId);
     void nodeActivated(const QString& artifactId);
+    void nodeFocusRequested(const QString& artifactId);
+    void artifactMutated(const QString& artifactId);
     void edgeSelected(const IndexedLinkRecord& link);
     void selectionCleared();
 
@@ -125,10 +131,13 @@ private:
 
     void onNodeHovered(const QString& artifactId, bool entered);
     void onNodeDoubleClicked(const QString& artifactId);
+    void onNodeFocusRequested(const QString& artifactId);
+    void onNodeContextMenu(const QString& artifactId, const QString& fallbackTitle, const QPoint& globalPos);
     void onSceneSelectionChanged();
     void updateSceneBackground();
     void applyZoomFactor(qreal factor);
 
+    WorkspaceService* m_ws = nullptr;
     QGraphicsScene* m_scene = nullptr;
     QHash<QString, GraphNodeItem*> m_nodeItems;
     QList<GraphEdgeItem*> m_edgeItems;

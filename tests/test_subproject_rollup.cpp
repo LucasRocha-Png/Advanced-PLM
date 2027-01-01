@@ -90,6 +90,17 @@ private slots:
         QVERIFY(ws.saveFmeaItem(QStringLiteral("subprojects/electronics"), fm));
         QCOMPARE(ws.collectFmeaItems(QString(), true).size(), 1);
         QCOMPARE(ws.collectFmeaItems(QString(), true).first().projectPath, QStringLiteral("subprojects/electronics"));
+
+        FmeaMitigation mit;
+        mit.id = QStringLiteral("BMS-MIT-001");
+        mit.title = QStringLiteral("Pre-charge Weld Detection");
+        mit.recommendedAction = QStringLiteral("Check bus voltage before closing main contactor");
+        QVERIFY(ws.saveFmeaMitigation(QStringLiteral("subprojects/electronics/subprojects/bms"), mit));
+        QCOMPARE(ws.collectFmeaMitigations(QString(), true).size(), 1);
+        QCOMPARE(ws.collectFmeaMitigations(QString(), false).size(), 0);
+        QCOMPARE(ws.collectFmeaMitigations(QStringLiteral("subprojects/electronics"), true).size(), 1);
+        QCOMPARE(ws.collectFmeaMitigations(QString(), true).first().projectPath,
+                 QStringLiteral("subprojects/electronics/subprojects/bms"));
     }
 };
 

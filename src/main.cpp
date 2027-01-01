@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/common/PopupWindowHeader.h"
 
 #include <QApplication>
 #include <QDir>
@@ -19,7 +20,7 @@ int main(int argc, char* argv[]) {
         baseFont.setStyleName(QString());
         app.setFont(baseFont);
     }
-    app.setApplicationVersion(QStringLiteral("0.1.0"));
+    app.setApplicationVersion(QStringLiteral(PLM_APP_VERSION));
 
     QSettings settings(QStringLiteral("AdvancedPLM"), QStringLiteral("AdvancedPLM"));
     const QString language = settings.value(QStringLiteral("ui/language"), QStringLiteral("en_US")).toString();
@@ -30,6 +31,8 @@ int main(int argc, char* argv[]) {
             app.installTranslator(&translator);
         }
     }
+
+    plm::installGlobalPopupHeaderFilter(&app);
 
     plm::MainWindow win;
     win.show();

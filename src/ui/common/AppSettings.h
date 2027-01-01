@@ -3,8 +3,10 @@
 #include "core/service/AutoTagEngine.h"
 
 #include <QFont>
+#include <QSet>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 #include <algorithm>
 
 namespace plm::AppSettings {
@@ -20,9 +22,55 @@ inline QFont makeBoldFont(QFont f) {
     return f;
 }
 
+inline QSet<int> readIntSet(const QString& key, const QSet<int>& defaultVal) {
+    const QSettings s = store();
+    if (!s.contains(key)) return defaultVal;
+    const QString raw = s.value(key).toString().trimmed();
+    QSet<int> result;
+    const QStringList parts = raw.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString& part : parts) {
+        bool ok = false;
+        const int v = part.trimmed().toInt(&ok);
+        if (ok) result.insert(v);
+    }
+    return result;
+}
+
+inline void writeIntSet(const QString& key, const QSet<int>& values) {
+    QList<int> sorted = values.values();
+    std::sort(sorted.begin(), sorted.end());
+    QStringList parts;
+    parts.reserve(sorted.size());
+    for (int v : sorted) {
+        parts.append(QString::number(v));
+    }
+    store().setValue(key, parts.join(QLatin1Char(',')));
+}
+
 // ---------------------------------------------------------------------------
-// General
+// General & Engineer Profile
 // ---------------------------------------------------------------------------
+inline QString defaultUserName() {
+    QString user = qEnvironmentVariable("USER").trimmed();
+    if (user.isEmpty()) user = qEnvironmentVariable("USERNAME").trimmed();
+    return user.isEmpty() ? QStringLiteral("Engineer") : user;
+}
+
+inline QString userName() {
+    const QString v = store().value(QStringLiteral("profile/user_name")).toString().trimmed();
+    return v.isEmpty() ? defaultUserName() : v;
+}
+inline void setUserName(const QString& name) {
+    store().setValue(QStringLiteral("profile/user_name"), name.trimmed());
+}
+
+inline QString userEmail() {
+    return store().value(QStringLiteral("profile/user_email")).toString().trimmed();
+}
+inline void setUserEmail(const QString& email) {
+    store().setValue(QStringLiteral("profile/user_email"), email.trimmed());
+}
+
 inline QString language() {
     return store().value(QStringLiteral("ui/language"), QStringLiteral("en_US")).toString();
 }
@@ -49,6 +97,34 @@ inline bool rememberPanelVisibility() {
 }
 inline void setRememberPanelVisibility(bool v) {
     store().setValue(QStringLiteral("ui/remember_panel_visibility"), v);
+}
+
+inline bool showViewsInProjectExplorer() {
+    return store().value(QStringLiteral("ui/show_views_in_project_explorer"), false).toBool();
+}
+inline void setShowViewsInProjectExplorer(bool v) {
+    store().setValue(QStringLiteral("ui/show_views_in_project_explorer"), v);
+}
+
+inline bool viewsDockGroupByCategory() {
+    return store().value(QStringLiteral("ui/views_dock_group_by_category"), false).toBool();
+}
+inline void setViewsDockGroupByCategory(bool v) {
+    store().setValue(QStringLiteral("ui/views_dock_group_by_category"), v);
+}
+
+inline bool projectExplorerShowPrefix() {
+    return store().value(QStringLiteral("ui/project_explorer_show_prefix"), false).toBool();
+}
+inline void setProjectExplorerShowPrefix(bool v) {
+    store().setValue(QStringLiteral("ui/project_explorer_show_prefix"), v);
+}
+
+inline bool projectExplorerShowInheritance() {
+    return store().value(QStringLiteral("ui/project_explorer_show_inheritance"), false).toBool();
+}
+inline void setProjectExplorerShowInheritance(bool v) {
+    store().setValue(QStringLiteral("ui/project_explorer_show_inheritance"), v);
 }
 
 inline bool editorReadOnlyDefault() {
@@ -88,13 +164,59 @@ inline void setFloatingFilters(bool v) {
 
 inline QString branchLineStyle() {
     const QString v = store().value(QStringLiteral("ui/branch_line_style"), QStringLiteral("dotted")).toString();
-    if (v == QLatin1String("solid") || v == QLatin1String("none")) return v;
+    if (v == QLatin1String("solid") || v == QLatin1String("modern") || v == QLatin1String("none")) return v;
     return QStringLiteral("dotted");
 }
 inline void setBranchLineStyle(const QString& v) {
     QString norm = QStringLiteral("dotted");
-    if (v == QLatin1String("solid") || v == QLatin1String("none")) norm = v;
+    if (v == QLatin1String("solid") || v == QLatin1String("modern") || v == QLatin1String("none")) norm = v;
     store().setValue(QStringLiteral("ui/branch_line_style"), norm);
+}
+
+inline QString hierarchyBandStyle() {
+    const QString v = store().value(QStringLiteral("ui/hierarchy_band_style"), QStringLiteral("classic_gray")).toString();
+    if (v == QLatin1String("classic_steel") || v == QLatin1String("none")) return v;
+    return QStringLiteral("classic_gray");
+}
+inline void setHierarchyBandStyle(const QString& v) {
+    QString norm = QStringLiteral("classic_gray");
+    if (v == QLatin1String("classic_steel") || v == QLatin1String("none")) norm = v;
+    store().setValue(QStringLiteral("ui/hierarchy_band_style"), norm);
+}
+
+inline bool hierarchyBandShading() {
+    return store().value(QStringLiteral("ui/hierarchy_band_shading"), true).toBool();
+}
+inline void setHierarchyBandShading(bool v) {
+    store().setValue(QStringLiteral("ui/hierarchy_band_shading"), v);
+}
+
+inline bool hierarchyBeveledHeaders() {
+    return store().value(QStringLiteral("ui/hierarchy_beveled_headers"), true).toBool();
+}
+inline void setHierarchyBeveledHeaders(bool v) {
+    store().setValue(QStringLiteral("ui/hierarchy_beveled_headers"), v);
+}
+
+inline bool hierarchySteppedHeight() {
+    return store().value(QStringLiteral("ui/hierarchy_stepped_height"), true).toBool();
+}
+inline void setHierarchySteppedHeight(bool v) {
+    store().setValue(QStringLiteral("ui/hierarchy_stepped_height"), v);
+}
+
+inline bool hierarchyUnbrokenGroupRows() {
+    return store().value(QStringLiteral("ui/hierarchy_unbroken_group_rows"), true).toBool();
+}
+inline void setHierarchyUnbrokenGroupRows(bool v) {
+    store().setValue(QStringLiteral("ui/hierarchy_unbroken_group_rows"), v);
+}
+
+inline bool hierarchyShowRollups() {
+    return store().value(QStringLiteral("ui/hierarchy_show_rollups"), true).toBool();
+}
+inline void setHierarchyShowRollups(bool v) {
+    store().setValue(QStringLiteral("ui/hierarchy_show_rollups"), v);
 }
 
 inline int tableRowHeight() {
@@ -138,6 +260,27 @@ inline bool extendTableAltRowsToViewport() {
 }
 inline void setExtendTableAltRowsToViewport(bool v) {
     store().setValue(QStringLiteral("ui/table_extend_alt_rows"), v);
+}
+
+inline bool highlightOverdueItems() {
+    return store().value(QStringLiteral("ui/highlight_overdue_items"), true).toBool();
+}
+inline void setHighlightOverdueItems(bool v) {
+    store().setValue(QStringLiteral("ui/highlight_overdue_items"), v);
+}
+
+inline bool showTitleIcons() {
+    return store().value(QStringLiteral("ui/show_title_icons"), true).toBool();
+}
+inline void setShowTitleIcons(bool enabled) {
+    store().setValue(QStringLiteral("ui/show_title_icons"), enabled);
+}
+
+inline bool highlightAutoTagText() {
+    return highlightOverdueItems();
+}
+inline void setHighlightAutoTagText(bool v) {
+    setHighlightOverdueItems(v);
 }
 
 // ---------------------------------------------------------------------------
@@ -208,12 +351,12 @@ inline void setReqOutlineCounts(bool v) {
 }
 
 inline QString reqHierarchyColumn() {
-    const QString v = store().value(QStringLiteral("req/hierarchy_column"), QStringLiteral("id")).toString();
-    return (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id");
+    const QString v = store().value(QStringLiteral("req/hierarchy_column"), QStringLiteral("title")).toString();
+    return (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title");
 }
 inline void setReqHierarchyColumn(const QString& v) {
     store().setValue(QStringLiteral("req/hierarchy_column"),
-                     (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id"));
+                     (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title"));
 }
 inline int reqHierarchyColumnIndex() {
     return (reqHierarchyColumn() == QLatin1String("title")) ? 1 : 0;
@@ -250,16 +393,23 @@ inline void setReqFlatList(bool v) {
     store().setValue(QStringLiteral("req/flat_list"), v);
 }
 
+inline QSet<int> reqWrappedColumns() {
+    return readIntSet(QStringLiteral("req/wrapped_columns"), {1});
+}
+inline void setReqWrappedColumns(const QSet<int>& cols) {
+    writeIntSet(QStringLiteral("req/wrapped_columns"), cols);
+}
+
 // ---------------------------------------------------------------------------
 // Plans & Tasks
 // ---------------------------------------------------------------------------
 inline QString tasksHierarchyColumn() {
-    const QString v = store().value(QStringLiteral("tasks/hierarchy_column"), QStringLiteral("id")).toString();
-    return (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id");
+    const QString v = store().value(QStringLiteral("tasks/hierarchy_column"), QStringLiteral("title")).toString();
+    return (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title");
 }
 inline void setTasksHierarchyColumn(const QString& v) {
     store().setValue(QStringLiteral("tasks/hierarchy_column"),
-                     (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id"));
+                     (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title"));
 }
 inline int tasksHierarchyColumnIndex() {
     return (tasksHierarchyColumn() == QLatin1String("title")) ? 1 : 0;
@@ -306,9 +456,48 @@ inline void setTasksFlatList(bool v) {
     store().setValue(QStringLiteral("tasks/flat_list"), v);
 }
 
+inline QSet<int> tasksWrappedColumns() {
+    return readIntSet(QStringLiteral("tasks/wrapped_columns"), {});
+}
+inline void setTasksWrappedColumns(const QSet<int>& cols) {
+    writeIntSet(QStringLiteral("tasks/wrapped_columns"), cols);
+}
+
 // ---------------------------------------------------------------------------
-// Schedule (Gantt)
+// Schedule (Gantt & Milestones)
 // ---------------------------------------------------------------------------
+inline QString scheduleHierarchyColumn() {
+    const QString v = store().value(QStringLiteral("schedule/hierarchy_column"), QStringLiteral("title")).toString();
+    return (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title");
+}
+inline void setScheduleHierarchyColumn(const QString& v) {
+    store().setValue(QStringLiteral("schedule/hierarchy_column"),
+                     (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title"));
+}
+
+inline bool scheduleFlatList() {
+    return store().value(QStringLiteral("schedule/flat_list"), false).toBool();
+}
+inline void setScheduleFlatList(bool v) {
+    store().setValue(QStringLiteral("schedule/flat_list"), v);
+}
+
+inline QString milestonesHierarchyColumn() {
+    const QString v = store().value(QStringLiteral("milestones/hierarchy_column"), QStringLiteral("title")).toString();
+    return (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title");
+}
+inline void setMilestonesHierarchyColumn(const QString& v) {
+    store().setValue(QStringLiteral("milestones/hierarchy_column"),
+                     (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title"));
+}
+
+inline bool milestonesFlatList() {
+    return store().value(QStringLiteral("milestones/flat_list"), false).toBool();
+}
+inline void setMilestonesFlatList(bool v) {
+    store().setValue(QStringLiteral("milestones/flat_list"), v);
+}
+
 inline int ganttDayWidth() {
     return std::clamp(store().value(QStringLiteral("schedule/gantt_day_width"), 22).toInt(), 14, 40);
 }
@@ -344,16 +533,23 @@ inline void setGanttShowLabels(bool v) {
     store().setValue(QStringLiteral("schedule/gantt_show_labels"), v);
 }
 
+inline QSet<int> scheduleCalWrappedColumns() {
+    return readIntSet(QStringLiteral("schedule/cal_wrapped_columns"), {});
+}
+inline void setScheduleCalWrappedColumns(const QSet<int>& cols) {
+    writeIntSet(QStringLiteral("schedule/cal_wrapped_columns"), cols);
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 inline QString testsHierarchyColumn() {
-    const QString v = store().value(QStringLiteral("tests/hierarchy_column"), QStringLiteral("id")).toString();
-    return (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id");
+    const QString v = store().value(QStringLiteral("tests/hierarchy_column"), QStringLiteral("title")).toString();
+    return (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title");
 }
 inline void setTestsHierarchyColumn(const QString& v) {
     store().setValue(QStringLiteral("tests/hierarchy_column"),
-                     (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id"));
+                     (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title"));
 }
 inline int testsHierarchyColumnIndex() {
     return (testsHierarchyColumn() == QLatin1String("title")) ? 1 : 0;
@@ -387,16 +583,23 @@ inline void setTestsFlatList(bool v) {
     store().setValue(QStringLiteral("tests/flat_list"), v);
 }
 
+inline QSet<int> testsWrappedColumns() {
+    return readIntSet(QStringLiteral("tests/wrapped_columns"), {});
+}
+inline void setTestsWrappedColumns(const QSet<int>& cols) {
+    writeIntSet(QStringLiteral("tests/wrapped_columns"), cols);
+}
+
 // ---------------------------------------------------------------------------
 // FMEA
 // ---------------------------------------------------------------------------
 inline QString fmeaHierarchyColumn() {
-    const QString v = store().value(QStringLiteral("fmea/hierarchy_column"), QStringLiteral("id")).toString();
-    return (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id");
+    const QString v = store().value(QStringLiteral("fmea/hierarchy_column"), QStringLiteral("title")).toString();
+    return (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title");
 }
 inline void setFmeaHierarchyColumn(const QString& v) {
     store().setValue(QStringLiteral("fmea/hierarchy_column"),
-                     (v == QLatin1String("title")) ? QStringLiteral("title") : QStringLiteral("id"));
+                     (v == QLatin1String("id")) ? QStringLiteral("id") : QStringLiteral("title"));
 }
 inline int fmeaHierarchyColumnIndex() {
     return (fmeaHierarchyColumn() == QLatin1String("title")) ? 1 : 0;
@@ -428,6 +631,20 @@ inline bool fmeaFlatList() {
 }
 inline void setFmeaFlatList(bool v) {
     store().setValue(QStringLiteral("fmea/flat_list"), v);
+}
+
+inline bool fmeaGroupByComponent() {
+    return store().value(QStringLiteral("fmea/group_by_component"), true).toBool();
+}
+inline void setFmeaGroupByComponent(bool enabled) {
+    store().setValue(QStringLiteral("fmea/group_by_component"), enabled);
+}
+
+inline QSet<int> fmeaWrappedColumns() {
+    return readIntSet(QStringLiteral("fmea/wrapped_columns"), {});
+}
+inline void setFmeaWrappedColumns(const QSet<int>& cols) {
+    writeIntSet(QStringLiteral("fmea/wrapped_columns"), cols);
 }
 
 // ---------------------------------------------------------------------------
@@ -556,22 +773,36 @@ inline AutoTagConfig autoTagConfig() {
 inline void resetToDefaults() {
     QSettings s = store();
     const char* keys[] = {
+        "profile/user_name",
+        "profile/user_email",
         "ui/language",
         "ui/icon_theme_mode",
         "ui/hide_panels_on_welcome",
         "ui/remember_panel_visibility",
+        "ui/show_views_in_project_explorer",
+        "ui/views_dock_group_by_category",
+        "ui/project_explorer_show_prefix",
+        "ui/project_explorer_show_inheritance",
         "editor/read_only_default",
         "editor/tab_hide_id",
         "editor/tab_show_icon",
         "editor/tab_show_type",
         "ui/floating_filters",
         "ui/branch_line_style",
+        "ui/hierarchy_band_style",
+        "ui/hierarchy_band_shading",
+        "ui/hierarchy_beveled_headers",
+        "ui/hierarchy_stepped_height",
+        "ui/hierarchy_unbroken_group_rows",
+        "ui/hierarchy_show_rollups",
         "ui/table_row_height",
         "ui/alternating_rows",
         "ui/table_row_gridlines",
         "ui/table_column_gridlines",
         "ui/table_extend_grid_to_viewport",
         "ui/table_extend_alt_rows",
+        "ui/highlight_overdue_items",
+        "ui/show_title_icons",
         "req/display_mode",
         "req/numbering_mode",
         "req/show_thumbnails",
@@ -581,7 +812,9 @@ inline void resetToDefaults() {
         "req/outline_counts",
         "req/hierarchy_column",
         "req/bold_headings",
+        "req/markdown_headings",
         "req/flat_list",
+        "req/wrapped_columns",
         "tasks/hierarchy_column",
         "tasks/bold_parents",
         "tasks/colorize_priority",
@@ -589,21 +822,30 @@ inline void resetToDefaults() {
         "tasks/kanban_show_footer",
         "tasks/kanban_col_width",
         "tasks/flat_list",
+        "tasks/wrapped_columns",
+        "schedule/hierarchy_column",
+        "schedule/flat_list",
+        "milestones/hierarchy_column",
+        "milestones/flat_list",
         "schedule/gantt_day_width",
         "schedule/gantt_show_sprints",
         "schedule/gantt_show_today",
         "schedule/gantt_show_deps",
         "schedule/gantt_show_labels",
+        "schedule/cal_wrapped_columns",
         "tests/hierarchy_column",
         "tests/bold_suites",
         "tests/colorize_results",
         "tests/show_step_count",
         "tests/flat_list",
+        "tests/wrapped_columns",
         "fmea/hierarchy_column",
         "fmea/bold_headers",
         "fmea/colorize_priority",
         "fmea/warn_high_ap",
         "fmea/flat_list",
+        "fmea/group_by_component",
+        "fmea/wrapped_columns",
         "trace/show_banner",
         "trace/colorize_health",
         "trace/warning_jumps_to_tab",

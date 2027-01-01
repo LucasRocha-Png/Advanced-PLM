@@ -1,18 +1,14 @@
 #include "ui/common/TagEditorWidget.h"
-#include "ui/common/TagPillDelegate.h"
+#include "ui/common/TagRenderer.h"
 
 #include <QCompleter>
 #include <QEvent>
-#include <QFrame>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QLayoutItem>
 #include <QLineEdit>
 #include <QSet>
 #include <QStringListModel>
-#include <QStyle>
-#include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -266,62 +262,20 @@ void TagEditorWidget::rebuildChips() {
     m_chipWidgets.clear();
 
     const QList<TagBadge> all = AutoTagEngine::mergeTags(m_manualTags, m_autoTags);
-    const QPalette pal = palette();
 
     int manualIdx = 0;
     for (const TagBadge& badge : all) {
-        auto* chip = new QFrame(m_chipsHost);
-        chip->setFrameShape(QFrame::NoFrame);
-        chip->setToolTip(badge.tooltip);
-
-        const auto colors = TagPillDelegate::badgeColors(badge, pal);
-        const auto bevel = TagPillDelegate::badgeBevelColors(badge, pal);
-
-        chip->setStyleSheet(QStringLiteral(
-            "QFrame { background-color: %1;"
-            "  border-top: 1px solid %2; border-left: 1px solid %2;"
-            "  border-right: 1px solid %3; border-bottom: 1px solid %3;"
-            "  border-radius: 0px; }"
-            "QLabel { color: %4; border: none; background: transparent; }"
-            "QToolButton { color: %4; border: none; background: transparent; padding: 0px 2px; }"
-            "QToolButton:hover { background-color: rgba(128, 128, 128, 45); }")
-            .arg(colors.first.name(), bevel.first.name(), bevel.second.name(), colors.second.name()));
-
-        auto* chipLay = new QHBoxLayout(chip);
-        chipLay->setContentsMargins(badge.isAuto ? 4 : 5, 2, (!badge.isAuto && !m_readOnly) ? 3 : 5, 2);
-        chipLay->setSpacing(4);
-
-        if (badge.isAuto) {
-            const auto iconColors = TagPillDelegate::badgeIconColors(badge, pal);
-            auto* iconLbl = new QLabel(chip);
-            iconLbl->setFixedSize(10, 10);
-            iconLbl->setPixmap(TagPillDelegate::renderTagIconPixmap(iconColors.first, iconColors.second, 10));
-            chipLay->addWidget(iconLbl, 0, Qt::AlignVCenter);
-        }
-
-        auto* lbl = new QLabel(badge.label, chip);
-        QFont lf = lbl->font();
-        if (lf.pointSizeF() > 8.0) lf.setPointSizeF(std::max(8.0, lf.pointSizeF() - 0.5));
-        lbl->setFont(lf);
-        chipLay->addWidget(lbl);
-
+        const bool removable = !badge.isAuto && !m_readOnly;
+        auto* chip = new TagChipWidget(badge, removable, m_chipsHost);
         if (!badge.isAuto) {
             const int idxToRemove = manualIdx;
             ++manualIdx;
-            if (!m_readOnly) {
-                auto* rmBtn = new QToolButton(chip);
-                rmBtn->setText(QStringLiteral("×"));
-                rmBtn->setAutoRaise(true);
-                rmBtn->setCursor(Qt::PointingHandCursor);
-                rmBtn->setToolTip(tr("Remove tag '%1'").arg(badge.label));
-                rmBtn->setFixedSize(16, 16);
-                connect(rmBtn, &QToolButton::clicked, this, [this, idxToRemove]() {
+            if (removable) {
+                connect(chip, &TagChipWidget::removeRequested, this, [this, idxToRemove]() {
                     removeManualTagAt(idxToRemove);
                 });
-                chipLay->addWidget(rmBtn);
             }
         }
-
         m_flowLayout->addWidget(chip);
         m_chipWidgets.append(chip);
     }

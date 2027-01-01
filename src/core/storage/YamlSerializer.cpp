@@ -218,6 +218,30 @@ QString finishEmitter(YAML::Emitter& out) {
     return QString::fromUtf8(out.c_str()) + QLatin1Char('\n');
 }
 
+void setError(QString* errorOut, const QString& msg) {
+    if (errorOut) *errorOut = msg;
+}
+
+std::optional<YAML::Node> loadYamlMap(const QString& yaml, QString* errorOut) {
+    try {
+        YAML::Node n = YAML::Load(toStd(yaml));
+        if (!n || !n.IsMap()) {
+            setError(errorOut, QStringLiteral("YAML root is not a mapping"));
+            return std::nullopt;
+        }
+        return n;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
+        return std::nullopt;
+    }
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -246,16 +270,17 @@ QString YamlSerializer::toYaml(const ProjectConfig& cfg) {
     return finishEmitter(out);
 }
 
-std::optional<ProjectConfig> YamlSerializer::projectConfigFromYaml(const QString& yaml) {
+std::optional<ProjectConfig> YamlSerializer::projectConfigFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         ProjectConfig cfg;
         cfg.id = readStr(n, "id");
         cfg.name = readStr(n, "name");
         cfg.prefix = readStr(n, "prefix");
         cfg.description = readStr(n, "description");
-        cfg.templateName = readStr(n, "template", QStringLiteral("fsae"));
+        cfg.templateName = readStr(n, "template", QStringLiteral("generic"));
         cfg.inherits = readBool(n, "inherits", true);
         cfg.disciplines = readStrList(n, "disciplines");
         cfg.subsystems = readStrList(n, "subsystems");
@@ -267,7 +292,219 @@ std::optional<ProjectConfig> YamlSerializer::projectConfigFromYaml(const QString
         cfg.fmeaDetectionScale = readIntMap(n, "fmea_detection_scale");
         cfg.customDefaults = readStrMap(n, "custom_defaults");
         return cfg;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
+        return std::nullopt;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DashboardConfig (dashboard.yaml — ImGui-style split tree + IBM ELM widgets)
+// ---------------------------------------------------------------------------
+namespace {
+
+void emitVariant(YAML::Emitter& out, const QVariant& val) {
+    if (!val.isValid() || val.isNull()) {
+        out << YAML::Null;
+        return;
+    }
+    switch (val.typeId()) {
+    case QMetaType::Bool:
+        out << val.toBool();
+        break;
+    case QMetaType::Int:
+    case QMetaType::LongLong:
+        out << val.toLongLong();
+        break;
+    case QMetaType::Double:
+    case QMetaType::Float:
+        out << val.toDouble();
+        break;
+    case QMetaType::QStringList: {
+        out << YAML::BeginSeq;
+        for (const QString& s : val.toStringList()) {
+            out << toStd(s);
+        }
+        out << YAML::EndSeq;
+        break;
+    }
+    case QMetaType::QVariantList: {
+        out << YAML::BeginSeq;
+        for (const QVariant& item : val.toList()) {
+            emitVariant(out, item);
+        }
+        out << YAML::EndSeq;
+        break;
+    }
+    case QMetaType::QVariantMap: {
+        out << YAML::BeginMap;
+        const QVariantMap map = val.toMap();
+        for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+            out << YAML::Key << toStd(it.key()) << YAML::Value;
+            emitVariant(out, it.value());
+        }
+        out << YAML::EndMap;
+        break;
+    }
+    default: {
+        const QString s = val.toString();
+        if (s.contains(QLatin1Char('\n'))) {
+            out << YAML::Literal << toStd(s);
+        } else {
+            out << toStd(s);
+        }
+        break;
+    }
+    }
+}
+
+QVariant readVariant(const YAML::Node& node) {
+    if (!node || node.IsNull()) return {};
+    if (node.IsMap()) {
+        QVariantMap map;
+        for (const auto& kv : node) {
+            try {
+                const QString k = fromStd(kv.first.as<std::string>());
+                map.insert(k, readVariant(kv.second));
+            } catch (...) {}
+        }
+        return map;
+    }
+    if (node.IsSequence()) {
+        QVariantList list;
+        for (const auto& el : node) {
+            list.append(readVariant(el));
+        }
+        return list;
+    }
+    if (node.IsScalar()) {
+        const std::string raw = node.Scalar();
+        const std::string tag = node.Tag();
+        if (tag == "!") {
+            return fromStd(raw);
+        }
+        if (raw == "true" || raw == "True" || raw == "TRUE") return true;
+        if (raw == "false" || raw == "False" || raw == "FALSE") return false;
+        bool okInt = false;
+        const QString qs = fromStd(raw);
+        const qlonglong iv = qs.toLongLong(&okInt);
+        if (okInt && qs == QString::number(iv)) return iv;
+        bool okDbl = false;
+        const double dv = qs.toDouble(&okDbl);
+        if (okDbl && (qs.contains(QLatin1Char('.')) || qs.contains(QLatin1Char('e')) || qs.contains(QLatin1Char('E')))) {
+            return dv;
+        }
+        return qs;
+    }
+    return {};
+}
+
+} // namespace
+
+QString YamlSerializer::toYaml(const DashboardConfig& dashboard) {
+    YAML::Emitter out;
+    out.SetIndent(2);
+    out << YAML::BeginMap;
+    out << YAML::Key << "schema_version" << YAML::Value << dashboard.schemaVersion;
+    out << YAML::Key << "inherit_from_parent" << YAML::Value << dashboard.inheritFromParent;
+    emitStr(out, "active_tab_id", dashboard.activeTabId);
+    emitStr(out, "updated_at", dashboard.updatedAt);
+
+    out << YAML::Key << "tabs" << YAML::Value << YAML::BeginSeq;
+    for (const auto& tab : dashboard.tabs) {
+        out << YAML::BeginMap;
+        emitStr(out, "id", tab.tabId);
+        emitStr(out, "title", tab.title);
+        if (!tab.iconName.isEmpty()) emitStr(out, "icon", tab.iconName);
+        emitStr(out, "layout", tabColumnLayoutToString(tab.columnLayout));
+
+        out << YAML::Key << "widgets" << YAML::Value << YAML::BeginSeq;
+        for (const auto& w : tab.widgets) {
+            out << YAML::BeginMap;
+            emitStr(out, "id", w.instanceId);
+            emitStr(out, "type", w.typeId);
+            if (!w.title.isEmpty()) emitStr(out, "title", w.title);
+            out << YAML::Key << "column" << YAML::Value << w.column;
+            out << YAML::Key << "order" << YAML::Value << w.order;
+            if (w.heightPx > 0) out << YAML::Key << "height_px" << YAML::Value << w.heightPx;
+            if (w.collapsed) out << YAML::Key << "collapsed" << YAML::Value << true;
+            if (!w.accentTone.isEmpty()) emitStr(out, "accent", w.accentTone);
+            if (!w.config.isEmpty()) {
+                out << YAML::Key << "config" << YAML::Value;
+                emitVariant(out, w.config);
+            }
+            out << YAML::EndMap;
+        }
+        out << YAML::EndSeq;
+        out << YAML::EndMap;
+    }
+    out << YAML::EndSeq;
+    out << YAML::EndMap;
+    return finishEmitter(out);
+}
+
+std::optional<DashboardConfig> YamlSerializer::dashboardConfigFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
+    try {
+        const YAML::Node& n = *rootOpt;
+        DashboardConfig cfg;
+        cfg.schemaVersion = readInt(n, "schema_version", 2);
+        if (cfg.schemaVersion < 2) {
+            setError(errorOut, QStringLiteral("Unsupported legacy dashboard schema_version < 2"));
+            return std::nullopt;
+        }
+        cfg.inheritFromParent = readBool(n, "inherit_from_parent", false);
+        cfg.activeTabId = readStr(n, "active_tab_id");
+        cfg.updatedAt = readStr(n, "updated_at");
+
+        if (n["tabs"] && n["tabs"].IsSequence()) {
+            for (const auto& tNode : n["tabs"]) {
+                if (!tNode.IsMap()) continue;
+                DashboardTab tab;
+                tab.tabId = readStr(tNode, "id");
+                tab.title = readStr(tNode, "title");
+                tab.iconName = readStr(tNode, "icon");
+                tab.columnLayout = tabColumnLayoutFromString(readStr(tNode, "layout", QStringLiteral("two_left_wide")));
+                if (tNode["widgets"] && tNode["widgets"].IsSequence()) {
+                    int idx = 0;
+                    for (const auto& wNode : tNode["widgets"]) {
+                        if (!wNode.IsMap()) continue;
+                        DashboardWidgetInstance w;
+                        w.instanceId = readStr(wNode, "id");
+                        w.typeId = readStr(wNode, "type");
+                        w.title = readStr(wNode, "title");
+                        w.column = readInt(wNode, "column", 0);
+                        w.order = readInt(wNode, "order", idx++);
+                        w.heightPx = readInt(wNode, "height_px", readInt(wNode, "min_height_px", 0));
+                        w.collapsed = readBool(wNode, "collapsed", false);
+                        w.accentTone = readStr(wNode, "accent");
+                        if (wNode["config"] && wNode["config"].IsMap()) {
+                            w.config = readVariant(wNode["config"]).toMap();
+                        }
+                        if (!w.instanceId.isEmpty() && !w.typeId.isEmpty()) {
+                            tab.widgets.append(w);
+                        }
+                    }
+                }
+                cfg.tabs.append(tab);
+            }
+        }
+        return cfg;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -282,20 +519,34 @@ QString YamlSerializer::toYaml(const LifecycleConfig& cfg) {
     out << YAML::Key << "enabled" << YAML::Value << cfg.enabled;
     emitStr(out, "template", cfg.templateName);
     emitStr(out, "current_phase_id", cfg.currentPhaseId);
+    emitStr(out, "enforcement_mode",
+            cfg.enforcementMode.isEmpty() ? QStringLiteral("advisory") : cfg.enforcementMode);
     out << YAML::EndMap;
     return finishEmitter(out);
 }
 
-std::optional<LifecycleConfig> YamlSerializer::lifecycleConfigFromYaml(const QString& yaml) {
+std::optional<LifecycleConfig> YamlSerializer::lifecycleConfigFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         LifecycleConfig cfg;
         cfg.enabled = readBool(n, "enabled", true);
         cfg.templateName = readStr(n, "template", QStringLiteral("nasa_se"));
         cfg.currentPhaseId = readStr(n, "current_phase_id");
+        cfg.enforcementMode = readStr(n, "enforcement_mode", QStringLiteral("advisory"));
+        if (cfg.enforcementMode.isEmpty()) {
+            cfg.enforcementMode = QStringLiteral("advisory");
+        }
         return cfg;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -351,10 +602,11 @@ QString YamlSerializer::toYaml(const LifecyclePhase& p) {
     return finishEmitter(out);
 }
 
-std::optional<LifecyclePhase> YamlSerializer::lifecyclePhaseFromYaml(const QString& yaml) {
+std::optional<LifecyclePhase> YamlSerializer::lifecyclePhaseFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         LifecyclePhase p;
         p.id = readStr(n, "id");
         p.code = readStr(n, "code");
@@ -398,7 +650,14 @@ std::optional<LifecyclePhase> YamlSerializer::lifecyclePhaseFromYaml(const QStri
             }
         }
         return p;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -414,6 +673,7 @@ QString YamlSerializer::toYaml(const Milestone& ms) {
     emitStr(out, "title", ms.title);
     emitStr(out, "phase_id", ms.phaseId);
     emitStr(out, "gate_code", ms.gateCode);
+    emitStr(out, "milestone_type", ms.milestoneType.isEmpty() ? QStringLiteral("Gate") : ms.milestoneType);
     emitStr(out, "target_date", ms.targetDate);
     emitStr(out, "status", ms.status);
     emitStr(out, "owner", ms.owner);
@@ -425,15 +685,18 @@ QString YamlSerializer::toYaml(const Milestone& ms) {
     return finishEmitter(out);
 }
 
-std::optional<Milestone> YamlSerializer::milestoneFromYaml(const QString& yaml) {
+std::optional<Milestone> YamlSerializer::milestoneFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         Milestone ms;
         ms.id = readStr(n, "id");
         ms.title = readStr(n, "title");
         ms.phaseId = readStr(n, "phase_id");
         ms.gateCode = readStr(n, "gate_code");
+        ms.milestoneType = readStr(n, "milestone_type", QStringLiteral("Gate"));
+        if (ms.milestoneType.isEmpty()) ms.milestoneType = QStringLiteral("Gate");
         ms.targetDate = readStr(n, "target_date");
         ms.status = readStr(n, "status", QStringLiteral("Planned"));
         ms.owner = readStr(n, "owner");
@@ -442,7 +705,14 @@ std::optional<Milestone> YamlSerializer::milestoneFromYaml(const QString& yaml) 
         ms.createdAt = readStr(n, "created_at");
         ms.updatedAt = readStr(n, "updated_at");
         return ms;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -458,16 +728,21 @@ QString YamlSerializer::toYaml(const Sprint& sp) {
     emitStr(out, "end_date", sp.endDate);
     emitStr(out, "status", sp.status);
     out << YAML::Key << "capacity_hours" << YAML::Value << sp.capacityHours;
+    if (!sp.phaseId.isEmpty()) emitStr(out, "phase_id", sp.phaseId);
+    if (!sp.milestoneId.isEmpty()) emitStr(out, "milestone_id", sp.milestoneId);
     emitStr(out, "created_at", sp.createdAt);
     emitStr(out, "updated_at", sp.updatedAt);
+    if (!sp.tags.isEmpty()) emitStrList(out, "tags", sp.tags);
+    if (!sp.links.isEmpty()) emitLinks(out, sp.links);
     out << YAML::EndMap;
     return finishEmitter(out);
 }
 
-std::optional<Sprint> YamlSerializer::sprintFromYaml(const QString& yaml) {
+std::optional<Sprint> YamlSerializer::sprintFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         Sprint sp;
         sp.id = readStr(n, "id");
         sp.name = readStr(n, "name");
@@ -476,10 +751,21 @@ std::optional<Sprint> YamlSerializer::sprintFromYaml(const QString& yaml) {
         sp.endDate = readStr(n, "end_date");
         sp.status = readStr(n, "status", QStringLiteral("Planned"));
         sp.capacityHours = readDouble(n, "capacity_hours", 40.0);
+        sp.phaseId = readStr(n, "phase_id");
+        sp.milestoneId = readStr(n, "milestone_id");
         sp.createdAt = readStr(n, "created_at");
         sp.updatedAt = readStr(n, "updated_at");
+        sp.tags = readStrList(n, "tags");
+        sp.links = readLinks(n);
         return sp;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -505,6 +791,9 @@ QString YamlSerializer::toYaml(const Baseline& bl) {
         emitStr(out, "version", e.version);
         emitStr(out, "status", e.status);
         emitStr(out, "content_sha256", e.contentSha256);
+        if (!e.priority.isEmpty()) emitStr(out, "priority", e.priority);
+        if (!e.owner.isEmpty()) emitStr(out, "owner", e.owner);
+        if (e.linkCount > 0) out << YAML::Key << "link_count" << YAML::Value << e.linkCount;
         out << YAML::EndMap;
     }
     out << YAML::EndSeq;
@@ -512,10 +801,11 @@ QString YamlSerializer::toYaml(const Baseline& bl) {
     return finishEmitter(out);
 }
 
-std::optional<Baseline> YamlSerializer::baselineFromYaml(const QString& yaml) {
+std::optional<Baseline> YamlSerializer::baselineFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         Baseline bl;
         bl.id = readStr(n, "id");
         bl.name = readStr(n, "name");
@@ -534,11 +824,21 @@ std::optional<Baseline> YamlSerializer::baselineFromYaml(const QString& yaml) {
                 e.version = readStr(en, "version");
                 e.status = readStr(en, "status");
                 e.contentSha256 = readStr(en, "content_sha256");
+                e.priority = readStr(en, "priority");
+                e.owner = readStr(en, "owner");
+                e.linkCount = readInt(en, "link_count", 0);
                 bl.entries.append(e);
             }
         }
         return bl;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -623,6 +923,7 @@ QString YamlSerializer::toYaml(const WorkItem& w) {
     emitOptStr("detection_phase", w.detectionPhase);
     emitOptStr("reproducibility", w.reproducibility);
     emitOptStr("workaround", w.workaround);
+    emitOptStr("change_order_kind", w.changeOrderKind);
     emitOptStr("change_class", w.changeClass);
     emitOptStr("change_urgency", w.changeUrgency);
     emitOptStr("affected_baseline", w.affectedBaseline);
@@ -644,10 +945,11 @@ QString YamlSerializer::toYaml(const WorkItem& w) {
     return finishEmitter(out);
 }
 
-std::optional<WorkItem> YamlSerializer::workItemFromYaml(const QString& yaml) {
+std::optional<WorkItem> YamlSerializer::workItemFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         WorkItem w;
         w.id = readStr(n, "id");
         w.workItemType = readStr(n, "type", QStringLiteral("Task"));
@@ -719,6 +1021,8 @@ std::optional<WorkItem> YamlSerializer::workItemFromYaml(const QString& yaml) {
         w.detectionPhase = readStr(n, "detection_phase");
         w.reproducibility = readStr(n, "reproducibility");
         w.workaround = readStr(n, "workaround");
+        w.changeOrderKind = readStr(n, "change_order_kind", QStringLiteral("ECR"));
+        if (w.changeOrderKind.isEmpty()) w.changeOrderKind = QStringLiteral("ECR");
         w.changeClass = readStr(n, "change_class");
         w.changeUrgency = readStr(n, "change_urgency");
         w.affectedBaseline = readStr(n, "affected_baseline");
@@ -737,7 +1041,14 @@ std::optional<WorkItem> YamlSerializer::workItemFromYaml(const QString& yaml) {
         w.links = readLinks(n);
         w.attachments = readAttachments(n);
         return w;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -762,10 +1073,11 @@ QString YamlSerializer::toYaml(const RequirementSpec& s) {
     return finishEmitter(out);
 }
 
-std::optional<RequirementSpec> YamlSerializer::requirementSpecFromYaml(const QString& yaml) {
+std::optional<RequirementSpec> YamlSerializer::requirementSpecFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         RequirementSpec s;
         s.id = readStr(n, "id");
         s.parentSpecId = readStr(n, "parent_spec_id");
@@ -777,7 +1089,14 @@ std::optional<RequirementSpec> YamlSerializer::requirementSpecFromYaml(const QSt
         s.createdAt = readStr(n, "created_at");
         s.updatedAt = readStr(n, "updated_at");
         return s;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -788,6 +1107,9 @@ QString YamlSerializer::toYaml(const Requirement& r) {
     out << YAML::BeginMap;
     emitStr(out, "id", r.id);
     emitStr(out, "spec_id", r.specId);
+    if (!r.specLevel.isEmpty()) {
+        emitStr(out, "spec_level", r.specLevel);
+    }
     if (!r.parentReqId.isEmpty()) {
         emitStr(out, "parent_req_id", r.parentReqId);
     }
@@ -828,13 +1150,15 @@ QString YamlSerializer::toYaml(const Requirement& r) {
     return finishEmitter(out);
 }
 
-std::optional<Requirement> YamlSerializer::requirementFromYaml(const QString& yaml) {
+std::optional<Requirement> YamlSerializer::requirementFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         Requirement r;
         r.id = readStr(n, "id");
         r.specId = readStr(n, "spec_id");
+        r.specLevel = readStr(n, "spec_level");
         r.parentReqId = readStr(n, "parent_req_id");
         r.itemKind = readStr(n, "item_kind", QStringLiteral("Requirement"));
         r.title = readStr(n, "title");
@@ -870,7 +1194,14 @@ std::optional<Requirement> YamlSerializer::requirementFromYaml(const QString& ya
         r.links = readLinks(n);
         r.attachments = readAttachments(n);
         return r;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -895,10 +1226,11 @@ QString YamlSerializer::toYaml(const TestSuite& s) {
     return finishEmitter(out);
 }
 
-std::optional<TestSuite> YamlSerializer::testSuiteFromYaml(const QString& yaml) {
+std::optional<TestSuite> YamlSerializer::testSuiteFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         TestSuite s;
         s.id = readStr(n, "id");
         s.parentSuiteId = readStr(n, "parent_suite_id");
@@ -910,7 +1242,14 @@ std::optional<TestSuite> YamlSerializer::testSuiteFromYaml(const QString& yaml) 
         s.createdAt = readStr(n, "created_at");
         s.updatedAt = readStr(n, "updated_at");
         return s;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -955,10 +1294,11 @@ QString YamlSerializer::toYaml(const TestCase& tc) {
     return finishEmitter(out);
 }
 
-std::optional<TestCase> YamlSerializer::testCaseFromYaml(const QString& yaml) {
+std::optional<TestCase> YamlSerializer::testCaseFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         TestCase tc;
         tc.id = readStr(n, "id");
         tc.suiteId = readStr(n, "suite_id");
@@ -994,7 +1334,14 @@ std::optional<TestCase> YamlSerializer::testCaseFromYaml(const QString& yaml) {
         tc.links = readLinks(n);
         tc.attachments = readAttachments(n);
         return tc;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -1009,18 +1356,7 @@ QString YamlSerializer::toYaml(const TestPlan& p) {
     emitStr(out, "scope", p.scope);
     emitStr(out, "entry_criteria", p.entryCriteria);
     emitStr(out, "exit_criteria", p.exitCriteria);
-    out << YAML::Key << "builds" << YAML::Value << YAML::BeginSeq;
-    for (const auto& b : p.builds) {
-        out << YAML::BeginMap;
-        emitStr(out, "id", b.id);
-        emitStr(out, "name", b.name);
-        emitStr(out, "release_date", b.releaseDate);
-        emitStr(out, "hardware_rev", b.hardwareRev);
-        emitStr(out, "firmware_rev", b.firmwareRev);
-        emitStr(out, "notes", b.notes);
-        out << YAML::EndMap;
-    }
-    out << YAML::EndSeq;
+    emitStrList(out, "build_ids", p.buildIds);
     emitStrList(out, "test_case_ids", p.testCaseIds);
     emitStr(out, "owner", p.owner);
     emitStr(out, "version", p.version);
@@ -1032,10 +1368,11 @@ QString YamlSerializer::toYaml(const TestPlan& p) {
     return finishEmitter(out);
 }
 
-std::optional<TestPlan> YamlSerializer::testPlanFromYaml(const QString& yaml) {
+std::optional<TestPlan> YamlSerializer::testPlanFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         TestPlan p;
         p.id = readStr(n, "id");
         p.title = readStr(n, "title");
@@ -1043,18 +1380,7 @@ std::optional<TestPlan> YamlSerializer::testPlanFromYaml(const QString& yaml) {
         p.scope = readStr(n, "scope");
         p.entryCriteria = readStr(n, "entry_criteria");
         p.exitCriteria = readStr(n, "exit_criteria");
-        if (n["builds"] && n["builds"].IsSequence()) {
-            for (const auto& bn : n["builds"]) {
-                TestBuild b;
-                b.id = readStr(bn, "id");
-                b.name = readStr(bn, "name");
-                b.releaseDate = readStr(bn, "release_date");
-                b.hardwareRev = readStr(bn, "hardware_rev");
-                b.firmwareRev = readStr(bn, "firmware_rev");
-                b.notes = readStr(bn, "notes");
-                p.builds.append(b);
-            }
-        }
+        p.buildIds = readStrList(n, "build_ids");
         p.testCaseIds = readStrList(n, "test_case_ids");
         p.owner = readStr(n, "owner");
         p.version = readStr(n, "version", QStringLiteral("1.0"));
@@ -1063,7 +1389,66 @@ std::optional<TestPlan> YamlSerializer::testPlanFromYaml(const QString& yaml) {
         p.links = readLinks(n);
         p.attachments = readAttachments(n);
         return p;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
+        return std::nullopt;
+    }
+}
+
+QString YamlSerializer::toYaml(const TestBuild& b) {
+    YAML::Emitter out;
+    out.SetIndent(2);
+    out << YAML::BeginMap;
+    emitStr(out, "id", b.id);
+    emitStr(out, "name", b.name);
+    emitStr(out, "hardware_rev", b.hardwareRev);
+    emitStr(out, "firmware_rev", b.firmwareRev);
+    emitStr(out, "release_date", b.releaseDate);
+    emitStr(out, "status", b.status.isEmpty() ? QStringLiteral("Active") : b.status);
+    emitStr(out, "notes", b.notes);
+    emitStr(out, "created_at", b.createdAt);
+    emitStr(out, "updated_at", b.updatedAt);
+    emitStrList(out, "tags", b.tags);
+    emitLinks(out, b.links);
+    emitAttachments(out, b.attachments);
+    out << YAML::EndMap;
+    return finishEmitter(out);
+}
+
+std::optional<TestBuild> YamlSerializer::testBuildFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
+    try {
+        const YAML::Node& n = *rootOpt;
+        TestBuild b;
+        b.id = readStr(n, "id");
+        b.name = readStr(n, "name");
+        b.hardwareRev = readStr(n, "hardware_rev");
+        b.firmwareRev = readStr(n, "firmware_rev");
+        b.releaseDate = readStr(n, "release_date");
+        b.status = readStr(n, "status", QStringLiteral("Active"));
+        if (b.status.isEmpty()) b.status = QStringLiteral("Active");
+        b.notes = readStr(n, "notes");
+        b.createdAt = readStr(n, "created_at");
+        b.updatedAt = readStr(n, "updated_at");
+        b.tags = readStrList(n, "tags");
+        b.links = readLinks(n);
+        b.attachments = readAttachments(n);
+        return b;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -1091,6 +1476,9 @@ QString YamlSerializer::toYaml(const TestExecution& ex) {
         emitStr(out, "actual_result", sr.actualResult);
         emitStr(out, "measured_value", sr.measuredValue);
         emitStr(out, "notes", sr.notes);
+        if (!sr.attachments.isEmpty()) {
+            emitAttachments(out, sr.attachments);
+        }
         out << YAML::EndMap;
     }
     out << YAML::EndSeq;
@@ -1102,10 +1490,11 @@ QString YamlSerializer::toYaml(const TestExecution& ex) {
     return finishEmitter(out);
 }
 
-std::optional<TestExecution> YamlSerializer::testExecutionFromYaml(const QString& yaml) {
+std::optional<TestExecution> YamlSerializer::testExecutionFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         TestExecution ex;
         ex.id = readStr(n, "id");
         ex.testPlanId = readStr(n, "test_plan_id");
@@ -1127,6 +1516,7 @@ std::optional<TestExecution> YamlSerializer::testExecutionFromYaml(const QString
                 r.actualResult = readStr(sr, "actual_result");
                 r.measuredValue = readStr(sr, "measured_value");
                 r.notes = readStr(sr, "notes");
+                r.attachments = readAttachments(sr);
                 ex.stepResults.append(r);
             }
         }
@@ -1135,7 +1525,14 @@ std::optional<TestExecution> YamlSerializer::testExecutionFromYaml(const QString
         ex.links = readLinks(n);
         ex.attachments = readAttachments(n);
         return ex;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -1166,10 +1563,11 @@ QString YamlSerializer::toYaml(const FmeaAnalysis& a) {
     return finishEmitter(out);
 }
 
-std::optional<FmeaAnalysis> YamlSerializer::fmeaAnalysisFromYaml(const QString& yaml) {
+std::optional<FmeaAnalysis> YamlSerializer::fmeaAnalysisFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         FmeaAnalysis a;
         a.id = readStr(n, "id");
         a.title = readStr(n, "title");
@@ -1187,7 +1585,14 @@ std::optional<FmeaAnalysis> YamlSerializer::fmeaAnalysisFromYaml(const QString& 
         a.links = readLinks(n);
         a.attachments = readAttachments(n);
         return a;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -1198,6 +1603,7 @@ QString YamlSerializer::toYaml(const FmeaItem& f) {
     out << YAML::BeginMap;
     emitStr(out, "id", f.id);
     emitStr(out, "analysis_id", f.analysisId);
+    emitStr(out, "fmea_type", f.fmeaType.isEmpty() ? QStringLiteral("DFMEA") : f.fmeaType);
     emitStr(out, "version", f.version);
     emitStr(out, "item_component", f.itemComponent);
     emitStr(out, "function_desc", f.functionDesc);
@@ -1219,12 +1625,8 @@ QString YamlSerializer::toYaml(const FmeaItem& f) {
     out << YAML::Key << "rpn" << YAML::Value << f.rpn();
     emitStr(out, "action_priority", f.actionPriority());
 
-    emitStr(out, "recommended_actions", f.recommendedActions);
-    emitStr(out, "action_owner", f.actionOwner);
-    emitStr(out, "target_date", f.targetDate);
-    emitStr(out, "action_status", f.actionStatus);
-    emitStr(out, "actions_taken", f.actionsTaken);
-    emitStr(out, "completion_date", f.completionDate);
+    emitStr(out, "risk_status", f.riskStatus);
+    emitStr(out, "residual_risk_notes", f.residualRiskNotes);
     out << YAML::Key << "post_severity" << YAML::Value << f.postSeverity;
     out << YAML::Key << "post_occurrence" << YAML::Value << f.postOccurrence;
     out << YAML::Key << "post_detection" << YAML::Value << f.postDetection;
@@ -1242,13 +1644,16 @@ QString YamlSerializer::toYaml(const FmeaItem& f) {
     return finishEmitter(out);
 }
 
-std::optional<FmeaItem> YamlSerializer::fmeaItemFromYaml(const QString& yaml) {
+std::optional<FmeaItem> YamlSerializer::fmeaItemFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
     try {
-        YAML::Node n = YAML::Load(toStd(yaml));
-        if (!n || !n.IsMap()) return std::nullopt;
+        const YAML::Node& n = *rootOpt;
         FmeaItem f;
         f.id = readStr(n, "id");
         f.analysisId = readStr(n, "analysis_id");
+        f.fmeaType = readStr(n, "fmea_type", QStringLiteral("DFMEA"));
+        if (f.fmeaType.isEmpty()) f.fmeaType = QStringLiteral("DFMEA");
         f.version = readStr(n, "version", QStringLiteral("1.0"));
         f.itemComponent = readStr(n, "item_component");
         f.functionDesc = readStr(n, "function_desc");
@@ -1268,12 +1673,8 @@ std::optional<FmeaItem> YamlSerializer::fmeaItemFromYaml(const QString& yaml) {
         f.detectionControls = readStr(n, "detection_controls");
         f.detection = readInt(n, "detection", 5);
 
-        f.recommendedActions = readStr(n, "recommended_actions");
-        f.actionOwner = readStr(n, "action_owner");
-        f.targetDate = readStr(n, "target_date");
-        f.actionStatus = readStr(n, "action_status", QStringLiteral("Open"));
-        f.actionsTaken = readStr(n, "actions_taken");
-        f.completionDate = readStr(n, "completion_date");
+        f.riskStatus = readStr(n, "risk_status", QStringLiteral("Open"));
+        f.residualRiskNotes = readStr(n, "residual_risk_notes");
         f.postSeverity = readInt(n, "post_severity", 0);
         f.postOccurrence = readInt(n, "post_occurrence", 0);
         f.postDetection = readInt(n, "post_detection", 0);
@@ -1286,7 +1687,77 @@ std::optional<FmeaItem> YamlSerializer::fmeaItemFromYaml(const QString& yaml) {
         f.links = readLinks(n);
         f.attachments = readAttachments(n);
         return f;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
+        return std::nullopt;
+    }
+}
+
+QString YamlSerializer::toYaml(const FmeaMitigation& m) {
+    YAML::Emitter out;
+    out.SetIndent(2);
+    out << YAML::BeginMap;
+    emitStr(out, "id", m.id);
+    emitStr(out, "version", m.version);
+    emitStr(out, "title", m.title);
+    emitStr(out, "mitigation_type", m.mitigationType);
+    emitStr(out, "control_strategy", m.controlStrategy);
+    emitStr(out, "recommended_action", m.recommendedAction);
+    emitStr(out, "owner", m.owner);
+    emitStr(out, "target_date", m.targetDate);
+    emitStr(out, "status", m.status);
+    emitStr(out, "actions_taken", m.actionsTaken);
+    emitStr(out, "completion_date", m.completionDate);
+    emitStr(out, "verification_notes", m.verificationNotes);
+    emitStr(out, "created_at", m.createdAt);
+    emitStr(out, "updated_at", m.updatedAt);
+    if (!m.tags.isEmpty()) emitStrList(out, "tags", m.tags);
+    emitComments(out, m.comments);
+    emitLinks(out, m.links);
+    emitAttachments(out, m.attachments);
+    out << YAML::EndMap;
+    return finishEmitter(out);
+}
+
+std::optional<FmeaMitigation> YamlSerializer::fmeaMitigationFromYaml(const QString& yaml, QString* errorOut) {
+    const auto rootOpt = loadYamlMap(yaml, errorOut);
+    if (!rootOpt) return std::nullopt;
+    try {
+        const YAML::Node& n = *rootOpt;
+        FmeaMitigation m;
+        m.id = readStr(n, "id");
+        m.version = readStr(n, "version", QStringLiteral("1.0"));
+        m.title = readStr(n, "title");
+        m.mitigationType = readStr(n, "mitigation_type", QStringLiteral("Prevention"));
+        m.controlStrategy = readStr(n, "control_strategy", QStringLiteral("InherentlySafeDesign"));
+        m.recommendedAction = readStr(n, "recommended_action");
+        m.owner = readStr(n, "owner");
+        m.targetDate = readStr(n, "target_date");
+        m.status = readStr(n, "status", QStringLiteral("Open"));
+        m.actionsTaken = readStr(n, "actions_taken");
+        m.completionDate = readStr(n, "completion_date");
+        m.verificationNotes = readStr(n, "verification_notes");
+        m.createdAt = readStr(n, "created_at");
+        m.updatedAt = readStr(n, "updated_at");
+        m.tags = readStrList(n, "tags");
+        m.comments = readComments(n);
+        m.links = readLinks(n);
+        m.attachments = readAttachments(n);
+        return m;
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return std::nullopt;
+    } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return std::nullopt;
     }
 }
@@ -1345,6 +1816,14 @@ QString YamlSerializer::semanticHash(const TestPlan& plan) {
     return semanticHashString(toYaml(copy));
 }
 
+QString YamlSerializer::semanticHash(const TestBuild& build) {
+    TestBuild copy = build;
+    copy.links.clear();
+    copy.updatedAt.clear();
+    copy.createdAt.clear();
+    return semanticHashString(toYaml(copy));
+}
+
 QString YamlSerializer::semanticHash(const TestExecution& exec) {
     TestExecution copy = exec;
     copy.links.clear();
@@ -1361,6 +1840,22 @@ QString YamlSerializer::semanticHash(const FmeaAnalysis& analysis) {
 
 QString YamlSerializer::semanticHash(const FmeaItem& item) {
     FmeaItem copy = item;
+    copy.links.clear();
+    copy.updatedAt.clear();
+    copy.createdAt.clear();
+    return semanticHashString(toYaml(copy));
+}
+
+QString YamlSerializer::semanticHash(const FmeaMitigation& mitigation) {
+    FmeaMitigation copy = mitigation;
+    copy.links.clear();
+    copy.updatedAt.clear();
+    copy.createdAt.clear();
+    return semanticHashString(toYaml(copy));
+}
+
+QString YamlSerializer::semanticHash(const Sprint& sp) {
+    Sprint copy = sp;
     copy.links.clear();
     copy.updatedAt.clear();
     copy.createdAt.clear();
@@ -1399,7 +1894,7 @@ QString YamlSerializer::serializeHistory(const QList<ArtifactHistoryEntry>& entr
     return fromStd(out.c_str()) + QLatin1Char('\n');
 }
 
-QList<ArtifactHistoryEntry> YamlSerializer::deserializeHistory(const QString& yamlText) {
+QList<ArtifactHistoryEntry> YamlSerializer::deserializeHistory(const QString& yamlText, QString* errorOut) {
     QList<ArtifactHistoryEntry> out;
     if (yamlText.trimmed().isEmpty()) return out;
     try {
@@ -1410,6 +1905,7 @@ QList<ArtifactHistoryEntry> YamlSerializer::deserializeHistory(const QString& ya
         } else if (root && root.IsSequence()) {
             seq = root;
         } else {
+            setError(errorOut, QStringLiteral("YAML history root is not a sequence or revisions mapping"));
             return out;
         }
         for (const auto& n : seq) {
@@ -1434,7 +1930,14 @@ QList<ArtifactHistoryEntry> YamlSerializer::deserializeHistory(const QString& ya
             }
             out.append(e);
         }
+    } catch (const YAML::Exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return {};
+    } catch (const std::exception& ex) {
+        setError(errorOut, QString::fromUtf8(ex.what()));
+        return {};
     } catch (...) {
+        setError(errorOut, QStringLiteral("Unknown YAML parse error"));
         return {};
     }
     return out;
@@ -1587,6 +2090,7 @@ QList<FieldChange> YamlSerializer::diffWorkItem(const WorkItem& before, const Wo
     diffStr(out, QStringLiteral("Detection Phase"), before.detectionPhase, after.detectionPhase);
     diffStr(out, QStringLiteral("Reproducibility"), before.reproducibility, after.reproducibility);
     diffStr(out, QStringLiteral("Workaround / Containment"), before.workaround, after.workaround);
+    diffStr(out, QStringLiteral("Change Stage"), before.changeOrderKind, after.changeOrderKind);
     diffStr(out, QStringLiteral("Change Class"), before.changeClass, after.changeClass);
     diffStr(out, QStringLiteral("Change Urgency"), before.changeUrgency, after.changeUrgency);
     diffStr(out, QStringLiteral("Affected Baseline"), before.affectedBaseline, after.affectedBaseline);
@@ -1611,6 +2115,7 @@ QList<FieldChange> YamlSerializer::diffWorkItem(const WorkItem& before, const Wo
 QList<FieldChange> YamlSerializer::diffRequirement(const Requirement& before, const Requirement& after) {
     QList<FieldChange> out;
     diffStr(out, QStringLiteral("Specification"), before.specId, after.specId);
+    diffStr(out, QStringLiteral("Spec Level"), before.specLevel, after.specLevel);
     diffStr(out, QStringLiteral("Parent Requirement"), before.parentReqId, after.parentReqId);
     diffStr(out, QStringLiteral("Item Kind"), before.itemKind, after.itemKind);
     diffStr(out, QStringLiteral("Title"), before.title, after.title);
@@ -1687,9 +2192,22 @@ QList<FieldChange> YamlSerializer::diffTestCase(const TestCase& before, const Te
     return out;
 }
 
+QList<FieldChange> YamlSerializer::diffTestBuild(const TestBuild& before, const TestBuild& after) {
+    QList<FieldChange> out;
+    diffStr(out, QStringLiteral("Name"), before.name, after.name);
+    diffStr(out, QStringLiteral("Status"), before.status, after.status);
+    diffStr(out, QStringLiteral("Hardware Rev"), before.hardwareRev, after.hardwareRev);
+    diffStr(out, QStringLiteral("Firmware Rev"), before.firmwareRev, after.firmwareRev);
+    diffStr(out, QStringLiteral("Release Date"), before.releaseDate, after.releaseDate);
+    diffStr(out, QStringLiteral("Notes"), before.notes, after.notes);
+    diffStrList(out, QStringLiteral("Tags"), before.tags, after.tags);
+    return out;
+}
+
 QList<FieldChange> YamlSerializer::diffFmeaItem(const FmeaItem& before, const FmeaItem& after) {
     QList<FieldChange> out;
     diffStr(out, QStringLiteral("Analysis"), before.analysisId, after.analysisId);
+    diffStr(out, QStringLiteral("FMEA Type"), before.fmeaType, after.fmeaType);
     diffStr(out, QStringLiteral("Version"), before.version, after.version);
     diffStr(out, QStringLiteral("Component"), before.itemComponent, after.itemComponent);
     diffStr(out, QStringLiteral("Function"), before.functionDesc, after.functionDesc);
@@ -1707,12 +2225,8 @@ QList<FieldChange> YamlSerializer::diffFmeaItem(const FmeaItem& before, const Fm
     diffStr(out, QStringLiteral("Detection Controls"), before.detectionControls, after.detectionControls);
     diffInt(out, QStringLiteral("Detection"), before.detection, after.detection);
     diffInt(out, QStringLiteral("RPN"), before.rpn(), after.rpn());
-    diffStr(out, QStringLiteral("Recommended Actions"), before.recommendedActions, after.recommendedActions);
-    diffStr(out, QStringLiteral("Action Owner"), before.actionOwner, after.actionOwner);
-    diffStr(out, QStringLiteral("Target Date"), before.targetDate, after.targetDate);
-    diffStr(out, QStringLiteral("Action Status"), before.actionStatus, after.actionStatus);
-    diffStr(out, QStringLiteral("Actions Taken"), before.actionsTaken, after.actionsTaken);
-    diffStr(out, QStringLiteral("Completion Date"), before.completionDate, after.completionDate);
+    diffStr(out, QStringLiteral("Risk Status"), before.riskStatus, after.riskStatus);
+    diffStr(out, QStringLiteral("Residual Risk Notes"), before.residualRiskNotes, after.residualRiskNotes);
     diffInt(out, QStringLiteral("Post Severity"), before.postSeverity, after.postSeverity);
     diffInt(out, QStringLiteral("Post Occurrence"), before.postOccurrence, after.postOccurrence);
     diffInt(out, QStringLiteral("Post Detection"), before.postDetection, after.postDetection);
@@ -1729,6 +2243,24 @@ QList<FieldChange> YamlSerializer::diffFmeaItem(const FmeaItem& before, const Fm
                     before.typeFields.value(k), after.typeFields.value(k));
         }
     }
+    diffStr(out, QStringLiteral("Comments"), formatComments(before.comments), formatComments(after.comments));
+    return out;
+}
+
+QList<FieldChange> YamlSerializer::diffFmeaMitigation(const FmeaMitigation& before, const FmeaMitigation& after) {
+    QList<FieldChange> out;
+    diffStr(out, QStringLiteral("Version"), before.version, after.version);
+    diffStr(out, QStringLiteral("Title"), before.title, after.title);
+    diffStr(out, QStringLiteral("Mitigation Type"), before.mitigationType, after.mitigationType);
+    diffStr(out, QStringLiteral("Control Strategy"), before.controlStrategy, after.controlStrategy);
+    diffStr(out, QStringLiteral("Recommended Action"), before.recommendedAction, after.recommendedAction);
+    diffStr(out, QStringLiteral("Owner"), before.owner, after.owner);
+    diffStr(out, QStringLiteral("Target Date"), before.targetDate, after.targetDate);
+    diffStr(out, QStringLiteral("Status"), before.status, after.status);
+    diffStr(out, QStringLiteral("Actions Taken"), before.actionsTaken, after.actionsTaken);
+    diffStr(out, QStringLiteral("Completion Date"), before.completionDate, after.completionDate);
+    diffStr(out, QStringLiteral("Verification Notes"), before.verificationNotes, after.verificationNotes);
+    diffStrList(out, QStringLiteral("Tags"), before.tags, after.tags);
     diffStr(out, QStringLiteral("Comments"), formatComments(before.comments), formatComments(after.comments));
     return out;
 }

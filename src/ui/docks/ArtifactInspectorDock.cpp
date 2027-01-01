@@ -1,18 +1,30 @@
 #include "ui/docks/ArtifactInspectorDock.h"
 #include "core/model/ArtifactSchema.h"
+#include "core/model/FmeaArtifacts.h"
+#include "core/model/LifecycleArtifacts.h"
+#include "core/model/ProjectConfig.h"
+#include "core/model/Requirement.h"
+#include "core/model/TestArtifacts.h"
+#include "core/model/WorkItem.h"
+#include "core/service/SprintMetricsService.h"
 #include "core/service/WorkspaceService.h"
 #include "ui/common/AppSettings.h"
+#include "ui/common/ArtifactContextMenuEngine.h"
 #include "ui/common/BeveledBadgeDelegate.h"
+#include "ui/common/HistoryDiffWidget.h"
 #include "ui/common/IconProvider.h"
 #include "ui/common/TableStyleHelper.h"
-#include "ui/common/TagPillDelegate.h"
+#include "ui/common/TagRenderer.h"
+#include "ui/docks/WorkbenchDockTitleBar.h"
 
 #include <QComboBox>
+#include <QDate>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -22,27 +34,31 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMap>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
+#include <QStackedWidget>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace plm {
 
 namespace {
+
 QLabel* makeValueLabel(QWidget* parent, bool bold = false) {
     auto* lbl = new QLabel(QStringLiteral("—"), parent);
     lbl->setWordWrap(true);
     lbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
     if (bold) {
-        QFont f = lbl->font();
-        f.setBold(true);
-        lbl->setFont(f);
+        lbl->setFont(AppSettings::makeBoldFont(lbl->font()));
     }
     return lbl;
 }
@@ -52,42 +68,170 @@ bool isImageAttachment(const QString& path) {
     return ext == QLatin1String("png") || ext == QLatin1String("jpg") ||
            ext == QLatin1String("jpeg") || ext == QLatin1String("bmp") || ext == QLatin1String("webp");
 }
+
+QString formatVersionStr(const QString& v) {
+    if (v.isEmpty()) return QStringLiteral("—");
+    return v.startsWith(QLatin1Char('v'), Qt::CaseInsensitive) ? v : QStringLiteral("v%1").arg(v);
+}
+
+bool isOverdueIsoDate(const QString& isoDate) {
+    if (isoDate.trimmed().isEmpty()) return false;
+    const QDate d = QDate::fromString(isoDate.left(10), Qt::ISODate);
+    return d.isValid() && d < QDate::currentDate();
+}
+
+class FlexibleInspectorStack : public QStackedWidget {
+public:
+    using QStackedWidget::QStackedWidget;
+    QSize minimumSizeHint() const override { return QSize(160, 80); }
+    QSize sizeHint() const override { return QSize(320, 480); }
+};
 } // namespace
 
 ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidget* parent)
     : QDockWidget(tr("Artifact Inspector"), parent),
       m_ws(workspace) {
     setObjectName(QStringLiteral("ArtifactInspectorDock"));
-    setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-    setMinimumWidth(310);
+    installWorkbenchDockTitleBar(this, Qt::RightDockWidgetArea);
+    setMinimumSize(180, 100);
 
-    auto* root = new QWidget(this);
-    auto* rootLay = new QVBoxLayout(root);
+    m_stateStack = new FlexibleInspectorStack(this);
+    m_stateStack->setObjectName(QStringLiteral("InspectorStateStack"));
+    m_stateStack->setMinimumSize(160, 80);
+
+    auto* page0 = new QWidget(m_stateStack);
+    page0->setObjectName(QStringLiteral("InspectorContextPage"));
+    buildPageContextState(page0);
+    m_stateStack->addWidget(page0);
+
+    auto* page1 = new QWidget(m_stateStack);
+    page1->setObjectName(QStringLiteral("InspectorArtifactPage"));
+    buildArtifactState(page1);
+    m_stateStack->addWidget(page1);
+
+    auto* page2 = new QWidget(m_stateStack);
+    page2->setObjectName(QStringLiteral("InspectorEdgePage"));
+    buildEdgeState(page2);
+    m_stateStack->addWidget(page2);
+
+    m_stateStack->setCurrentIndex(StatePageContext);
+    setWidget(m_stateStack);
+}
+
+int ArtifactInspectorDock::currentStateIndex() const {
+    return m_stateStack ? m_stateStack->currentIndex() : StatePageContext;
+}
+
+// ============================================================================
+// State 0: Minimalist, Spacious Page Summary
+// ============================================================================
+void ArtifactInspectorDock::buildPageContextState(QWidget* parent) {
+    auto* outerLay = new QVBoxLayout(parent);
+    outerLay->setContentsMargins(6, 6, 6, 6);
+    outerLay->setSpacing(6);
+
+    auto* hdrRow = new QHBoxLayout();
+    hdrRow->setSpacing(6);
+    m_ctxHeaderIcon = new QLabel(parent);
+    m_ctxHeaderIcon->setFixedSize(18, 18);
+    m_ctxHeaderLabel = new QLabel(tr("Page Overview"), parent);
+    m_ctxHeaderLabel->setObjectName(QStringLiteral("InspectorContextHeaderLabel"));
+    m_ctxHeaderLabel->setFont(AppSettings::makeBoldFont(m_ctxHeaderLabel->font()));
+    m_ctxHeaderLabel->setWordWrap(true);
+    hdrRow->addWidget(m_ctxHeaderIcon);
+    hdrRow->addWidget(m_ctxHeaderLabel, 1);
+    outerLay->addLayout(hdrRow);
+
+    auto* scroll = new QScrollArea(parent);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+
+    auto* content = new QWidget(scroll);
+    auto* contentLay = new QVBoxLayout(content);
+    contentLay->setContentsMargins(4, 4, 4, 4);
+    contentLay->setSpacing(8);
+
+    auto* overviewBox = new QGroupBox(tr("Page Overview"), content);
+    overviewBox->setObjectName(QStringLiteral("InspectorPageOverviewBox"));
+    m_ctxForm = new QFormLayout(overviewBox);
+    m_ctxForm->setObjectName(QStringLiteral("InspectorContextForm"));
+    m_ctxForm->setSpacing(6);
+    m_ctxForm->setLabelAlignment(Qt::AlignRight | Qt::AlignTop);
+    contentLay->addWidget(overviewBox);
+
+    // Discreet Wiki-only references & backlinks box (hidden when empty or on other modules)
+    m_ctxWikiLinksBox = new QGroupBox(tr("References && Backlinks"), content);
+    m_ctxWikiLinksBox->setObjectName(QStringLiteral("InspectorWikiLinksBox"));
+    auto* wikiLinksLay = new QVBoxLayout(m_ctxWikiLinksBox);
+    wikiLinksLay->setContentsMargins(6, 6, 6, 6);
+    m_ctxWikiLinksList = new QListWidget(m_ctxWikiLinksBox);
+    m_ctxWikiLinksList->setObjectName(QStringLiteral("InspectorWikiLinksList"));
+    m_ctxWikiLinksList->setAlternatingRowColors(true);
+    m_ctxWikiLinksList->setMaximumHeight(180);
+    wikiLinksLay->addWidget(m_ctxWikiLinksList);
+    m_ctxWikiLinksBox->setVisible(false);
+    contentLay->addWidget(m_ctxWikiLinksBox);
+
+    auto* hintLbl = new QLabel(
+        tr("Select an item to view its overview. Press Esc to return here."),
+        content);
+    hintLbl->setObjectName(QStringLiteral("InspectorContextHintLabel"));
+    hintLbl->setWordWrap(true);
+    hintLbl->setForegroundRole(QPalette::PlaceholderText);
+    contentLay->addWidget(hintLbl);
+
+    contentLay->addStretch(1);
+    scroll->setWidget(content);
+    outerLay->addWidget(scroll, 1);
+
+    connect(m_ctxWikiLinksList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+        if (!item) return;
+        const QString id = item->data(Qt::UserRole).toString();
+        if (!id.isEmpty()) emit navigateToArtifact(id);
+    });
+
+    ArtifactContextMenuEngine::attachToList(
+        m_ctxWikiLinksList, this, m_ws,
+        [](QListWidgetItem* item) {
+            return item ? item->data(Qt::UserRole).toString() : QString();
+        },
+        ArtifactMenuSource::InspectorDock,
+        [this](ArtifactMenuRequest& req, QListWidgetItem*) {
+            req.onMutated = [this](const QString&) { refresh(); };
+        });
+}
+
+// ============================================================================
+// State 1: Clean Read-Only Artifact Overview
+// ============================================================================
+void ArtifactInspectorDock::buildArtifactState(QWidget* parent) {
+    auto* rootLay = new QVBoxLayout(parent);
     rootLay->setContentsMargins(6, 6, 6, 6);
     rootLay->setSpacing(6);
 
     // Header: Type Icon + Bold ID & Title + Edit button
     auto* hdrRow = new QHBoxLayout();
     hdrRow->setSpacing(6);
-    m_headerIcon = new QLabel(root);
+    m_headerIcon = new QLabel(parent);
     m_headerIcon->setFixedSize(18, 18);
-    m_headerLabel = new QLabel(tr("No artifact selected"), root);
-    QFont hf = m_headerLabel->font();
-    hf.setBold(true);
-    m_headerLabel->setFont(hf);
+    m_headerLabel = new QLabel(tr("No artifact selected"), parent);
+    m_headerLabel->setObjectName(QStringLiteral("InspectorArtifactHeaderLabel"));
+    m_headerLabel->setFont(AppSettings::makeBoldFont(m_headerLabel->font()));
     m_headerLabel->setWordWrap(true);
-    auto* btnOpenEd = new QPushButton(IconProvider::editPage(), tr("Edit"), root);
-    btnOpenEd->setToolTip(tr("Open full editor tab for this artifact"));
+    m_btnEdit = new QPushButton(IconProvider::editPage(), tr("Edit"), parent);
+    m_btnEdit->setObjectName(QStringLiteral("InspectorEditBtn"));
+    m_btnEdit->setToolTip(tr("Open full editor tab for this artifact"));
     hdrRow->addWidget(m_headerIcon);
     hdrRow->addWidget(m_headerLabel, 1);
-    hdrRow->addWidget(btnOpenEd);
+    hdrRow->addWidget(m_btnEdit);
     rootLay->addLayout(hdrRow);
 
-    m_tabs = new QTabWidget(root);
+    m_tabs = new QTabWidget(parent);
+    m_tabs->setObjectName(QStringLiteral("InspectorArtifactTabs"));
     rootLay->addWidget(m_tabs, 1);
 
     // -----------------------------------------------------------------------
-    // Tab 0: Structured Summary (Scrollable native QGroupBoxes & QFormLayouts)
+    // Tab 0: Structured Summary (Read-Only Native QGroupBoxes & QFormLayouts)
     // -----------------------------------------------------------------------
     auto* scroll = new QScrollArea(m_tabs);
     scroll->setWidgetResizable(true);
@@ -98,7 +242,7 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     sumLay->setContentsMargins(4, 4, 4, 4);
     sumLay->setSpacing(8);
 
-    // Group 1: Identification & Status
+    // Group 1: Identification & Status (clean read-only QLabels)
     auto* idBox = new QGroupBox(tr("Identification && Status"), sumContent);
     auto* idForm = new QFormLayout(idBox);
     idForm->setSpacing(5);
@@ -129,8 +273,8 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     m_detailsForm->setLabelAlignment(Qt::AlignRight | Qt::AlignTop);
     detLay->addLayout(m_detailsForm);
 
-    m_bodyLabel = new QLabel(tr("Content:"), detBox);
-    QFont bf = m_bodyLabel->font(); bf.setBold(true); m_bodyLabel->setFont(bf);
+    m_bodyLabel = new QLabel(tr("Preview:"), detBox);
+    m_bodyLabel->setFont(AppSettings::makeBoldFont(m_bodyLabel->font()));
     m_bodyPreview = new QPlainTextEdit(detBox);
     m_bodyPreview->setReadOnly(true);
     m_bodyPreview->setMinimumHeight(85);
@@ -156,6 +300,50 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     m_tabs->addTab(scroll, IconProvider::reqItem(), tr("Summary"));
 
     // -----------------------------------------------------------------------
+    // Tab 1 (Contextual): Test Steps / Test Cases / Step Results
+    // -----------------------------------------------------------------------
+    auto* stepsTab = new QWidget(m_tabs);
+    auto* stepsTabLay = new QVBoxLayout(stepsTab);
+    stepsTabLay->setContentsMargins(6, 6, 6, 6);
+    stepsTabLay->setSpacing(6);
+
+    m_testStepsBox = new QGroupBox(tr("Test Steps"), stepsTab);
+    m_testStepsBox->setObjectName(QStringLiteral("InspectorTestStepsBox"));
+    auto* stepsLay = new QVBoxLayout(m_testStepsBox);
+    stepsLay->setContentsMargins(6, 6, 6, 6);
+    stepsLay->setSpacing(4);
+    m_testStepsTable = new QTableWidget(0, 3, m_testStepsBox);
+    m_testStepsTable->setObjectName(QStringLiteral("InspectorTestStepsTable"));
+    m_testStepsTable->setHorizontalHeaderLabels({tr("#"), tr("Action"), tr("Expected Result")});
+    styleCompactTable(m_testStepsTable);
+    m_testStepsTable->verticalHeader()->setVisible(false);
+    m_testStepsTable->setWordWrap(true);
+    m_testStepsTable->setTextElideMode(Qt::ElideNone);
+    m_testStepsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_testStepsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_testStepsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_testStepsTable->setAlternatingRowColors(AppSettings::alternatingRowColors());
+    m_testStepsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_testStepsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_testStepsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    connect(m_testStepsTable->horizontalHeader(), &QHeaderView::sectionResized, this,
+            [this](int, int, int) { fitTestStepsTableHeight(); });
+    connect(m_testStepsTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        if (!m_testStepsTable || row < 0 || !m_testStepsTable->item(row, 1)) return;
+        const QString navId = m_testStepsTable->item(row, 1)->data(Qt::UserRole).toString();
+        if (!navId.isEmpty()) emit navigateToArtifact(navId);
+    });
+    stepsLay->addWidget(m_testStepsTable, 1);
+    stepsTabLay->addWidget(m_testStepsBox, 1);
+    m_testStepsTabIdx = m_tabs->addTab(stepsTab, IconProvider::tests(), tr("Test Steps"));
+    m_tabs->setTabVisible(m_testStepsTabIdx, false);
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
+        if (idx == m_testStepsTabIdx) {
+            QTimer::singleShot(0, this, &ArtifactInspectorDock::fitTestStepsTableHeight);
+        }
+    });
+
+    // -----------------------------------------------------------------------
     // Tab 1: Bidirectional Traceability Links
     // -----------------------------------------------------------------------
     auto* linksTab = new QWidget(m_tabs);
@@ -170,6 +358,7 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     m_traceAlertBanner->setVisible(false);
     linksLay->addWidget(m_traceAlertBanner);
 
+    /* Read-only inspector: artifact-mutating link buttons commented out
     auto* linkBtnRow = new QHBoxLayout();
     auto* btnAddLink = new QPushButton(IconProvider::add(), tr("Link"), linksTab);
     auto* btnRemLink = new QPushButton(IconProvider::del(), tr("Remove"), linksTab);
@@ -179,6 +368,7 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     linkBtnRow->addWidget(btnRemLink);
     linkBtnRow->addWidget(btnClearSuspect);
     linksLay->addLayout(linkBtnRow);
+    */
 
     auto* outGroup = new QGroupBox(tr("Outgoing Links (this -> target)"), linksTab);
     auto* outLay = new QVBoxLayout(outGroup);
@@ -212,7 +402,7 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     inLay->addWidget(m_incomingTable);
     linksLay->addWidget(inGroup);
 
-    m_tabs->addTab(linksTab, IconProvider::link(), tr("Traceability"));
+    m_traceTabIdx = m_tabs->addTab(linksTab, IconProvider::link(), tr("Traceability"));
 
     // -----------------------------------------------------------------------
     // Tab 2: Attachments
@@ -221,14 +411,16 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     auto* attLay = new QVBoxLayout(attTab);
 
     auto* attBtnRow = new QHBoxLayout();
-    auto* btnCopyAtt = new QPushButton(IconProvider::attachment(), tr("Attach"), attTab);
-    auto* btnRefAtt = new QPushButton(IconProvider::link(), tr("Reference"), attTab);
+    // Read-only inspector: mutating attachment buttons commented out
+    // auto* btnCopyAtt = new QPushButton(IconProvider::attachment(), tr("Attach"), attTab);
+    // auto* btnRefAtt = new QPushButton(IconProvider::link(), tr("Reference"), attTab);
     auto* btnOpenAtt = new QPushButton(tr("Open"), attTab);
-    auto* btnRemAtt = new QPushButton(IconProvider::del(), tr("Remove"), attTab);
-    attBtnRow->addWidget(btnCopyAtt);
-    attBtnRow->addWidget(btnRefAtt);
+    // auto* btnRemAtt = new QPushButton(IconProvider::del(), tr("Remove"), attTab);
+    // attBtnRow->addWidget(btnCopyAtt);
+    // attBtnRow->addWidget(btnRefAtt);
     attBtnRow->addWidget(btnOpenAtt);
-    attBtnRow->addWidget(btnRemAtt);
+    attBtnRow->addStretch();
+    // attBtnRow->addWidget(btnRemAtt);
     attLay->addLayout(attBtnRow);
 
     m_attachmentsTable = new QTableWidget(0, 4, attTab);
@@ -244,18 +436,18 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
     attLay->addWidget(m_attachmentsTable);
 
     m_tabs->addTab(attTab, IconProvider::attachment(), tr("Attachments"));
-    setWidget(root);
 
-    connect(btnOpenEd, &QPushButton::clicked, this, [this]() {
+    connect(m_btnEdit, &QPushButton::clicked, this, [this]() {
         if (!m_artifactId.isEmpty()) emit requestOpenArtifactEditor(m_artifactId);
     });
-    connect(btnAddLink, &QPushButton::clicked, this, &ArtifactInspectorDock::onAddLink);
-    connect(btnRemLink, &QPushButton::clicked, this, &ArtifactInspectorDock::onRemoveSelectedLink);
-    connect(btnClearSuspect, &QPushButton::clicked, this, &ArtifactInspectorDock::onClearSelectedSuspect);
-    connect(btnCopyAtt, &QPushButton::clicked, this, [this]() { onAttachFile(true); });
-    connect(btnRefAtt, &QPushButton::clicked, this, [this]() { onAttachFile(false); });
+    // Read-only inspector: mutating signal connections commented out
+    // connect(btnAddLink, &QPushButton::clicked, this, &ArtifactInspectorDock::onAddLink);
+    // connect(btnRemLink, &QPushButton::clicked, this, &ArtifactInspectorDock::onRemoveSelectedLink);
+    // connect(btnClearSuspect, &QPushButton::clicked, this, &ArtifactInspectorDock::onClearSelectedSuspect);
+    // connect(btnCopyAtt, &QPushButton::clicked, this, [this]() { onAttachFile(true); });
+    // connect(btnRefAtt, &QPushButton::clicked, this, [this]() { onAttachFile(false); });
     connect(btnOpenAtt, &QPushButton::clicked, this, &ArtifactInspectorDock::onOpenSelectedAttachment);
-    connect(btnRemAtt, &QPushButton::clicked, this, &ArtifactInspectorDock::onRemoveSelectedAttachment);
+    // connect(btnRemAtt, &QPushButton::clicked, this, &ArtifactInspectorDock::onRemoveSelectedAttachment);
 
     connect(m_outgoingTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
         if (auto* item = m_outgoingTable->item(row, 1)) {
@@ -269,16 +461,526 @@ ArtifactInspectorDock::ArtifactInspectorDock(WorkspaceService* workspace, QWidge
             emit navigateToArtifact(rawId.isEmpty() ? item->text() : rawId);
         }
     });
+
+    ArtifactContextMenuEngine::attachToTable(
+        m_outgoingTable, this, m_ws,
+        [this](int row) -> QString {
+            if (row < 0 || !m_outgoingTable) return {};
+            if (auto* item = m_outgoingTable->item(row, 1)) {
+                const QString rawId = item->data(Qt::UserRole).toString();
+                return rawId.isEmpty() ? item->text() : rawId;
+            }
+            return {};
+        },
+        ArtifactMenuSource::InspectorDock,
+        [this](ArtifactMenuRequest& req, int row) {
+            req.onMutated = [this](const QString&) { refresh(); };
+            if (row < 0 || !m_outgoingTable) return;
+
+            auto* relItem = m_outgoingTable->item(row, 0);
+            auto* tgtItem = m_outgoingTable->item(row, 1);
+            auto* titleItem = m_outgoingTable->item(row, 2);
+            auto* stItem = m_outgoingTable->item(row, 3);
+            if (titleItem) req.fallbackTitle = titleItem->text();
+
+            const QString rel = relItem ? relItem->text() : QString();
+            const QString rawTgt = tgtItem ? tgtItem->data(Qt::UserRole).toString() : QString();
+            const QString targetId = !rawTgt.isEmpty() ? rawTgt : (tgtItem ? tgtItem->text() : QString());
+            const bool isSuspect = stItem && stItem->data(Qt::UserRole).toBool();
+            const bool isBroken = stItem && stItem->data(Qt::UserRole + 1).toBool();
+
+            if (!m_artifactId.isEmpty() && !targetId.isEmpty() && !rel.isEmpty()) {
+                if (isSuspect && !isBroken) {
+                    req.forceSuspectAction = true;
+                    ExtraMenuAction reviewAct;
+                    reviewAct.objectName = QStringLiteral("ctx.inspector.reviewSuspect");
+                    reviewAct.text = tr("Mark Suspect Link Reviewed");
+                    reviewAct.icon = IconProvider::suspectLink();
+                    reviewAct.triggered = [this, srcId = m_artifactId, targetId, rel]() {
+                        if (!m_ws || !m_ws->isOpen()) return;
+                        const QString reviewer = AppSettings::userName();
+                        m_ws->clearSuspectLink(srcId, targetId, rel,
+                                               reviewer.isEmpty() ? QStringLiteral("Reviewer") : reviewer);
+                        refresh();
+                    };
+                    req.secondaryActions.append(reviewAct);
+                }
+
+                ExtraMenuAction remAct;
+                remAct.objectName = QStringLiteral("ctx.inspector.removeOutgoingLink");
+                remAct.text = tr("Remove Outgoing Link");
+                remAct.icon = IconProvider::del();
+                remAct.separatorBefore = (isSuspect && !isBroken);
+                remAct.triggered = [this, srcId = m_artifactId, targetId, rel]() {
+                    if (!m_ws || !m_ws->isOpen()) return;
+                    m_ws->removeLink(srcId, targetId, rel);
+                    refresh();
+                };
+                req.secondaryActions.append(remAct);
+            }
+        });
+
+    ArtifactContextMenuEngine::attachToTable(
+        m_incomingTable, this, m_ws,
+        [this](int row) -> QString {
+            if (row < 0 || !m_incomingTable) return {};
+            if (auto* item = m_incomingTable->item(row, 0)) {
+                const QString rawId = item->data(Qt::UserRole).toString();
+                return rawId.isEmpty() ? item->text() : rawId;
+            }
+            return {};
+        },
+        ArtifactMenuSource::InspectorDock,
+        [this](ArtifactMenuRequest& req, int row) {
+            req.onMutated = [this](const QString&) { refresh(); };
+            if (row < 0 || !m_incomingTable) return;
+
+            if (auto* titleItem = m_incomingTable->item(row, 2)) {
+                req.fallbackTitle = titleItem->text();
+            }
+            if (auto* stItem = m_incomingTable->item(row, 3)) {
+                if (stItem->data(Qt::UserRole).toBool() && !stItem->data(Qt::UserRole + 1).toBool()) {
+                    req.forceSuspectAction = true;
+                }
+            }
+        });
     connect(m_attachmentsTable, &QTableWidget::cellDoubleClicked, this, [this](int, int) {
         onOpenSelectedAttachment();
     });
 }
 
+// ============================================================================
+// State 2: Lightweight Traceability Edge Inspection
+// ============================================================================
+void ArtifactInspectorDock::buildEdgeState(QWidget* parent) {
+    auto* lay = new QVBoxLayout(parent);
+    lay->setContentsMargins(6, 6, 6, 6);
+    lay->setSpacing(6);
+
+    auto* hdrRow = new QHBoxLayout();
+    hdrRow->setSpacing(6);
+    auto* iconLbl = new QLabel(parent);
+    iconLbl->setFixedSize(18, 18);
+    iconLbl->setPixmap(IconProvider::link().pixmap(16, 16));
+    auto* titleLbl = new QLabel(tr("Traceability Link"), parent);
+    titleLbl->setFont(AppSettings::makeBoldFont(titleLbl->font()));
+    auto* btnBack = new QPushButton(tr("Back"), parent);
+    btnBack->setToolTip(tr("Return to Page Overview"));
+    hdrRow->addWidget(iconLbl);
+    hdrRow->addWidget(titleLbl, 1);
+    hdrRow->addWidget(btnBack);
+    lay->addLayout(hdrRow);
+
+    auto* edgeBox = new QGroupBox(tr("Edge Overview"), parent);
+    edgeBox->setObjectName(QStringLiteral("InspectorEdgeOverviewBox"));
+    auto* edgeForm = new QFormLayout(edgeBox);
+    edgeForm->setSpacing(5);
+    edgeForm->setLabelAlignment(Qt::AlignRight | Qt::AlignTop);
+    m_edgeSourceVal = makeValueLabel(edgeBox, true);
+    m_edgeRelationVal = makeValueLabel(edgeBox);
+    m_edgeTargetVal = makeValueLabel(edgeBox, true);
+    m_edgeStatusVal = makeValueLabel(edgeBox);
+    edgeForm->addRow(tr("Source:"), m_edgeSourceVal);
+    edgeForm->addRow(tr("Relation:"), m_edgeRelationVal);
+    edgeForm->addRow(tr("Target:"), m_edgeTargetVal);
+    edgeForm->addRow(tr("Status:"), m_edgeStatusVal);
+    lay->addWidget(edgeBox);
+
+    m_edgeDiffWidget = new HistoryDiffWidget(parent);
+    m_edgeDiffWidget->setObjectName(QStringLiteral("InspectorEdgeDiffWidget"));
+    m_edgeDiffWidget->setShowReviewActions(false);
+    lay->addWidget(m_edgeDiffWidget, 1);
+
+    auto* btnRow = new QHBoxLayout();
+    btnRow->setSpacing(6);
+    m_btnEdgeOpenSource = new QPushButton(tr("Open Source"), parent);
+    m_btnEdgeOpenTarget = new QPushButton(tr("Open Target"), parent);
+    btnRow->addWidget(m_btnEdgeOpenSource);
+    btnRow->addWidget(m_btnEdgeOpenTarget);
+    lay->addLayout(btnRow);
+
+    /* Read-only inspector: mutating Mark Reviewed button commented out
+    m_btnEdgeMarkReviewed = new QPushButton(IconProvider::tests(), tr("Mark Reviewed"), parent);
+    m_btnEdgeMarkReviewed->setObjectName(QStringLiteral("InspectorMarkEdgeReviewedBtn"));
+    lay->addWidget(m_btnEdgeMarkReviewed);
+    */
+
+    connect(btnBack, &QPushButton::clicked, this, &ArtifactInspectorDock::clearSelection);
+    connect(m_btnEdgeOpenSource, &QPushButton::clicked, this, [this]() {
+        if (m_hasSelectedEdge && !m_selectedEdge.sourceId.isEmpty()) {
+            emit navigateToArtifact(m_selectedEdge.sourceId);
+        }
+    });
+    connect(m_btnEdgeOpenTarget, &QPushButton::clicked, this, [this]() {
+        if (m_hasSelectedEdge && !m_selectedEdge.targetId.isEmpty()) {
+            emit navigateToArtifact(m_selectedEdge.targetId);
+        }
+    });
+    // connect(m_btnEdgeMarkReviewed, &QPushButton::clicked, this, &ArtifactInspectorDock::onMarkEdgeReviewed);
+}
+
+// ============================================================================
+// Public Context & Selection API
+// ============================================================================
+void ArtifactInspectorDock::setPageContext(const QString& projectPath, ModuleKind module, bool includeSubprojects) {
+    m_contextProjectPath = projectPath;
+    m_contextModule = module;
+    m_contextIncludeSubs = includeSubprojects;
+    if (m_stateStack && m_stateStack->currentIndex() == StatePageContext) {
+        populatePageContext();
+    }
+}
+
+void ArtifactInspectorDock::setWikiPageContext(const QString& wikiArtifactId, const QString& pageTitle) {
+    m_wikiArtifactId = wikiArtifactId;
+    m_wikiPageTitle = pageTitle;
+    if (m_contextModule == ModuleKind::Wiki && m_stateStack &&
+        m_stateStack->currentIndex() == StatePageContext) {
+        populatePageContext();
+    }
+}
+
 void ArtifactInspectorDock::setCurrentArtifact(const QString& artifactId) {
     m_artifactId = artifactId;
+    m_hasSelectedEdge = false;
     refresh();
 }
 
+void ArtifactInspectorDock::setSelectedEdge(const IndexedLinkRecord& link) {
+    m_selectedEdge = link;
+    m_hasSelectedEdge = true;
+    m_artifactId.clear();
+    populateEdgeState();
+    if (m_stateStack) m_stateStack->setCurrentIndex(StateEdge);
+}
+
+void ArtifactInspectorDock::clearSelection() {
+    m_artifactId.clear();
+    m_hasSelectedEdge = false;
+    if (m_stateStack) m_stateStack->setCurrentIndex(StatePageContext);
+    populatePageContext();
+}
+
+// ============================================================================
+// State 0: Page Summary Population
+// ============================================================================
+void ArtifactInspectorDock::clearContextForm() {
+    if (m_ctxForm) {
+        while (m_ctxForm->rowCount() > 0) {
+            m_ctxForm->removeRow(0);
+        }
+    }
+}
+
+void ArtifactInspectorDock::addContextRow(const QString& label, const QString& value, bool bold) {
+    if (!m_ctxForm) return;
+    auto* lbl = makeValueLabel(m_ctxForm->parentWidget(), bold);
+    lbl->setText(value.isEmpty() ? QStringLiteral("—") : value);
+    m_ctxForm->addRow(label, lbl);
+}
+
+void ArtifactInspectorDock::populatePageContext() {
+    clearContextForm();
+    if (m_ctxWikiLinksBox) m_ctxWikiLinksBox->setVisible(false);
+    if (m_ctxWikiLinksList) m_ctxWikiLinksList->clear();
+
+    if (!m_ws || !m_ws->isOpen()) {
+        m_ctxHeaderIcon->clear();
+        m_ctxHeaderLabel->setText(tr("No Project Open"));
+        addContextRow(tr("Workspace:"), tr("Open or create a project to inspect artifacts."));
+        return;
+    }
+
+    const ProjectNode* node = m_ws->findProjectNode(m_contextProjectPath);
+    if (!node) node = m_ws->rootProject();
+    const QString projLabel = m_ws->projectDisplayLabel(m_contextProjectPath);
+
+    switch (m_contextModule) {
+    case ModuleKind::ProjectHome: {
+        m_ctxHeaderIcon->setPixmap(IconProvider::projectHome().pixmap(16, 16));
+        m_ctxHeaderLabel->setText(tr("Project Home"));
+        addContextRow(tr("Project:"), node ? node->rawConfig.name : projLabel, true);
+        if (node) {
+            addContextRow(tr("Methodology:"), projectTemplateDisplayName(node->effectiveConfig.templateName));
+        }
+        const auto lc = m_ws->repo().loadLifecycleConfig(m_contextProjectPath);
+        if (lc && lc->enabled) {
+            QString phaseStr = lc->currentPhaseId;
+            for (const auto& p : m_ws->repo().loadLifecyclePhases(m_contextProjectPath)) {
+                if (p.id == lc->currentPhaseId) {
+                    phaseStr = QStringLiteral("%1 — %2").arg(p.code, p.name);
+                    break;
+                }
+            }
+            addContextRow(tr("Active Phase:"), phaseStr);
+        }
+        const int reqs  = m_ws->collectRequirements(m_contextProjectPath, m_contextIncludeSubs).size();
+        const int tasks = m_ws->collectWorkItems(m_contextProjectPath, m_contextIncludeSubs).size();
+        const int tcs   = m_ws->collectTestCases(m_contextProjectPath, m_contextIncludeSubs).size();
+        const int fmeas = m_ws->collectFmeaItems(m_contextProjectPath, m_contextIncludeSubs).size();
+        const int mits  = m_ws->collectFmeaMitigations(m_contextProjectPath, m_contextIncludeSubs).size();
+        addContextRow(tr("Requirements:"), QString::number(reqs));
+        addContextRow(tr("Work / Tests / FMEA:"),
+                      tr("%1 items  ·  %2 tests  ·  %3 risks  ·  %4 mitigations").arg(tasks).arg(tcs).arg(fmeas).arg(mits));
+        addContextRow(tr("Suspect Links:"), QString::number(m_ws->index().totalSuspectLinkCount()), true);
+        break;
+    }
+
+    case ModuleKind::Requirements: {
+        m_ctxHeaderIcon->setPixmap(IconProvider::requirements().pixmap(16, 16));
+        m_ctxHeaderLabel->setText(tr("Requirements"));
+        const auto reqs = m_ws->collectRequirements(m_contextProjectPath, m_contextIncludeSubs);
+        int total = 0, approved = 0, draft = 0, covered = 0;
+        QSet<QString> reqIds;
+        for (const auto& r : reqs) {
+            if (r.itemKind == QLatin1String("Heading")) continue;
+            ++total;
+            reqIds.insert(r.id);
+            if (r.status == QLatin1String("Approved") || r.status == QLatin1String("Verified") ||
+                r.status == QLatin1String("Baselined")) {
+                ++approved;
+            } else if (r.status == QLatin1String("Draft")) {
+                ++draft;
+            }
+            if (m_ws->index().hasTestCoverage(r.id)) ++covered;
+        }
+        const int covPct = total > 0 ? (covered * 100) / total : 0;
+        int suspect = 0;
+        for (const auto& l : m_ws->index().allSuspectLinks()) {
+            if (reqIds.contains(l.sourceId) || reqIds.contains(l.targetId)) ++suspect;
+        }
+        addContextRow(tr("Scope:"), projLabel, true);
+        addContextRow(tr("Requirements:"), QString::number(total), true);
+        addContextRow(tr("Approved / Draft:"), tr("%1 approved  ·  %2 draft").arg(approved).arg(draft));
+        addContextRow(tr("Test Coverage:"), tr("%1% (%2 / %3)").arg(covPct).arg(covered).arg(total));
+        addContextRow(tr("Suspect Links:"), QString::number(suspect));
+        break;
+    }
+
+    case ModuleKind::Tests: {
+        m_ctxHeaderIcon->setPixmap(IconProvider::tests().pixmap(16, 16));
+        m_ctxHeaderLabel->setText(tr("Tests"));
+        const auto cases = m_ws->collectTestCases(m_contextProjectPath, m_contextIncludeSubs);
+        const auto plans = m_ws->collectTestPlans(m_contextProjectPath, m_contextIncludeSubs);
+        const auto execs = m_ws->collectTestExecutions(m_contextProjectPath, m_contextIncludeSubs);
+
+        QMap<QString, const TestExecution*> latestByCase;
+        for (const auto& ex : execs) {
+            auto it = latestByCase.find(ex.testCaseId);
+            if (it == latestByCase.end() || ex.executedAt >= it.value()->executedAt) {
+                latestByCase.insert(ex.testCaseId, &ex);
+            }
+        }
+        int pass = 0, fail = 0, blocked = 0, notRun = 0;
+        for (const auto& tc : cases) {
+            const auto* ex = latestByCase.value(tc.id, nullptr);
+            const QString st = ex ? ex->overallStatus : QStringLiteral("NotRun");
+            if (st == QLatin1String("Pass")) ++pass;
+            else if (st == QLatin1String("Fail")) ++fail;
+            else if (st == QLatin1String("Blocked") || st == QLatin1String("ConditionalPass")) ++blocked;
+            else ++notRun;
+        }
+        const int total = cases.size();
+        const int passPct = total > 0 ? (pass * 100) / total : 0;
+
+        addContextRow(tr("Scope:"), projLabel, true);
+        addContextRow(tr("Test Cases / Plans:"), tr("%1 cases  ·  %2 plans").arg(total).arg(plans.size()));
+        addContextRow(tr("Latest Results:"), tr("%1 pass  ·  %2 fail  ·  %3 blocked").arg(pass).arg(fail).arg(blocked));
+        addContextRow(tr("Not Run:"), QString::number(notRun));
+        addContextRow(tr("Pass Rate:"), tr("%1%").arg(passPct), true);
+        break;
+    }
+
+    case ModuleKind::Tasks:
+    case ModuleKind::Kanban:
+    case ModuleKind::Gantt:
+    case ModuleKind::Calendar:
+    case ModuleKind::Milestones:
+    case ModuleKind::Sprints: {
+        QIcon hdrIcon = IconProvider::tasks();
+        QString hdrTitle = tr("Tasks");
+        switch (m_contextModule) {
+        case ModuleKind::Kanban:     hdrIcon = IconProvider::kanban();     hdrTitle = tr("Kanban Board");      break;
+        case ModuleKind::Gantt:      hdrIcon = IconProvider::gantt();      hdrTitle = tr("Gantt Timeline");    break;
+        case ModuleKind::Calendar:   hdrIcon = IconProvider::calendar();   hdrTitle = tr("Calendar");          break;
+        case ModuleKind::Milestones: hdrIcon = IconProvider::milestones(); hdrTitle = tr("Milestones");        break;
+        case ModuleKind::Sprints:    hdrIcon = IconProvider::sprint();     hdrTitle = tr("Sprints & Backlog"); break;
+        default: break;
+        }
+        m_ctxHeaderIcon->setPixmap(hdrIcon.pixmap(16, 16));
+        m_ctxHeaderLabel->setText(hdrTitle);
+        const auto items = m_ws->collectWorkItems(m_contextProjectPath, m_contextIncludeSubs);
+        const auto sprints = m_ws->collectSprints(m_contextProjectPath, m_contextIncludeSubs);
+        const auto milestones = m_ws->collectMilestones(m_contextProjectPath, m_contextIncludeSubs);
+
+        const Sprint* activeSprint = nullptr;
+        for (const auto& sp : sprints) {
+            if (sp.status.compare(QStringLiteral("Active"), Qt::CaseInsensitive) == 0) {
+                activeSprint = &sp;
+                break;
+            }
+        }
+        int openCnt = 0, blockedCnt = 0, doneCnt = 0, overdueCnt = 0;
+        for (const auto& w : items) {
+            if (SprintMetricsService::isCompletedStatus(w.status)) {
+                ++doneCnt;
+            } else {
+                ++openCnt;
+                if (SprintMetricsService::isBlockedStatus(w.status)) ++blockedCnt;
+                if (isOverdueIsoDate(w.dueDate)) ++overdueCnt;
+            }
+        }
+
+        addContextRow(tr("Scope:"), projLabel, true);
+        if (activeSprint) {
+            const SprintMetrics sm = SprintMetricsService::computeSprintMetrics(*activeSprint, items);
+            addContextRow(tr("Active Sprint:"),
+                          tr("%1 (%2% — %3/%4 done)")
+                              .arg(sm.sprintName)
+                              .arg(qRound(sm.completionPercent))
+                              .arg(sm.completedItems)
+                              .arg(sm.totalItems),
+                          true);
+        } else {
+            addContextRow(tr("Active Sprint:"), tr("None"));
+        }
+        addContextRow(tr("Work Items / Milestones:"),
+                      tr("%1 items  ·  %2 milestones").arg(items.size()).arg(milestones.size()));
+        addContextRow(tr("Status:"), tr("%1 open  ·  %2 blocked  ·  %3 done").arg(openCnt).arg(blockedCnt).arg(doneCnt));
+        addContextRow(tr("Overdue:"), QString::number(overdueCnt));
+        break;
+    }
+
+    case ModuleKind::Fmea: {
+        m_ctxHeaderIcon->setPixmap(IconProvider::fmea().pixmap(16, 16));
+        m_ctxHeaderLabel->setText(tr("FMEA"));
+        const auto fmeas = m_ws->collectFmeaItems(m_contextProjectPath, m_contextIncludeSubs);
+        const auto mits = m_ws->collectFmeaMitigations(m_contextProjectPath, m_contextIncludeSubs);
+        int high = 0, med = 0, low = 0, unmitHigh = 0, maxRpn = 0;
+        for (const auto& f : fmeas) {
+            const QString ap = f.actionPriority();
+            if (ap == QLatin1String("High")) ++high;
+            else if (ap == QLatin1String("Medium")) ++med;
+            else ++low;
+            if (f.isHighRiskOpen()) ++unmitHigh;
+            maxRpn = std::max(maxRpn, f.rpn());
+        }
+        int mitOpen = 0, mitVerified = 0;
+        for (const auto& m : mits) {
+            if (m.isVerified()) ++mitVerified;
+            else if (!m.isClosed()) ++mitOpen;
+        }
+        addContextRow(tr("Scope:"), projLabel, true);
+        addContextRow(tr("Failure Modes:"), QString::number(fmeas.size()), true);
+        addContextRow(tr("Action Priority:"), tr("%1 high  ·  %2 med  ·  %3 low").arg(high).arg(med).arg(low));
+        addContextRow(tr("Open High-AP:"), QString::number(unmitHigh), true);
+        addContextRow(tr("Max RPN:"), QString::number(maxRpn));
+        addContextRow(tr("Mitigations:"),
+                      tr("%1 total  ·  %2 active  ·  %3 verified").arg(mits.size()).arg(mitOpen).arg(mitVerified));
+        break;
+    }
+
+    case ModuleKind::Wiki: {
+        m_ctxHeaderIcon->setPixmap(IconProvider::wiki().pixmap(16, 16));
+        m_ctxHeaderLabel->setText(tr("Wiki"));
+        const auto outgoing = m_wikiArtifactId.isEmpty()
+            ? QList<IndexedArtifactSummary>{}
+            : m_ws->index().wikiOutgoingArtifacts(m_wikiArtifactId);
+        const auto backlinks = m_wikiArtifactId.isEmpty()
+            ? QList<IndexedArtifactSummary>{}
+            : m_ws->index().wikiBacklinks(m_wikiArtifactId);
+
+        addContextRow(tr("Scope:"), projLabel, true);
+        addContextRow(tr("Active Page:"), m_wikiPageTitle.isEmpty() ? tr("(None)") : m_wikiPageTitle, true);
+        addContextRow(tr("Project Pages:"), QString::number(m_ws->repo().loadWikiPages(m_contextProjectPath).size()));
+        addContextRow(tr("Links:"), tr("%1 references  ·  %2 backlinks").arg(outgoing.size()).arg(backlinks.size()));
+
+        if ((!outgoing.isEmpty() || !backlinks.isEmpty()) && m_ctxWikiLinksBox && m_ctxWikiLinksList) {
+            for (const auto& a : outgoing) {
+                const QString disp = formatArtifactDisplayId(a.id, a.type, m_ws->projectDisplayLabel(a.projectPath), a.projectPath);
+                auto* it = new QListWidgetItem(
+                    IconProvider::artifactType(a.type, a.subType),
+                    QStringLiteral("→ %1 — %2").arg(disp, a.title),
+                    m_ctxWikiLinksList);
+                it->setData(Qt::UserRole, a.id);
+                it->setToolTip(tr("Referenced artifact (%1) — double-click to open").arg(a.status));
+            }
+            for (const auto& b : backlinks) {
+                auto* it = new QListWidgetItem(
+                    IconProvider::wikiPage(),
+                    QStringLiteral("← %1").arg(b.title),
+                    m_ctxWikiLinksList);
+                it->setData(Qt::UserRole, b.id);
+                it->setToolTip(tr("Backlink from %1 — double-click to open").arg(b.id));
+            }
+            m_ctxWikiLinksBox->setVisible(true);
+        }
+        break;
+    }
+
+    case ModuleKind::Lifecycle:
+    case ModuleKind::Baselines: {
+        m_ctxHeaderIcon->setPixmap((m_contextModule == ModuleKind::Baselines
+                                        ? IconProvider::baselines()
+                                        : IconProvider::lifecycle()).pixmap(16, 16));
+        m_ctxHeaderLabel->setText(m_contextModule == ModuleKind::Baselines
+                                      ? tr("Baselines")
+                                      : tr("Lifecycle & Gates"));
+        const auto lc = m_ws->repo().loadLifecycleConfig(m_contextProjectPath);
+        const auto phases = m_ws->repo().loadLifecyclePhases(m_contextProjectPath);
+        const auto baselines = m_ws->repo().loadBaselines(m_contextProjectPath);
+
+        addContextRow(tr("Scope:"), projLabel, true);
+        if (lc && lc->enabled && !phases.isEmpty()) {
+            const LifecyclePhase* active = &phases.first();
+            for (const auto& p : phases) {
+                if (p.id == lc->currentPhaseId) {
+                    active = &p;
+                    break;
+                }
+            }
+            int checked = 0;
+            for (const auto& c : active->checklist) if (c.checked) ++checked;
+            addContextRow(tr("Active Phase:"), QStringLiteral("%1 — %2").arg(active->code, active->name), true);
+            addContextRow(tr("Gate Status:"), QStringLiteral("%1 (%2)").arg(active->gateReview.gateCode, active->gateReview.status));
+            addContextRow(tr("Checklist:"), tr("%1 / %2 complete").arg(checked).arg(active->checklist.size()));
+        } else {
+            addContextRow(tr("Lifecycle Guide:"), tr("Disabled"));
+        }
+        addContextRow(tr("Baselines:"), QString::number(baselines.size()));
+        break;
+    }
+
+    case ModuleKind::Traceability: {
+        m_ctxHeaderIcon->setPixmap(IconProvider::traceability().pixmap(16, 16));
+        m_ctxHeaderLabel->setText(tr("Traceability"));
+        const auto artifacts = m_ws->allArtifacts(m_contextProjectPath);
+        const auto links = m_ws->allLinks(m_contextProjectPath);
+        int suspect = 0, broken = 0;
+        QSet<QString> linkedIds;
+        for (const auto& l : links) {
+            if (l.suspect) ++suspect;
+            if (l.broken) ++broken;
+            linkedIds.insert(l.sourceId);
+            linkedIds.insert(l.targetId);
+        }
+        int orphans = 0;
+        for (const auto& a : artifacts) {
+            if (!linkedIds.contains(a.id)) ++orphans;
+        }
+        addContextRow(tr("Scope:"), projLabel, true);
+        addContextRow(tr("Nodes / Links:"), tr("%1 nodes  ·  %2 links").arg(artifacts.size()).arg(links.size()), true);
+        addContextRow(tr("Suspect Links:"), QString::number(suspect));
+        addContextRow(tr("Broken Links:"), QString::number(broken));
+        addContextRow(tr("Orphan Nodes:"), QString::number(orphans));
+        break;
+    }
+    }
+}
+
+// ============================================================================
+// State 1: Artifact Read-Only Summary Population
+// ============================================================================
 void ArtifactInspectorDock::clearDynamicDetailRows() {
     while (m_detailsForm->rowCount() > 0) {
         m_detailsForm->removeRow(0);
@@ -289,6 +991,49 @@ void ArtifactInspectorDock::addDetailRow(const QString& label, const QString& va
     auto* valLbl = makeValueLabel(m_detailsForm->parentWidget());
     valLbl->setText(value.isEmpty() ? QStringLiteral("—") : value);
     m_detailsForm->addRow(label, valLbl);
+}
+
+void ArtifactInspectorDock::fitTestStepsTableHeight() {
+    if (!m_testStepsTable) return;
+    const int rows = m_testStepsTable->rowCount();
+    if (rows <= 0) return;
+
+    const int vpW = m_testStepsTable->viewport() ? m_testStepsTable->viewport()->width() : 0;
+    const int fallbackW = std::max(260, width() - 48);
+    const int effectiveW = (vpW >= 80) ? vpW : fallbackW;
+
+    const int col0W = std::clamp(m_testStepsTable->columnWidth(0), 26, 44);
+    const int remainingW = std::max(120, effectiveW - col0W);
+    const int col1W = (vpW >= 80 && m_testStepsTable->columnWidth(1) >= 60)
+        ? m_testStepsTable->columnWidth(1)
+        : (remainingW / 2);
+    const int col2W = (vpW >= 80 && m_testStepsTable->columnWidth(2) >= 60)
+        ? m_testStepsTable->columnWidth(2)
+        : (remainingW - col1W);
+
+    const QFontMetrics fm(m_testStepsTable->font());
+    constexpr int kMinRowH = 22;
+    constexpr int kMaxRowH = 110;
+    constexpr int kPadV = 6;
+
+    for (int r = 0; r < rows; ++r) {
+        int rowH = kMinRowH;
+        const int colWidths[3] = {col0W, col1W, col2W};
+        for (int c = 1; c < 3; ++c) {
+            if (auto* it = m_testStepsTable->item(r, c)) {
+                const QString txt = it->text();
+                if (!txt.isEmpty()) {
+                    const int iconExtra = it->icon().isNull() ? 0 : 20;
+                    const int availW = std::max(40, colWidths[c] - 10 - iconExtra);
+                    const QRect br = fm.boundingRect(QRect(0, 0, availW, 10000),
+                                                     Qt::AlignLeft | Qt::TextWordWrap,
+                                                     txt);
+                    rowH = std::max(rowH, br.height() + kPadV);
+                }
+            }
+        }
+        m_testStepsTable->setRowHeight(r, std::clamp(rowH, kMinRowH, kMaxRowH));
+    }
 }
 
 void ArtifactInspectorDock::populateStructuredSummary() {
@@ -311,9 +1056,13 @@ void ArtifactInspectorDock::populateStructuredSummary() {
                            : QStringLiteral("%1 (%2)").arg(artifactTypeDisplayName(summary->type), summary->subType));
     m_valProject->setText(projLabel);
     m_valStatus->setText(summary->status.isEmpty() ? QStringLiteral("—") : summary->status);
-    m_valVersion->setText(QStringLiteral("v%1").arg(summary->version));
+    m_valVersion->setText(formatVersionStr(summary->version));
     m_valPriority->setText(QStringLiteral("—"));
     m_valOwner->setText(QStringLiteral("—"));
+    bool showTestStepsTab = false;
+    if (m_testStepsTable) m_testStepsTable->setRowCount(0);
+    if (m_bodyLabel) m_bodyLabel->setVisible(true);
+    if (m_bodyPreview) m_bodyPreview->setVisible(true);
 
     const AutoTagConfig tagCfg = AppSettings::autoTagConfig();
     const LinkTagSummary linkSummary = m_ws->collectLinkTagSummary();
@@ -323,28 +1072,7 @@ void ArtifactInspectorDock::populateStructuredSummary() {
     auto addTagsRow = [&](const QList<TagBadge>& badges) {
         if (badges.isEmpty()) return;
         QWidget* host = m_detailsForm->parentWidget();
-        const QPalette pal = host ? host->palette() : palette();
-        QStringList pills;
-        QStringList tips;
-        pills.reserve(badges.size());
-        tips.reserve(badges.size());
-        for (const TagBadge& b : badges) {
-            const auto colors = TagPillDelegate::badgeColors(b, pal);
-            const auto bevel = TagPillDelegate::badgeBevelColors(b, pal);
-            pills.append(QStringLiteral(
-                "<span style=\"background-color:%1; color:%2; border:1px solid %3; padding:1px 5px;\">%4</span>")
-                .arg(colors.first.name(),
-                     colors.second.name(),
-                     bevel.second.name(),
-                     b.label.toHtmlEscaped()));
-            tips.append(b.tooltip.isEmpty() ? b.label : QStringLiteral("%1: %2").arg(b.label, b.tooltip));
-        }
-        auto* lbl = new QLabel(pills.join(QStringLiteral(" ")), host);
-        lbl->setTextFormat(Qt::RichText);
-        lbl->setWordWrap(true);
-        lbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        lbl->setToolTip(tips.join(QLatin1Char('\n')));
-        m_detailsForm->addRow(tr("Tags:"), lbl);
+        m_detailsForm->addRow(tr("Tags:"), new TagBadgeStripWidget(badges, host));
     };
 
     if (summary->type == ArtifactType::WorkItem) {
@@ -416,6 +1144,7 @@ void ArtifactInspectorDock::populateStructuredSummary() {
                 m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No defect details)") : preview);
             } else if (t == QLatin1String("ChangeRequest")) {
                 m_valPriority->setText(w->changeUrgency.isEmpty() ? w->priority : QStringLiteral("%1 | %2").arg(w->priority, w->changeUrgency));
+                if (!w->changeOrderKind.isEmpty()) addDetailRow(tr("Change Order Kind:"), workItemChangeOrderKindDisplayName(w->changeOrderKind));
                 if (!w->changeClass.isEmpty()) addDetailRow(tr("Change Class:"), w->changeClass);
                 addDetailRow(tr("CCB Disposition:"), w->ccbDecision.isEmpty() ? tr("Pending Review") : w->ccbDecision);
                 if (!w->affectedBaseline.isEmpty()) addDetailRow(tr("Affected Baseline:"), w->affectedBaseline);
@@ -456,6 +1185,7 @@ void ArtifactInspectorDock::populateStructuredSummary() {
             m_valPriority->setText(isHeading ? QStringLiteral("—") : requirementPriorityDisplayName(r->priority));
             m_valOwner->setText(r->owner.isEmpty() ? QStringLiteral("—") : r->owner);
             if (!isHeading) {
+                if (!r->specLevel.isEmpty()) addDetailRow(tr("Spec Level:"), requirementSpecDocTypeDisplayName(r->specLevel));
                 addDetailRow(tr("Safety Level:"), safetyLevelDisplayName(r->safetyLevel));
                 addDetailRow(tr("Verification:"), r->verificationMethods.join(QStringLiteral(", ")));
                 if (!r->acceptanceThreshold.target.isEmpty()) {
@@ -473,7 +1203,7 @@ void ArtifactInspectorDock::populateStructuredSummary() {
                 m_bodyLabel->setText(tr("Requirement Statement:"));
                 m_bodyPreview->setPlainText(r->statement.isEmpty() ? tr("(No statement)") : r->statement);
             } else {
-                addDetailRow(tr("Specification:"), r->specId);
+                addDetailRow(tr("Requirement Suite:"), r->specId);
                 m_bodyLabel->setText(tr("Section Overview:"));
                 m_bodyPreview->setPlainText(r->rationale.isEmpty() ? tr("(Structural section heading)") : r->rationale);
             }
@@ -494,49 +1224,351 @@ void ArtifactInspectorDock::populateStructuredSummary() {
                     addDetailRow(testCaseTypeFieldLabel(tc->executionType, it.key()) + QLatin1Char(':'), it.value());
                 }
             }
-            m_bodyLabel->setText(tr("Preconditions & First Step:"));
-            QString preview = tc->preconditions;
-            if (!tc->steps.isEmpty()) {
-                if (!preview.isEmpty()) preview += QStringLiteral("\n\n");
-                preview += tr("Step 1: %1 -> Expected: %2").arg(tc->steps[0].action, tc->steps[0].expectedResult);
+
+            // Show ALL test steps up front in a clean native read-only table
+            if (m_testStepsBox && m_testStepsTable) {
+                m_testStepsBox->setTitle(tr("Test Steps (%1)").arg(tc->steps.size()));
+                m_testStepsTable->setHorizontalHeaderLabels({tr("#"), tr("Action"), tr("Expected Result")});
+                m_testStepsTable->setRowCount(0);
+                if (tc->steps.isEmpty()) {
+                    m_testStepsTable->setRowCount(1);
+                    auto* numIt = new QTableWidgetItem(QStringLiteral("—"));
+                    auto* emptyIt = new QTableWidgetItem(tr("No test steps defined"));
+                    emptyIt->setForeground(palette().color(QPalette::PlaceholderText));
+                    m_testStepsTable->setItem(0, 0, numIt);
+                    m_testStepsTable->setItem(0, 1, emptyIt);
+                    m_testStepsTable->setItem(0, 2, new QTableWidgetItem());
+                } else {
+                    m_testStepsTable->setRowCount(tc->steps.size());
+                    for (int i = 0; i < tc->steps.size(); ++i) {
+                        const auto& st = tc->steps[i];
+                        const int stepNum = st.stepNumber > 0 ? st.stepNumber : (i + 1);
+                        auto* numIt = new QTableWidgetItem(QString::number(stepNum));
+                        numIt->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+                        auto* actIt = new QTableWidgetItem(st.action);
+                        actIt->setToolTip(st.action);
+                        auto* expIt = new QTableWidgetItem(st.expectedResult);
+                        expIt->setToolTip(st.expectedResult);
+                        m_testStepsTable->setItem(i, 0, numIt);
+                        m_testStepsTable->setItem(i, 1, actIt);
+                        m_testStepsTable->setItem(i, 2, expIt);
+                    }
+                }
+                if (m_testStepsTabIdx >= 0 && m_tabs) {
+                    m_tabs->setTabText(m_testStepsTabIdx, tr("Test Steps (%1)").arg(tc->steps.size()));
+                    showTestStepsTab = true;
+                }
+                m_testStepsBox->setVisible(true);
+                fitTestStepsTableHeight();
+                QTimer::singleShot(0, this, &ArtifactInspectorDock::fitTestStepsTableHeight);
             }
-            m_bodyPreview->setPlainText(preview.isEmpty() ? tr("(No preconditions or steps)") : preview);
+
+            const QString pre = tc->preconditions.trimmed();
+            if (!pre.isEmpty()) {
+                m_bodyLabel->setText(tr("Preconditions:"));
+                m_bodyPreview->setPlainText(pre);
+                m_bodyLabel->setVisible(true);
+                m_bodyPreview->setVisible(true);
+            } else {
+                m_bodyLabel->setVisible(false);
+                m_bodyPreview->setVisible(false);
+            }
+
             addTagsRow(AutoTagEngine::mergeTags(
                 tc->tags,
                 AutoTagEngine::evaluateTestCase(*tc, tagCfg, hasAnyLink, hasSuspectLink)));
         }
+    } else if (summary->type == ArtifactType::TestSuite) {
+        const auto allSuites = m_ws->collectTestSuites(QString(), true);
+        const TestSuite* suitePtr = nullptr;
+        QMap<QString, QStringList> suiteChildren;
+        for (const auto& s : allSuites) {
+            if (s.id == m_artifactId) suitePtr = &s;
+            if (!s.parentSuiteId.isEmpty() && s.parentSuiteId != s.id) {
+                suiteChildren[s.parentSuiteId].append(s.id);
+            }
+        }
+        if (suitePtr) {
+            m_valType->setText(tr("Test Suite"));
+            m_valOwner->setText(QStringLiteral("—"));
+
+            QSet<QString> subtreeSuites;
+            QStringList bfs{suitePtr->id};
+            while (!bfs.isEmpty()) {
+                const QString cur = bfs.takeFirst();
+                if (subtreeSuites.contains(cur)) continue;
+                subtreeSuites.insert(cur);
+                for (const QString& ch : suiteChildren.value(cur)) {
+                    if (!subtreeSuites.contains(ch)) bfs.append(ch);
+                }
+            }
+
+            const auto allCases = m_ws->collectTestCases(QString(), true);
+            const auto allExecs = m_ws->collectTestExecutions(QString(), true);
+            QMap<QString, TestExecution> latestByCase;
+            for (const auto& ex : allExecs) {
+                auto it = latestByCase.find(ex.testCaseId);
+                if (it == latestByCase.end() || ex.executedAt >= it->executedAt) {
+                    latestByCase.insert(ex.testCaseId, ex);
+                }
+            }
+
+            QList<TestCase> suiteCases;
+            int passed = 0, failed = 0, blocked = 0;
+            for (const auto& tc : allCases) {
+                if (!subtreeSuites.contains(tc.suiteId)) continue;
+                suiteCases.append(tc);
+                const QString st = latestByCase.contains(tc.id)
+                    ? latestByCase.value(tc.id).overallStatus
+                    : QStringLiteral("NotRun");
+                if (st == QLatin1String("Pass")) ++passed;
+                else if (st == QLatin1String("Fail")) ++failed;
+                else if (st == QLatin1String("Blocked")) ++blocked;
+            }
+            const int notRun = qMax(0, static_cast<int>(suiteCases.size()) - passed - failed - blocked);
+
+            addDetailRow(tr("Test Cases:"), QString::number(suiteCases.size()));
+            addDetailRow(tr("Sub-Suites:"), QString::number(qMax(0, static_cast<int>(subtreeSuites.size()) - 1)));
+            addDetailRow(tr("Results:"), tr("Pass: %1 · Fail: %2 · Blocked: %3 · Not Run: %4")
+                                             .arg(passed).arg(failed).arg(blocked).arg(notRun));
+            if (!suitePtr->parentSuiteId.isEmpty()) {
+                addDetailRow(tr("Parent Suite:"), suitePtr->parentSuiteId);
+            }
+
+            if (m_testStepsBox && m_testStepsTable) {
+                m_testStepsBox->setTitle(tr("Test Cases in Suite (%1)").arg(suiteCases.size()));
+                m_testStepsTable->setHorizontalHeaderLabels({tr("#"), tr("Test Case"), tr("Last Result")});
+                m_testStepsTable->setRowCount(0);
+                if (suiteCases.isEmpty()) {
+                    m_testStepsTable->setRowCount(1);
+                    m_testStepsTable->setItem(0, 0, new QTableWidgetItem(QStringLiteral("—")));
+                    auto* emptyIt = new QTableWidgetItem(tr("No test cases in this suite"));
+                    emptyIt->setForeground(palette().color(QPalette::PlaceholderText));
+                    m_testStepsTable->setItem(0, 1, emptyIt);
+                    m_testStepsTable->setItem(0, 2, new QTableWidgetItem());
+                } else {
+                    m_testStepsTable->setRowCount(suiteCases.size());
+                    for (int i = 0; i < suiteCases.size(); ++i) {
+                        const auto& tc = suiteCases[i];
+                        const QString st = latestByCase.contains(tc.id)
+                            ? latestByCase.value(tc.id).overallStatus
+                            : QStringLiteral("NotRun");
+                        auto* numIt = new QTableWidgetItem(QString::number(i + 1));
+                        numIt->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+                        auto* tcIt = new QTableWidgetItem(QStringLiteral("%1 — %2").arg(tc.id, tc.title));
+                        tcIt->setData(Qt::UserRole, tc.id);
+                        tcIt->setToolTip(tr("Double-click to open %1").arg(tc.id));
+                        auto* resIt = new QTableWidgetItem(IconProvider::testResult(st), st);
+                        m_testStepsTable->setItem(i, 0, numIt);
+                        m_testStepsTable->setItem(i, 1, tcIt);
+                        m_testStepsTable->setItem(i, 2, resIt);
+                    }
+                }
+                if (m_testStepsTabIdx >= 0 && m_tabs) {
+                    m_tabs->setTabText(m_testStepsTabIdx, tr("Test Cases (%1)").arg(suiteCases.size()));
+                    showTestStepsTab = true;
+                }
+                m_testStepsBox->setVisible(true);
+                fitTestStepsTableHeight();
+                QTimer::singleShot(0, this, &ArtifactInspectorDock::fitTestStepsTableHeight);
+            }
+
+            const QString desc = suitePtr->scope.trimmed();
+            if (!desc.isEmpty()) {
+                m_bodyLabel->setText(tr("Scope:"));
+                m_bodyPreview->setPlainText(desc);
+                m_bodyLabel->setVisible(true);
+                m_bodyPreview->setVisible(true);
+            } else {
+                m_bodyLabel->setVisible(false);
+                m_bodyPreview->setVisible(false);
+            }
+        }
+    } else if (summary->type == ArtifactType::TestExecution) {
+        const auto allExecs = m_ws->collectTestExecutions(QString(), true);
+        const TestExecution* exPtr = nullptr;
+        for (const auto& ex : allExecs) {
+            if (ex.id == m_artifactId) { exPtr = &ex; break; }
+        }
+        if (exPtr) {
+            const TestExecution& ex = *exPtr;
+            const auto tcOpt = m_ws->findTestCaseById(ex.testCaseId);
+            m_valType->setText(tr("Test Execution"));
+            m_valStatus->setText(ex.overallStatus);
+            m_valPriority->setText(ex.overallStatus);
+            m_valOwner->setText(ex.executedBy.isEmpty() ? QStringLiteral("—") : ex.executedBy);
+
+            addDetailRow(tr("Test Case:"), tcOpt ? QStringLiteral("%1 — %2").arg(tcOpt->id, tcOpt->title) : ex.testCaseId);
+            if (!ex.testPlanId.isEmpty()) addDetailRow(tr("Test Plan:"), ex.testPlanId);
+            if (!ex.buildId.isEmpty()) addDetailRow(tr("Build:"), ex.buildId);
+            if (!ex.uutId.isEmpty()) addDetailRow(tr("Unit / Serial:"), ex.uutId);
+            if (!ex.environmentUsed.isEmpty()) addDetailRow(tr("Environment:"), ex.environmentUsed);
+            if (ex.actualDurationMin > 0) addDetailRow(tr("Duration:"), tr("%1 min").arg(ex.actualDurationMin));
+            if (!ex.executedAt.isEmpty()) addDetailRow(tr("Executed At:"), ex.executedAt.left(19));
+
+            if (m_testStepsBox && m_testStepsTable) {
+                m_testStepsBox->setTitle(tr("Step Results (%1)").arg(ex.stepResults.size()));
+                m_testStepsTable->setHorizontalHeaderLabels({tr("#"), tr("Step / Actual / Comment"), tr("Verdict")});
+                m_testStepsTable->setRowCount(0);
+                if (ex.stepResults.isEmpty()) {
+                    m_testStepsTable->setRowCount(1);
+                    m_testStepsTable->setItem(0, 0, new QTableWidgetItem(QStringLiteral("—")));
+                    auto* emptyIt = new QTableWidgetItem(tr("No step results recorded"));
+                    emptyIt->setForeground(palette().color(QPalette::PlaceholderText));
+                    m_testStepsTable->setItem(0, 1, emptyIt);
+                    m_testStepsTable->setItem(0, 2, new QTableWidgetItem());
+                } else {
+                    m_testStepsTable->setRowCount(ex.stepResults.size());
+                    for (int i = 0; i < ex.stepResults.size(); ++i) {
+                        const auto& sr = ex.stepResults[i];
+                        const QString actionText = (tcOpt && i < tcOpt->steps.size()) ? tcOpt->steps[i].action : QString();
+                        QStringList lines;
+                        if (!actionText.isEmpty()) lines.append(actionText);
+                        if (!sr.actualResult.trimmed().isEmpty()) {
+                            lines.append(tr("Actual: %1").arg(sr.actualResult.trimmed()));
+                        }
+                        if (!sr.measuredValue.trimmed().isEmpty()) {
+                            lines.append(tr("Measured: %1").arg(sr.measuredValue.trimmed()));
+                        }
+                        if (!sr.notes.trimmed().isEmpty()) {
+                            lines.append(tr("Comment: %1").arg(sr.notes.trimmed()));
+                        }
+                        if (!sr.attachments.isEmpty()) {
+                            QStringList names;
+                            for (const auto& att : sr.attachments) names.append(att.name.isEmpty() ? att.path : att.name);
+                            lines.append(tr("Evidence: %1").arg(names.join(QStringLiteral(", "))));
+                        }
+                        auto* numIt = new QTableWidgetItem(QString::number(sr.stepNumber));
+                        numIt->setTextAlignment(Qt::AlignCenter | Qt::AlignVCenter);
+                        auto* detIt = new QTableWidgetItem(lines.join(QLatin1Char('\n')));
+                        detIt->setToolTip(lines.join(QLatin1Char('\n')));
+                        auto* verIt = new QTableWidgetItem(IconProvider::testResult(sr.status), sr.status);
+                        m_testStepsTable->setItem(i, 0, numIt);
+                        m_testStepsTable->setItem(i, 1, detIt);
+                        m_testStepsTable->setItem(i, 2, verIt);
+                    }
+                }
+                if (m_testStepsTabIdx >= 0 && m_tabs) {
+                    m_tabs->setTabText(m_testStepsTabIdx, tr("Step Results (%1)").arg(ex.stepResults.size()));
+                    showTestStepsTab = true;
+                }
+                m_testStepsBox->setVisible(true);
+                fitTestStepsTableHeight();
+                QTimer::singleShot(0, this, &ArtifactInspectorDock::fitTestStepsTableHeight);
+            }
+
+            m_bodyLabel->setText(tr("Final Comment:"));
+            m_bodyPreview->setPlainText(ex.summaryNotes.trimmed().isEmpty()
+                                            ? tr("(No final comment)")
+                                            : ex.summaryNotes.trimmed());
+            m_bodyLabel->setVisible(true);
+            m_bodyPreview->setVisible(true);
+        }
     } else if (summary->type == ArtifactType::FmeaItem) {
         if (const auto f = m_ws->findFmeaItemById(m_artifactId)) {
-            QString fmeaType = QStringLiteral("DFMEA");
-            for (const auto& a : m_ws->collectFmeaAnalyses(QString(), true)) {
-                if (a.id == f->analysisId) {
-                    fmeaType = a.fmeaType;
-                    break;
+            const QString fmeaType = f->fmeaType.trimmed().isEmpty() ? QStringLiteral("DFMEA") : f->fmeaType.trimmed();
+            QString suiteTitle;
+            if (!f->analysisId.isEmpty()) {
+                for (const auto& a : m_ws->collectFmeaAnalyses(QString(), true)) {
+                    if (a.id == f->analysisId) {
+                        suiteTitle = a.title.trimmed().isEmpty() ? a.id : QStringLiteral("%1 — %2").arg(a.id, a.title.trimmed());
+                        break;
+                    }
                 }
+            }
+            const auto linkedMits = m_ws->mitigationsForFmeaItem(f->id);
+            QStringList owners;
+            QStringList mitSummaries;
+            for (const auto& m : linkedMits) {
+                if (!m.owner.trimmed().isEmpty() && !owners.contains(m.owner.trimmed())) {
+                    owners.append(m.owner.trimmed());
+                }
+                mitSummaries.append(QStringLiteral("%1 (%2)").arg(m.id, m.status));
             }
             m_valType->setText(QStringLiteral("%1 (%2)").arg(artifactTypeDisplayName(summary->type), fmeaType));
             m_valPriority->setText(QStringLiteral("RPN %1 (%2) — S:%3 O:%4 D:%5")
                                        .arg(f->rpn()).arg(f->actionPriority())
                                        .arg(f->severity).arg(f->occurrence).arg(f->detection));
-            m_valOwner->setText(f->actionOwner.isEmpty() ? QStringLiteral("—") : f->actionOwner);
+            m_valOwner->setText(owners.isEmpty() ? QStringLiteral("—") : owners.join(QStringLiteral(", ")));
+            addDetailRow(tr("FMEA Type:"), fmeaTypeDisplayName(fmeaType));
+            if (!suiteTitle.isEmpty()) {
+                addDetailRow(tr("FMEA Suite:"), suiteTitle);
+            }
             const FmeaTypeProfile fProf = fmeaTypeProfile(fmeaType);
             QString compLbl = fProf.componentLabel;
             compLbl.remove(QStringLiteral(" *"));
             addDetailRow(compLbl, f->itemComponent);
             addDetailRow(tr("Function:"), f->functionDesc);
-            addDetailRow(tr("Mitigation Status:"), f->actionStatus);
+            addDetailRow(tr("Risk Status:"), fmeaRiskStatusDisplayName(f->riskStatus));
+            if (f->hasPostEvaluation()) {
+                addDetailRow(tr("Residual Risk:"),
+                             QStringLiteral("RPN %1 (%2) — S:%3 O:%4 D:%5")
+                                 .arg(f->postRpn()).arg(f->postActionPriority())
+                                 .arg(f->postSeverity).arg(f->postOccurrence).arg(f->postDetection));
+            }
+            addDetailRow(tr("Linked Mitigations:"),
+                         linkedMits.isEmpty()
+                             ? tr("None")
+                             : tr("%1 (%2)").arg(linkedMits.size()).arg(mitSummaries.join(QStringLiteral(", "))));
+            if (!f->residualRiskNotes.trimmed().isEmpty()) {
+                addDetailRow(tr("Residual Risk Notes:"), f->residualRiskNotes.trimmed());
+            }
             for (auto it = f->typeFields.cbegin(); it != f->typeFields.cend(); ++it) {
                 if (!it.value().isEmpty()) {
                     addDetailRow(fmeaTypeFieldLabel(it.key()) + QLatin1Char(':'), it.value());
                 }
             }
-            m_bodyLabel->setText(tr("Failure Mode & Cause:"));
+            m_bodyLabel->setText(tr("Failure Mode && Cause:"));
             m_bodyPreview->setPlainText(
                 tr("Failure Mode: %1\nRoot Cause: %2\nLocal Effect: %3")
                     .arg(f->failureMode, f->failureCause, f->effectLocal));
             addTagsRow(AutoTagEngine::mergeTags(
                 f->tags,
                 AutoTagEngine::evaluateFmeaItem(*f, tagCfg, hasAnyLink, hasSuspectLink)));
+        }
+    } else if (summary->type == ArtifactType::FmeaMitigation) {
+        if (const auto m = m_ws->findFmeaMitigationById(m_artifactId)) {
+            m_valType->setText(QStringLiteral("%1 (%2)")
+                                   .arg(artifactTypeDisplayName(summary->type),
+                                        m->mitigationType));
+            m_valPriority->setText(fmeaControlStrategyDisplayName(m->controlStrategy));
+            m_valOwner->setText(m->owner.trimmed().isEmpty() ? QStringLiteral("—") : m->owner.trimmed());
+
+            addDetailRow(tr("Mitigation Type:"), fmeaMitigationTypeDisplayName(m->mitigationType));
+            addDetailRow(tr("Control Strategy:"), fmeaControlStrategyDisplayName(m->controlStrategy));
+            addDetailRow(tr("Status:"), fmeaMitigationStatusDisplayName(m->status));
+            if (!m->targetDate.trimmed().isEmpty()) {
+                addDetailRow(tr("Target Date:"), m->targetDate.trimmed());
+            }
+            if (!m->completionDate.trimmed().isEmpty()) {
+                addDetailRow(tr("Completion Date:"), m->completionDate.trimmed());
+            }
+            const auto linkedModes = m_ws->fmeaItemsForMitigation(m->id);
+            if (!linkedModes.isEmpty()) {
+                QStringList modeNames;
+                for (const auto& fm : linkedModes) {
+                    modeNames.append(QStringLiteral("%1: %2").arg(fm.id, fm.failureMode));
+                }
+                addDetailRow(tr("Mitigates:"), modeNames.join(QStringLiteral("; ")));
+            } else {
+                addDetailRow(tr("Mitigates:"), tr("None linked"));
+            }
+
+            QStringList bodyParts;
+            if (!m->recommendedAction.trimmed().isEmpty()) {
+                bodyParts.append(tr("Recommended Action:\n%1").arg(m->recommendedAction.trimmed()));
+            }
+            if (!m->actionsTaken.trimmed().isEmpty()) {
+                bodyParts.append(tr("Actions Taken:\n%1").arg(m->actionsTaken.trimmed()));
+            }
+            if (!m->verificationNotes.trimmed().isEmpty()) {
+                bodyParts.append(tr("Verification Notes:\n%1").arg(m->verificationNotes.trimmed()));
+            }
+            m_bodyLabel->setText(tr("Mitigation Plan && Verification:"));
+            m_bodyPreview->setPlainText(bodyParts.isEmpty() ? tr("(No action details recorded)") : bodyParts.join(QStringLiteral("\n\n")));
+            addTagsRow(AutoTagEngine::mergeTags(
+                m->tags,
+                AutoTagEngine::evaluateFmeaMitigation(*m, tagCfg, hasAnyLink, hasSuspectLink)));
         }
     } else if (summary->type == ArtifactType::Milestone) {
         const auto milestones = m_ws->collectMilestones(summary->projectPath, false);
@@ -549,6 +1581,9 @@ void ArtifactInspectorDock::populateStructuredSummary() {
         }
         if (foundMs) {
             m_valOwner->setText(foundMs->owner.isEmpty() ? QStringLiteral("—") : foundMs->owner);
+            if (!foundMs->milestoneType.isEmpty()) {
+                addDetailRow(tr("Milestone Type:"), milestoneTypeDisplayName(foundMs->milestoneType));
+            }
             addDetailRow(tr("Phase:"), foundMs->phaseId);
             addDetailRow(tr("Gate Code:"), foundMs->gateCode);
             addDetailRow(tr("Target Date:"), foundMs->targetDate);
@@ -561,9 +1596,57 @@ void ArtifactInspectorDock::populateStructuredSummary() {
             m_bodyLabel->setText(tr("Summary:"));
             m_bodyPreview->setPlainText(summary->title);
         }
+    } else if (summary->type == ArtifactType::TestBuild) {
+        if (const auto b = m_ws->findTestBuildById(m_artifactId)) {
+            m_valStatus->setText(b->status.isEmpty() ? QStringLiteral("—") : b->status);
+            if (!b->hardwareRev.isEmpty()) addDetailRow(tr("Hardware Rev:"), b->hardwareRev);
+            if (!b->firmwareRev.isEmpty()) addDetailRow(tr("Firmware / SW Rev:"), b->firmwareRev);
+            if (!b->releaseDate.isEmpty()) addDetailRow(tr("Release Date:"), b->releaseDate);
+            m_bodyLabel->setText(tr("Build Notes:"));
+            m_bodyPreview->setPlainText(b->notes.isEmpty() ? tr("(No build notes)") : b->notes);
+            addTagsRow(AutoTagEngine::mergeTags(b->tags, {}));
+        } else {
+            m_bodyLabel->setText(tr("Summary:"));
+            m_bodyPreview->setPlainText(summary->title);
+        }
+    } else if (summary->type == ArtifactType::Sprint) {
+        const auto sprints = m_ws->collectSprints(summary->projectPath, false);
+        const Sprint* foundSp = nullptr;
+        for (const auto& sp : sprints) {
+            if (sp.id == m_artifactId) {
+                foundSp = &sp;
+                break;
+            }
+        }
+        if (foundSp) {
+            m_valStatus->setText(foundSp->status.isEmpty() ? QStringLiteral("—") : foundSp->status);
+            if (!foundSp->startDate.isEmpty() || !foundSp->endDate.isEmpty()) {
+                addDetailRow(tr("Window:"), QStringLiteral("%1 → %2").arg(foundSp->startDate, foundSp->endDate));
+            }
+            addDetailRow(tr("Capacity:"), tr("%1 h").arg(foundSp->capacityHours, 0, 'f', 1));
+            if (!foundSp->phaseId.isEmpty()) addDetailRow(tr("Phase:"), foundSp->phaseId);
+            if (!foundSp->milestoneId.isEmpty()) addDetailRow(tr("Milestone:"), foundSp->milestoneId);
+            m_bodyLabel->setText(tr("Sprint Goal:"));
+            m_bodyPreview->setPlainText(foundSp->goal.isEmpty() ? tr("(No sprint goal)") : foundSp->goal);
+            addTagsRow(AutoTagEngine::mergeTags(foundSp->tags, {}));
+        } else {
+            m_bodyLabel->setText(tr("Summary:"));
+            m_bodyPreview->setPlainText(summary->title);
+        }
     } else {
         m_bodyLabel->setText(tr("Summary:"));
         m_bodyPreview->setPlainText(summary->title);
+    }
+
+    if (m_testStepsTabIdx >= 0 && m_tabs) {
+        if (showTestStepsTab) {
+            m_tabs->setTabVisible(m_testStepsTabIdx, true);
+        } else {
+            if (m_tabs->currentIndex() == m_testStepsTabIdx) {
+                m_tabs->setCurrentIndex(0);
+            }
+            m_tabs->setTabVisible(m_testStepsTabIdx, false);
+        }
     }
 
     // Quick Traceability & Inline Image Preview
@@ -591,33 +1674,132 @@ void ArtifactInspectorDock::populateStructuredSummary() {
     }
 }
 
-void ArtifactInspectorDock::refresh() {
-    m_outgoingTable->setRowCount(0);
-    m_incomingTable->setRowCount(0);
-    m_attachmentsTable->setRowCount(0);
+// ============================================================================
+// State 2: Edge Overview Population
+// ============================================================================
+void ArtifactInspectorDock::populateEdgeState() {
+    if (!m_hasSelectedEdge || !m_edgeSourceVal || !m_edgeRelationVal ||
+        !m_edgeTargetVal || !m_edgeStatusVal || !m_edgeDiffWidget) {
+        return;
+    }
 
-    if (!m_ws || !m_ws->isOpen() || m_artifactId.isEmpty()) {
-        m_headerIcon->clear();
-        m_headerLabel->setText(tr("No artifact selected"));
-        m_valId->setText(QStringLiteral("—"));
-        m_valType->setText(QStringLiteral("—"));
-        m_valProject->setText(QStringLiteral("—"));
-        m_valStatus->setText(QStringLiteral("—"));
-        m_valVersion->setText(QStringLiteral("—"));
-        m_valPriority->setText(QStringLiteral("—"));
-        m_valOwner->setText(QStringLiteral("—"));
-        clearDynamicDetailRows();
-        m_bodyPreview->setPlainText(tr("Select any Requirement, Work Item, Test Case, or Failure Mode to inspect its details."));
-        m_quickMetricsLabel->setText(tr("No artifact selected."));
-        m_thumbPreview->setVisible(false);
+    const IndexedLinkRecord& link = m_selectedEdge;
+    auto formatEndpoint = [&](const QString& id, ArtifactType fallbackType, const QString& fallbackProj) -> QString {
+        if (m_ws && m_ws->isOpen()) {
+            if (const auto s = m_ws->index().findArtifact(id)) {
+                return formatArtifactDisplayId(s->id, s->type, m_ws->projectDisplayLabel(s->projectPath), s->projectPath);
+            }
+            return formatArtifactDisplayId(id, fallbackType, m_ws->projectDisplayLabel(fallbackProj), fallbackProj);
+        }
+        return formatArtifactDisplayId(id, fallbackType, {}, fallbackProj);
+    };
+    const QString srcDisp = formatEndpoint(link.sourceId, link.sourceType, link.sourceProject);
+    const QString dstDisp = formatEndpoint(link.targetId, link.targetType, link.targetProject);
+
+    m_edgeSourceVal->setText(srcDisp);
+    m_edgeRelationVal->setText(link.relation);
+    m_edgeTargetVal->setText(dstDisp);
+
+    if (link.broken) {
+        m_edgeStatusVal->setText(tr("BROKEN — target artifact not found in workspace"));
+        m_edgeDiffWidget->clear(tr("Cannot compute diff for a broken link."));
+        m_edgeDiffWidget->setVisible(false);
+        // m_btnEdgeMarkReviewed->setVisible(false);
+        m_btnEdgeOpenTarget->setEnabled(false);
+    } else if (link.suspect && m_ws) {
+        m_edgeStatusVal->setText(
+            tr("SUSPECT — target changed (%1 → %2)")
+                .arg(formatVersionStr(link.recordedVersion),
+                     formatVersionStr(link.currentTargetVersion)));
+        const auto diff = m_ws->suspectLinkDiff(link.targetId, link.recordedHash, link.recordedVersion);
+        m_edgeDiffWidget->setSuspectDiff(link, diff);
+        m_edgeDiffWidget->setVisible(true);
+        // m_btnEdgeMarkReviewed->setVisible(true);
+        // m_btnEdgeMarkReviewed->setEnabled(true);
+        m_btnEdgeOpenTarget->setEnabled(true);
+    } else {
+        QString okMsg = tr("OK (verified at %1)").arg(formatVersionStr(link.recordedVersion));
+        if (!link.suspectClearedAt.isEmpty()) {
+            okMsg += tr(" — reviewed %1 by %2")
+                         .arg(link.suspectClearedAt.left(10),
+                              link.suspectClearedBy.isEmpty() ? AppSettings::userName() : link.suspectClearedBy);
+        }
+        m_edgeStatusVal->setText(okMsg);
+        m_edgeDiffWidget->clear(tr("No unreviewed changes on target artifact."));
+        m_edgeDiffWidget->setVisible(false);
+        // m_btnEdgeMarkReviewed->setVisible(false);
+        m_btnEdgeOpenTarget->setEnabled(true);
+    }
+}
+
+/* Read-only inspector: mutating edge review handler commented out
+void ArtifactInspectorDock::onMarkEdgeReviewed() {
+    if (!m_ws || !m_hasSelectedEdge || !m_selectedEdge.suspect) return;
+    const IndexedLinkRecord reviewed = m_selectedEdge;
+    if (m_ws->clearSuspectLink(reviewed.sourceId, reviewed.targetId, reviewed.relation, AppSettings::userName())) {
+        const auto links = m_ws->index().outgoingLinks(reviewed.sourceId);
+        for (const auto& l : links) {
+            if (l.sourceId == reviewed.sourceId &&
+                l.targetId == reviewed.targetId &&
+                l.relation == reviewed.relation) {
+                m_selectedEdge = l;
+                break;
+            }
+        }
+        populateEdgeState();
+    }
+}
+*/
+
+// ============================================================================
+// Master Refresh
+// ============================================================================
+void ArtifactInspectorDock::refresh() {
+    if (!m_ws || !m_ws->isOpen()) {
+        m_artifactId.clear();
+        m_hasSelectedEdge = false;
+        if (m_stateStack) m_stateStack->setCurrentIndex(StatePageContext);
+        populatePageContext();
+        return;
+    }
+
+    if (m_hasSelectedEdge) {
+        bool found = false;
+        for (const auto& l : m_ws->index().outgoingLinks(m_selectedEdge.sourceId)) {
+            if (l.targetId == m_selectedEdge.targetId && l.relation == m_selectedEdge.relation) {
+                m_selectedEdge = l;
+                found = true;
+                break;
+            }
+        }
+        if (found) {
+            if (m_stateStack) m_stateStack->setCurrentIndex(StateEdge);
+            populateEdgeState();
+            return;
+        }
+        m_hasSelectedEdge = false;
+    }
+
+    if (m_artifactId.isEmpty()) {
+        if (m_stateStack) m_stateStack->setCurrentIndex(StatePageContext);
+        populatePageContext();
         return;
     }
 
     const auto summary = m_ws->index().findArtifact(m_artifactId);
     if (!summary) {
-        m_headerLabel->setText(m_artifactId);
+        m_artifactId.clear();
+        if (m_stateStack) m_stateStack->setCurrentIndex(StatePageContext);
+        populatePageContext();
         return;
     }
+
+    if (m_stateStack) m_stateStack->setCurrentIndex(StateArtifact);
+
+    m_outgoingTable->setRowCount(0);
+    m_incomingTable->setRowCount(0);
+    m_attachmentsTable->setRowCount(0);
+
     m_projectRelPath = summary->projectPath;
     populateStructuredSummary();
 
@@ -680,6 +1862,7 @@ void ArtifactInspectorDock::refresh() {
         m_outgoingTable->setItem(i, 2, c2);
         auto* stItem = new QTableWidgetItem(statusBadge(r));
         stItem->setData(Qt::UserRole, r.suspect);
+        stItem->setData(Qt::UserRole + 1, r.broken);
         stItem->setToolTip(tip);
         if (r.broken) {
             ++brokenCount;
@@ -711,6 +1894,7 @@ void ArtifactInspectorDock::refresh() {
         m_incomingTable->setItem(i, 2, c2);
         auto* stItem = new QTableWidgetItem(statusBadge(r));
         stItem->setData(Qt::UserRole, r.suspect);
+        stItem->setData(Qt::UserRole + 1, r.broken);
         stItem->setToolTip(tip);
         if (r.broken) {
             ++brokenCount;
@@ -727,21 +1911,25 @@ void ArtifactInspectorDock::refresh() {
 
     const int totalIssues = suspectCount + brokenCount;
     if (totalIssues > 0) {
-        m_tabs->setTabText(1, tr("Traceability (⚠ %1)").arg(totalIssues));
-        m_tabs->setTabIcon(1, IconProvider::suspectLink());
+        if (m_traceTabIdx >= 0) {
+            m_tabs->setTabText(m_traceTabIdx, tr("Traceability (⚠ %1)").arg(totalIssues));
+            m_tabs->setTabIcon(m_traceTabIdx, IconProvider::suspectLink());
+        }
         if (AppSettings::traceShowDiagnosticBanner()) {
             m_traceAlertBanner->setText(
                 QStringLiteral("<b>%1</b><br>%2<br><i>%3</i>")
                     .arg(tr("Traceability Issues Detected (%1):").arg(totalIssues),
                          issueBullets.join(QStringLiteral("<br>")),
-                         tr("Select a highlighted row below and click 'Clear Suspect' after reviewing, or 'Remove' for broken links.")));
+                         tr("Open the artifact editor to review suspect links or manage broken links.")));
             m_traceAlertBanner->setVisible(true);
         } else {
             m_traceAlertBanner->setVisible(false);
         }
     } else {
-        m_tabs->setTabText(1, tr("Traceability"));
-        m_tabs->setTabIcon(1, IconProvider::link());
+        if (m_traceTabIdx >= 0) {
+            m_tabs->setTabText(m_traceTabIdx, tr("Traceability"));
+            m_tabs->setTabIcon(m_traceTabIdx, IconProvider::link());
+        }
         m_traceAlertBanner->setVisible(false);
     }
 
@@ -758,6 +1946,10 @@ void ArtifactInspectorDock::refresh() {
     }
 }
 
+// ============================================================================
+// Links & Attachments Management (Read-only inspector: mutating actions commented out)
+// ============================================================================
+/*
 void ArtifactInspectorDock::onAddLink() {
     if (!m_ws || m_artifactId.isEmpty()) return;
     const auto srcSum = m_ws->index().findArtifact(m_artifactId);
@@ -842,7 +2034,7 @@ void ArtifactInspectorDock::onClearSelectedSuspect() {
         const QString targetId = rawTarget.isEmpty() ? m_outgoingTable->item(outRow, 1)->text() : rawTarget;
         const QString reviewer = QInputDialog::getText(this, tr("Clear Suspect Link"),
                                                        tr("Impact review owner:"),
-                                                       QLineEdit::Normal, tr("Engineer"));
+                                                       QLineEdit::Normal, AppSettings::userName());
         if (!reviewer.isEmpty()) {
             m_ws->clearSuspectLink(m_artifactId, targetId, rel, reviewer);
             refresh();
@@ -857,7 +2049,7 @@ void ArtifactInspectorDock::onClearSelectedSuspect() {
         const QString rel = m_incomingTable->item(inRow, 1)->text();
         const QString reviewer = QInputDialog::getText(this, tr("Clear Suspect Link"),
                                                        tr("Impact review owner:"),
-                                                       QLineEdit::Normal, tr("Engineer"));
+                                                       QLineEdit::Normal, AppSettings::userName());
         if (!reviewer.isEmpty()) {
             m_ws->clearSuspectLink(sourceId, m_artifactId, rel, reviewer);
             refresh();
@@ -883,6 +2075,7 @@ void ArtifactInspectorDock::onAttachFile(bool managedCopy) {
     m_ws->attachFileToArtifact(m_artifactId, file, managedCopy, desc);
     refresh();
 }
+*/
 
 void ArtifactInspectorDock::onOpenSelectedAttachment() {
     if (!m_ws || m_artifactId.isEmpty()) return;
@@ -898,6 +2091,7 @@ void ArtifactInspectorDock::onOpenSelectedAttachment() {
     }
 }
 
+/* Read-only inspector: mutating attachment removal commented out
 void ArtifactInspectorDock::onRemoveSelectedAttachment() {
     if (!m_ws || m_artifactId.isEmpty()) return;
     const int row = m_attachmentsTable->currentRow();
@@ -906,5 +2100,6 @@ void ArtifactInspectorDock::onRemoveSelectedAttachment() {
     m_ws->removeAttachmentFromArtifact(m_artifactId, attId);
     refresh();
 }
+*/
 
 } // namespace plm
